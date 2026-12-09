@@ -271,7 +271,7 @@ export async function getPin(id: string): Promise<Pin | undefined> {
   return (await getDb()).get('pins', id);
 }
 
-export async function updatePin(id: string, patch: Partial<Pick<Pin, 'location' | 'memo' | 'x' | 'y' | 'number' | 'place' | 'method' | 'reason' | 'measures'>>): Promise<Pin | undefined> {
+export async function updatePin(id: string, patch: Partial<Pick<Pin, 'location' | 'memo' | 'x' | 'y' | 'number' | 'parts' | 'place' | 'method' | 'reason' | 'measures'>>): Promise<Pin | undefined> {
   // 읽기와 쓰기를 한 거래 안에서 — 위치·메모가 동시에 저장돼도 서로 덮지 않게(점검 시각도 같은 거래)
   const next = await writeTx(['pins'], async (tx) => {
     const store = tx.objectStore('pins');

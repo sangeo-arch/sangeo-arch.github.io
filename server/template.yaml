@@ -267,6 +267,18 @@ Resources:
         PatchTags:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/tags' }
+        PatchBuilding:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/building' }
+        PatchTrash:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/trash' }
+        PatchHide:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/hide' }
+        ListTrash:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/trash' }
       Tags:
         project: sangeo-inspection
         stage: !Ref Stage

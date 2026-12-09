@@ -23,7 +23,7 @@ function definedOnly<T extends object>(o: T): Partial<T> {
 
 /** 형식 2에서 생긴 것(도면 없는 곳·위치 낱말·확인 방법·사유·잰 값)을 하나라도 썼는지 */
 function usesV2(sheets: Sheet[], pins: Pin[]): boolean {
-  return sheets.some((s) => s.kind === 'noplan') || pins.some((p) => !!p.place || (!!p.method && p.method !== 'direct') || !!p.reason || !!p.measures?.length);
+  return sheets.some((s) => s.kind === 'noplan') || pins.some((p) => !!p.parts?.length || !!p.place || (!!p.method && p.method !== 'direct') || !!p.reason || !!p.measures?.length);
 }
 import { buildStoredZip, crc32OfBlob, readZip, type ZipEntryRef, type ZipInput } from './zip';
 import { AUDIO_MIMES, IMAGE_MIMES, SHEET_MIMES } from '../shared/sync-model';
@@ -247,6 +247,7 @@ function normalize(m: PackageManifest): PackageManifest {
       location: str(p.location, 200),
       memo: str(p.memo, 5000),
       // 칸이 아예 없으면 undefined(합칠 때 이 기기 값 유지), 칸이 있으면 빈 값도 그대로(지운 것도 전해지게)
+      parts: Array.isArray(p.parts) ? p.parts.filter((x) => typeof x === 'string').slice(0, 10).map((x) => str(x, 20)).filter(Boolean) : undefined,
       place: 'place' in p ? str(p.place, 20) : undefined,
       method: METHOD_VALUES.has(p.method as CheckMethod) ? (p.method as CheckMethod) : undefined,
       reason: 'reason' in p ? str(p.reason, 500) : undefined,

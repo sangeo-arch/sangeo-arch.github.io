@@ -370,3 +370,189 @@ describe('서버 1단계', () => {
     expect(hexToBase64(hex)).toBe(btoa(bin));
   });
 });
+
+describe('사무실 화면: 건물 정보·건축물대장·휴지통 (2026-12-09)', () => {
+  beforeEach(fresh);
+  const LEDGER = 'ledger-0001-aaaa';
+
+  it('건물 정보는 휴대폰 기록이 다시 와도 지워지지 않고, 목록에 주소가 나온다', async () => {
+    await field({ sheets: [sheet()] });
+    const b = { roadAddress: ' 서울특별시 중구 예시로 1 ', approvalDate: '1996.07.26', floors: '지하 1층, 지상 5층', bogus: 'x', name: 3 };
+    expect((await call('PATCH /p/{pid}/building', PID, { building: b })).status).toBe(200);
+    clock += 1000;
+    await field({ sheets: [sheet()], project: project({ updatedAt: clock, metaUpdatedAt: clock, name: '새 이름' }) });
+    const v = await view();
+    expect(v.project?.name).toBe('새 이름');
+    expect(v.project?.building).toEqual({ roadAddress: '서울특별시 중구 예시로 1', approvalDate: '1996.07.26', floors: '지하 1층, 지상 5층' });
+    const list = (await call('GET /p')).body.projects;
+    expect(list[0]).toMatchObject({ id: PID, address: '서울특별시 중구 예시로 1' });
+    // 다시 고치면 통째로 바뀐다(빈 칸 = 지움)
+    await call('PATCH /p/{pid}/building', PID, { building: { address: '예시동1가 1' } });
+    expect((await view()).project?.building).toEqual({ address: '예시동1가 1' });
+    expect((await call('GET /p')).body.projects[0].address).toBe('예시동1가 1');
+    // 없는 점검은 404, building 이 빠진 요청은 거절(건물 정보를 통째로 지우지 않게)
+    expect((await call('PATCH /p/{pid}/building', 'proj-none-0001', { building: {} })).status).toBe(404);
+    expect((await call('PATCH /p/{pid}/building', PID, {})).status).toBe(400);
+    expect((await call('PATCH /p/{pid}/building', PID, { building: ['x'] })).status).toBe(400);
+    expect((await view()).project?.building).toEqual({ address: '예시동1가 1' });
+  });
+
+  it('건축물대장 파일: 알린 뒤에만 올라가고, 받기 주소는 지금 건축물대장만, 같은 id 에 다른 내용은 거절', async () => {
+    await field({ sheets: [sheet()] });
+    const data = bytes('%PDF-1.4 건축물대장');
+    const sha256 = await shaHex(data);
+    // 알리기 전에는 올리기 주소를 주지 않는다
+    expect((await upload('ledger', LEDGER, data, 'application/pdf')).status).toBe(409);
+    const meta = { id: LEDGER, name: '건축물대장.pdf', mime: 'application/pdf', size: data.length, sha256 };
+    expect((await call('PATCH /p/{pid}/building', PID, { building: { roadAddress: '예시로 1' }, ledger: meta })).status).toBe(200);
+    let v = await view();
+    // 다 올라가기 전에는 「올라가는 중」으로만 둔다
+    expect(v.project?.ledger).toBeUndefined();
+    expect(v.project?.ledgerNext).toMatchObject({ id: LEDGER, name: '건축물대장.pdf', mime: 'application/pdf', size: data.length });
+    expect(v.ledgerUploaded).toBe(false);
+    expect(v.ledgerPending).toBe(true);
+    expect((await upload('ledger', LEDGER, data, 'application/pdf')).body).toEqual({ verified: true });
+    v = await view();
+    expect(v.project?.ledger).toMatchObject({ id: LEDGER, sha256 });
+    expect(v.project?.ledgerNext).toBeUndefined();
+    expect(v.ledgerUploaded).toBe(true);
+    expect(v.ledgerPending).toBe(false);
+    const r = await call('POST /p/{pid}/files/urls', PID, {
+      files: [
+        { kind: 'ledger', id: LEDGER },
+        { kind: 'ledger', id: 'ledger-other-01' },
+      ],
+    });
+    expect(r.body.urls[0].url).toBeTruthy();
+    expect(r.body.urls[1].url).toBeNull();
+    // 건물 정보만 고쳐도 파일은 그대로
+    await call('PATCH /p/{pid}/building', PID, { building: { roadAddress: '예시로 2' } });
+    expect((await view()).project?.ledger?.id).toBe(LEDGER);
+    // 확인된 id 에 다른 내용을 알리면 거절
+    const other = bytes('다른 파일');
+    expect((await call('PATCH /p/{pid}/building', PID, { building: {}, ledger: { ...meta, size: other.length, sha256: await shaHex(other) } })).status).toBe(
+      409,
+    );
+    // 새 파일로 바꾸다 끊겨도 예전 건축물대장은 그대로 받을 수 있다
+    clock += 10;
+    const data2 = bytes('%PDF-1.4 새 건축물대장');
+    const meta2 = { id: 'ledger-0003-aaaa', name: '새.pdf', mime: 'application/pdf', size: data2.length, sha256: await shaHex(data2) };
+    await call('PATCH /p/{pid}/building', PID, { building: { roadAddress: '예시로 3' }, ledger: meta2 });
+    v = await view();
+    expect(v.project?.ledger?.id).toBe(LEDGER);
+    expect(v.ledgerUploaded).toBe(true);
+    expect(v.ledgerPending).toBe(true);
+    expect((await call('POST /p/{pid}/files/urls', PID, { files: [{ kind: 'ledger', id: LEDGER }] })).body.urls[0].url).toBeTruthy();
+    // 휴대폰 기록이 와도 올라가는 중인 표시는 남는다
+    clock += 10;
+    await field({ sheets: [sheet()] });
+    expect((await view()).project?.ledgerNext?.id).toBe('ledger-0003-aaaa');
+    expect((await upload('ledger', 'ledger-0003-aaaa', data2, 'application/pdf')).body).toEqual({ verified: true });
+    v = await view();
+    expect(v.project?.ledger?.id).toBe('ledger-0003-aaaa');
+    expect(v.ledgerPending).toBe(false);
+    expect((await call('POST /p/{pid}/files/urls', PID, { files: [{ kind: 'ledger', id: LEDGER }] })).body.urls[0].url).toBeNull();
+    // PDF·그림이 아닌 형식은 octet-stream 으로
+    await call('PATCH /p/{pid}/building', PID, {
+      building: {},
+      ledger: { id: 'ledger-0002-aaaa', name: 'a.exe', mime: 'application/x-msdownload', size: 5, sha256: await shaHex(bytes('abcde')) },
+    });
+    expect((await view()).project?.ledgerNext?.mime).toBe('application/octet-stream');
+  });
+
+  it('휴대폰(현장 기록)으로는 건축물대장 파일을 알릴 수 없다', async () => {
+    const r = await field({ sheets: [sheet()], files: [{ kind: 'ledger', id: 'ledger-phone-001', size: 10, mime: 'application/pdf', sha256: 'a'.repeat(64) }] });
+    expect(r.status).toBe(200);
+    expect(r.body.dropped).toBe(1);
+    expect((await call('POST /p/{pid}/files/upload-url', PID, { kind: 'ledger', id: 'ledger-phone-001', sha256: 'a'.repeat(64), size: 10 })).status).not.toBe(200);
+  });
+
+  it('점검 휴지통: 목록·열기에서 숨고, 휴지통에 기한 없이 보이며 되살릴 수 있다. 휴대폰 기록이 와도 숨긴 채로(휴지통에 「새 기록」 표시)', async () => {
+    await field({ sheets: [sheet()] });
+    expect((await call('PATCH /p/{pid}/trash', PID, { trashed: 'yes' })).status).toBe(400);
+    expect((await call('PATCH /p/{pid}/trash', PID, { trashed: true })).status).toBe(200);
+    expect((await call('GET /p')).body.projects).toEqual([]);
+    expect((await call('GET /p/{pid}', PID)).status).toBe(404);
+    expect((await call('GET /trash')).body.projects).toMatchObject([{ id: PID, trashedAt: clock }]);
+    expect((await call('GET /trash')).body.projects[0].changedAfterTrash).toBeUndefined();
+    clock += 1000;
+    // 휴대폰 시각은 지운 때보다 이르지만(지하에서 찍고 늦게 올림) 서버가 받은 때로 판단한다
+    await field({ sheets: [sheet()], pins: [pin('pin-tr-00001')] });
+    expect((await call('GET /p')).body.projects).toEqual([]);
+    expect((await call('GET /trash')).body.projects[0].changedAfterTrash).toBe(true);
+    // 되살리기
+    expect((await call('PATCH /p/{pid}/trash', PID, { trashed: false })).status).toBe(200);
+    expect((await call('GET /p')).body.projects).toHaveLength(1);
+    expect((await call('GET /trash')).body.projects).toEqual([]);
+    expect((await view()).pins).toHaveLength(1);
+    // 오래 지나도 휴지통에 있고 되살릴 수 있다(서버는 지우지 않으므로)
+    await call('PATCH /p/{pid}/trash', PID, { trashed: true });
+    clock += 400 * 24 * 60 * 60 * 1000;
+    // 같은 기록을 다시 보내기만 하면(바뀐 것 없음) 「새 기록」이 아니다
+    await field({ sheets: [sheet()], pins: [pin('pin-tr-00001')] });
+    expect((await call('GET /trash')).body.projects).toHaveLength(1);
+    expect((await call('GET /trash')).body.projects[0].changedAfterTrash).toBeUndefined();
+    expect((await call('PATCH /p/{pid}/trash', PID, { trashed: false })).status).toBe(200);
+    // 두 번 눌러도 오류 아님(목록이 늦게 바뀌는 경우)
+    expect((await call('PATCH /p/{pid}/trash', PID, { trashed: false })).status).toBe(200);
+    expect((await call('GET /p')).body.projects).toHaveLength(1);
+    expect((await call('PATCH /p/{pid}/trash', 'proj-none-0001', { trashed: true })).status).toBe(404);
+  });
+
+  it('기록·사진 휴지통: 보기·수에서 빠지고 휴지통에 나오며, 되살리면 돌아온다. 휴대폰이 그 기록을 고쳐 보내도 숨긴 채로', async () => {
+    const data = bytes('사진');
+    const ph = (id: string) => photo(id, 'pin-h-000001', { size: data.length });
+    await field({
+      sheets: [sheet()],
+      pins: [pin('pin-h-000001'), pin('pin-h-000002', { number: 2 })],
+      photos: [ph('photo-h-00001'), ph('photo-h-00002'), photo('photo-h-00003', 'pin-h-000002')],
+    });
+    expect((await call('PATCH /p/{pid}/hide', PID, { items: [{ kind: 'photo', id: 'photo-h-00001', hidden: true }] })).status).toBe(200);
+    let v = await view();
+    expect(v.photos.map((p) => p.id)).toEqual(['photo-h-00002', 'photo-h-00003']);
+    expect(v.counts.photos).toBe(2);
+    expect(v.trash?.photos.map((p) => p.id)).toEqual(['photo-h-00001']);
+    expect((await call('GET /p')).body.projects[0].photos).toBe(2);
+    // 기록 하나를 숨기면 그 안 사진도 안 보이고, 휴지통에는 기록이 사진 수와 함께
+    clock += 10;
+    await call('PATCH /p/{pid}/hide', PID, { items: [{ kind: 'pin', id: 'pin-h-000002', hidden: true }] });
+    v = await view();
+    expect(v.pins.map((p) => p.id)).toEqual(['pin-h-000001']);
+    expect(v.photos.map((p) => p.id)).toEqual(['photo-h-00002']);
+    expect(v.trash?.pins).toMatchObject([{ id: 'pin-h-000002', photos: 1, newPhotos: 0, changedAfter: false }]);
+    // 사진 종류로 기록 id 를 숨겨도 기록은 숨지 않는다(종류마다 따로)
+    await call('PATCH /p/{pid}/hide', PID, { items: [{ kind: 'photo', id: 'pin-h-000001', hidden: true }] });
+    expect((await view()).pins.map((p) => p.id)).toEqual(['pin-h-000001']);
+    // 지운 기록에 휴대폰이 새 사진을 올리면 휴지통에 「새 사진」 수가 보인다 — 찍은 시각(휴대폰)이 지운 때보다 일러도 서버가 받은 때로
+    clock += 10;
+    await field({ sheets: [sheet()], photos: [photo('photo-h-00004', 'pin-h-000002')] });
+    expect((await view()).trash?.pins).toMatchObject([{ id: 'pin-h-000002', photos: 2, newPhotos: 1, changedAfter: false }]);
+    // 휴대폰이 그 기록을 고쳐 보내도 숨긴 채로(휴지통에 「바뀜」 표시)
+    clock += 10;
+    await field({ sheets: [sheet()], pins: [pin('pin-h-000002', { number: 2, memo: '고침', updatedAt: T0 - 10 })] });
+    expect((await view()).pins.map((p) => p.id)).toEqual(['pin-h-000001']);
+    expect((await view()).trash?.pins).toMatchObject([{ id: 'pin-h-000002', changedAfter: true }]);
+    // 되살리기
+    clock += 10;
+    await call('PATCH /p/{pid}/hide', PID, {
+      items: [
+        { kind: 'pin', id: 'pin-h-000002', hidden: false },
+        { kind: 'photo', id: 'photo-h-00001', hidden: false },
+      ],
+    });
+    v = await view();
+    expect(v.pins).toHaveLength(2);
+    expect(v.photos).toHaveLength(4);
+    expect(v.trash).toEqual({ pins: [], photos: [] });
+    // 틀린 요청
+    expect((await call('PATCH /p/{pid}/hide', PID, { items: [] })).status).toBe(400);
+    expect((await call('PATCH /p/{pid}/hide', PID, { items: [{ kind: 'sheet', id: SHEET, hidden: true }] })).status).toBe(400);
+    expect(
+      (
+        await call('PATCH /p/{pid}/hide', PID, {
+          items: Array.from({ length: 201 }, (_, i) => ({ kind: 'photo', id: `photo-many-${String(i).padStart(3, '0')}`, hidden: true })),
+        })
+      ).status,
+    ).toBe(400);
+  });
+});

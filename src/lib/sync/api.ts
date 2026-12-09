@@ -1,5 +1,5 @@
-/** 서버 API 7개를 부르는 곳(요청마다 시간 제한: API 15초, 파일 한 장 2분) */
-import type { FieldRequest, FieldResponse, FileKind, ProjectListItem, ProjectView } from '../../shared/sync-model';
+/** 서버 API 11개를 부르는 곳(요청마다 시간 제한: API 15초, 파일 한 장 2분) */
+import type { BuildingInfo, FieldRequest, FieldResponse, FileKind, ProjectListItem, ProjectView } from '../../shared/sync-model';
 import { accessToken } from './auth';
 import { SYNC } from './config';
 import { API_TIMEOUT_MS, AuthError, FILE_TIMEOUT_MS, FileStoreError, NetError, StatusError, fetchBody, fileTimeoutMs, parseJson } from './http';
@@ -44,6 +44,11 @@ export const api = {
   get: (pid: string) => call<{ view: ProjectView }>('GET', p(pid)),
   urls: (pid: string, files: { kind: FileKind; id: string }[]) => call<{ urls: { kind: FileKind; id: string; url: string | null }[] }>('POST', `${p(pid)}/files/urls`, { files }),
   tags: (pid: string, body: { add?: { photoId: string; tag: string }[]; remove?: { photoId: string; tag: string }[] }) => call<{ ok: boolean }>('PATCH', `${p(pid)}/tags`, body),
+  building: (pid: string, body: { building: BuildingInfo; ledger?: { id: string; name: string; mime: string; size: number; sha256: string } }) =>
+    call<{ ok: boolean }>('PATCH', `${p(pid)}/building`, body),
+  trash: (pid: string, trashed: boolean) => call<{ ok: boolean }>('PATCH', `${p(pid)}/trash`, { trashed }),
+  hide: (pid: string, items: { kind: 'pin' | 'photo'; id: string; hidden: boolean }[]) => call<{ ok: boolean }>('PATCH', `${p(pid)}/hide`, { items }),
+  trashList: () => call<{ projects: ProjectListItem[] }>('GET', '/trash'),
 };
 
 /** 미리 서명된 주소로 파일 하나 올리기(사진 한 장 2분 + 크기만큼) */

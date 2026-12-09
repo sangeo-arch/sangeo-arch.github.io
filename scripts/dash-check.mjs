@@ -198,9 +198,9 @@ const names = await a.locator('[data-testid="dash-row"] .name').allTextContents(
 check('휴대폰에서 올린 점검이 목록에 보임(점검일 최근 순)', names.join('|') === '푸른마을 아파트|한빛빌딩|한빛빌딩 별관', names.join(' | '));
 const row1 = await a.locator('[data-testid="dash-row"]', { hasText: '한빛빌딩' }).first().textContent();
 check('줄마다 건물 이름·점검일·「사진 6/6」', /2026\.12\.01/.test(row1) && /사진 6\/6/.test(row1), row1);
-await a.getByLabel('건물 이름으로 찾기').fill('한빛');
+await a.getByLabel('건물 이름·주소로 찾기').fill('한빛');
 await sleep(200);
-check('「건물 이름으로 찾기」', (await a.locator('[data-testid="dash-row"]').count()) === 2);
+check('「건물 이름·주소로 찾기」', (await a.locator('[data-testid="dash-row"]').count()) === 2);
 await a.screenshot({ path: resolve(out, 'p1-1366.png'), fullPage: true });
 
 console.log('P2 사진에 세움터 항목 붙이기');
@@ -210,7 +210,7 @@ await a.locator('[data-testid="dash-photo"] img').first().waitFor();
 await sleep(500);
 const heads = await a.locator('.dash h2').allTextContents();
 const pinHeads = await a.locator('[data-testid="dash-pin"] h3').allTextContents();
-check('층 → 기록(번호·위치 이름) 순서', heads.slice(0, 2).join('|') === '지하1층|옥상' && pinHeads.join('|') === '1. 집수정|2. 기계실 벽|1. 방수층', `${heads.join(',')} / ${pinHeads.join(',')}`);
+check('층 → 기록(번호·위치 이름) 순서', heads.filter((h) => h !== '건물 정보').slice(0, 2).join('|') === '지하1층|옥상' && pinHeads.join('|') === '1. 집수정|2. 기계실 벽|1. 방수층', `${heads.join(',')} / ${pinHeads.join(',')}`);
 const loaded = await a.locator('[data-testid="dash-photo"] img').evaluateAll((els) => els.filter((e) => e.complete && e.naturalWidth > 0).length);
 check('작은 그림 6장이 보임', loaded === 6, `${loaded}장`);
 await a.screenshot({ path: resolve(out, 'p2-1366.png'), fullPage: true });

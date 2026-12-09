@@ -13,7 +13,10 @@ import { useDebouncedSave, useOnHidden } from '../hooks';
 import { PhotoViewer } from './PhotoViewer';
 import { RecordFields } from './RecordFields';
 import { readExifTakenAt } from '../lib/exif';
-import { filledMeasures, formatMeasure, methodLabel } from '../lib/record';
+import { fileLocation, filledMeasures, formatMeasure, methodLabel } from '../lib/record';
+import { PartChips } from './PartChips';
+import { LiveCamera } from './LiveCamera';
+import { askMotionPermission, canLiveCamera } from '../lib/camera';
 import { confirmDialog, errorText, toast } from './ui';
 
 interface Props {
@@ -54,10 +57,15 @@ export async function savePhotoFiles(files: File[], pin: Pin): Promise<number> {
     });
     saved.push({ id, file: f });
   }
+  // 원본이 저장되면 「저장됨」이다 — 아래(촬영 시각·작은 그림)가 실패해도 오류로 알리지 않는다(같은 사진을 또 찍지 않게)
   for (const { id, file } of saved) {
-    // 앨범·카톡으로 받은 사진은 파일 시각이 받은 때라, 사진 속 촬영 정보(EXIF)로 고친다(원본 저장 뒤에)
-    const exifAt = await readExifTakenAt(file);
-    if (exifAt !== null) await updatePhoto(id, { takenAt: exifAt });
+    try {
+      // 앨범·카톡으로 받은 사진은 파일 시각이 받은 때라, 사진 속 촬영 정보(EXIF)로 고친다(원본 저장 뒤에)
+      const exifAt = await readExifTakenAt(file);
+      if (exifAt !== null) await updatePhoto(id, { takenAt: exifAt });
+    } catch {
+      /* 촬영 시각은 파일 시각 그대로 */
+    }
     try {
       await updatePhoto(id, { thumb: await makeThumb(file) });
     } catch {
@@ -72,6 +80,7 @@ export function PinRecord(props: Props) {
   const [location, setLocation] = useState(pin.location);
   const [memo, setMemo] = useState(pin.memo);
   const [viewer, setViewer] = useState<number | null>(null);
+  const [live, setLive] = useState(false);
   const [rec, setRec] = useState<Recording | null>(null);
   const [recMs, setRecMs] = useState(0);
   const [dict, setDict] = useState<Dictation | null>(null);
@@ -155,6 +164,19 @@ export function PinRecord(props: Props) {
     input.click();
   };
 
+  /** 사진 찍기: 앱 안 카메라(여러 장 연속) — 못 쓰는 브라우저면 휴대폰 카메라 앱 */
+  const startCamera = () => {
+    if (rec) {
+      toast('녹음을 먼저 멈추고 저장한 뒤 사진을 찍어 주세요.', true);
+      return;
+    }
+    if (canLiveCamera()) {
+      dict?.stop();
+      askMotionPermission();
+      setLive(true);
+    } else openPicker(camRef.current, true);
+  };
+
   const clearCameraMark = () => {
     try {
       sessionStorage.removeItem(CAMERA_MARK);
@@ -215,8 +237,8 @@ export function PinRecord(props: Props) {
   };
 
   const viewerItems = useMemo(
-    () => props.photos.map((p, i) => ({ photo: p, fileName: photoFileName(sheet.name, pin.number, location, i + 1, extFromMime(p.mime, p.origName)) })),
-    [props.photos, sheet.name, pin.number, location],
+    () => props.photos.map((p, i) => ({ photo: p, fileName: photoFileName(sheet.name, pin.number, fileLocation({ location, parts: pin.parts }), i + 1, extFromMime(p.mime, p.origName)) })),
+    [props.photos, sheet.name, pin.number, location, pin.parts],
   );
 
   const removePhoto = async (p: Photo) => {
@@ -241,7 +263,7 @@ export function PinRecord(props: Props) {
   return (
     <div>
       {/* 1. 사진 — 가장 먼저, 가장 크게 */}
-      <button class="btn btn-primary btn-block btn-big" type="button" onClick={() => openPicker(camRef.current, true)}>
+      <button class="btn btn-primary btn-block btn-big" type="button" onClick={startCamera}>
         사진 찍기{props.photos.length ? ` (${props.photos.length}장)` : ''}
       </button>
       {props.photos.length > 0 ? (
@@ -256,9 +278,32 @@ export function PinRecord(props: Props) {
       ) : (
         <p class="cap" style="margin:8px 0 0">휴대폰을 가로로 눕혀, 멀리서 한 장 → 가까이 한 장.</p>
       )}
-      <button class="link" type="button" onClick={() => openPicker(albumRef.current, false)}>
-        앨범에서 고르기
-      </button>
+      <div class="link-row">
+        <button class="link" type="button" onClick={() => openPicker(albumRef.current, false)}>
+          앨범에서 고르기
+        </button>
+        {canLiveCamera() && (
+          <button class="link" type="button" onClick={() => openPicker(camRef.current, true)}>
+            휴대폰 카메라 앱으로 찍기
+          </button>
+        )}
+      </div>
+      {live && (
+        <LiveCamera
+          label={`${sheet.name} · 핀 ${pin.number}번`}
+          onShot={async (f) => {
+            await savePhotoFiles([f], pin);
+          }}
+          onClose={(n) => {
+            setLive(false);
+            if (n) toast(`사진 ${n}장 저장됨`);
+          }}
+          onFallback={() => {
+            setLive(false);
+            openPicker(camRef.current, true);
+          }}
+        />
+      )}
       <input
         ref={camRef}
         type="file"
@@ -293,6 +338,7 @@ export function PinRecord(props: Props) {
           ))}
         </datalist>
       </label>
+      <PartChips pin={pin} />
 
       {/* 3. 메모 — 말로 입력이 먼저 */}
       <label class="field">

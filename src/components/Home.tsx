@@ -9,7 +9,7 @@ import { SYNC } from '../lib/sync/config';
 import { forgetProject } from '../lib/sync/localdb';
 import { deleteFromPhoneOnly, kick, onSyncChange, projectSyncSummary, summaryLine, type SyncSummary } from '../lib/sync/uploader';
 import type { Project } from '../lib/types';
-import { go } from '../hooks';
+import { go, useRoute } from '../hooks';
 import { BottomSheet, Logo, confirmDialog, runBusy, toast } from './ui';
 
 interface Row {
@@ -22,6 +22,8 @@ interface Row {
 export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [creating, setCreating] = useState(false);
+  // 현장 화면 메뉴 「이 점검 지우기」 → #/?del=<점검 id>
+  const delId = useRoute().params.get('del');
   const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null);
   // 저장 공간 보존(브라우저가 공간이 모자라도 지우지 않음) 결과 — 알 수 없으면 null
   const [persisted, setPersisted] = useState<boolean | null>(null);
@@ -153,6 +155,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
           })}
         </ul>
       )}
+      {rows && rows.length > 0 && <ManageList rows={rows} only={delId} syncOn={syncOn} />}
       <div style="margin-top:24px" class="btn-row">
         <button class="btn btn-secondary" type="button" onClick={() => fileRef.current?.click()}>
           점검 파일 열기
@@ -178,7 +181,6 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
             : '저장 공간 보존: 꺼짐 — 휴대폰 공간이 모자라면 브라우저가 기록을 지울 수 있어요. 크롬 메뉴(⋮) → 「홈 화면에 추가」로 설치해 쓰면 켜질 수 있어요. 그 전까지는 현장이 끝나면 바로 PC로 보내 주세요.'}
         </p>
       )}
-      {rows && rows.length > 0 && <ManageList rows={rows} />}
 
       <div class="bottombar">
         <div class="inner">
@@ -192,50 +194,109 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   );
 }
 
-function ManageList({ rows }: { rows: Row[] }) {
-  const [open, setOpen] = useState(false);
+/**
+ * 점검 지우기(이 기기에서). only = 현장 화면 메뉴 「이 점검 지우기」로 온 점검 하나만.
+ * 서버를 쓰면: 모두 올라간 점검은 서버에 다시 확인하는 「이 휴대폰에서만 지우기」, 덜 올라간 점검은
+ * 「무엇이 사라지는지」를 숫자로 보여 주고 따로 체크해야 지운다(2026-12-09 검토: 안 올라간 사진을 그냥 지우는 길 막기).
+ */
+function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; syncOn: boolean }) {
+  const [open, setOpen] = useState(!!only);
+  useEffect(() => {
+    if (only) setOpen(true);
+  }, [only]);
   if (!open)
     return (
-      <button class="link" type="button" onClick={() => setOpen(true)}>
-        이 기기에서 점검 지우기
+      <button class="btn btn-secondary btn-sm" style="margin-top:16px" type="button" onClick={() => setOpen(true)}>
+        점검 지우기
       </button>
     );
+  const shown = only && rows.some((r) => r.project.id === only) ? rows.filter((r) => r.project.id === only) : rows;
   return (
-    <div style="margin-top:16px">
+    <div style="margin-top:16px" id="manage">
       <h2>이 기기에서 지우기</h2>
-      <p class="small muted">PC로 보낸 뒤 휴대폰 공간을 비울 때 써요. 지우면 되돌릴 수 없어요.</p>
+      <p class="small muted">
+        {syncOn ? '서버에 모두 올라간 점검은 「이 휴대폰에서만 지우기」로 안전하게 지워요(서버·사무실 PC에는 그대로 남아요).' : 'PC로 보낸 뒤 휴대폰 공간을 비울 때 써요. 지우면 되돌릴 수 없어요.'}
+      </p>
       <ul class="list">
-        {rows.map(({ project, summary }) => (
-          <li key={project.id} style="display:flex;align-items:center;gap:12px;padding:8px 0">
-            <span style="flex:1">
+        {shown.map(({ project, summary, sync }) => (
+          <li key={project.id} style="display:flex;align-items:center;gap:12px;padding:8px 0;flex-wrap:wrap">
+            <span style="flex:1;min-width:160px">
               {project.name} <span class="cap">{formatDate(project.date)}</span>
+              {syncOn && !sync?.allUp && (
+                <span class="status" style="display:block">
+                  {sync ? summaryLine(sync) : '서버에 올라갔는지 확인하는 중'}
+                </span>
+              )}
             </span>
-            <button
-              class="btn btn-danger btn-sm"
-              type="button"
-              onClick={async () => {
-                const changed = project.updatedAt > (project.lastExportedAt ?? 0);
-                const lastFile = project.lastExportedAt ? `마지막으로 파일을 만든 때: ${formatDateTime(project.lastExportedAt)}.` : '아직 PC로 보낼 파일을 만든 적이 없어요.';
-                const ok = await confirmDialog({
-                  title: `「${project.name}」 점검을 이 기기에서 지울까요?`,
-                  message: `${changed && summary.pins > 0 ? '파일로 만든 뒤 바뀐 기록이 있어요! ' : ''}${lastFile} 사진 ${summary.photos}장·녹음 ${summary.audios}개를 포함한 기록이 모두 지워지고 되돌릴 수 없어요.`,
-                  requireCheck: `PC에서 이 점검 파일을 열어 사진 ${summary.photos}장이 모두 있는 것을 확인했어요.`,
-                  confirmLabel: '이 기기에서 지우기',
-                  danger: true,
-                });
-                if (ok) {
+            {syncOn && sync?.allUp ? (
+              <button
+                class="btn btn-secondary btn-sm"
+                type="button"
+                onClick={async () => {
+                  await phoneOnlyDelete(project, sync);
+                  if (only) go('/');
+                }}
+              >
+                이 휴대폰에서만 지우기
+              </button>
+            ) : syncOn ? (
+              <button
+                class="btn btn-danger btn-sm"
+                type="button"
+                onClick={async () => {
+                  const left = sync ? sync.photos - sync.photosUp : summary.photos;
+                  const ok = await confirmDialog({
+                    title: `「${project.name}」은 아직 서버에 다 올라가지 않았어요`,
+                    message: `${sync ? summaryLine(sync) : '서버에 올라갔는지 아직 모릅니다'}. 지금 지우면 안 올라간 사진${left ? ` ${left}장` : ''}과 기록은 어디에도 남지 않아요. 와이파이에 연결해 「모두 올라갔어요」가 뜬 뒤에 지우는 것이 안전해요.`,
+                    requireCheck: `안 올라간 사진·기록이 사라져도 괜찮아요(되돌릴 수 없어요).`,
+                    confirmLabel: '그래도 지우기',
+                    danger: true,
+                  });
+                  if (!ok) return;
                   await deleteProject(project.id);
                   await forgetProject(project.id);
                   toast('지웠어요');
-                }
-              }}
-            >
-              지우기
-            </button>
+                  if (only) go('/');
+                }}
+              >
+                지우기
+              </button>
+            ) : (
+              <button
+                class="btn btn-danger btn-sm"
+                type="button"
+                onClick={async () => {
+                  const changed = project.updatedAt > (project.lastExportedAt ?? 0);
+                  const lastFile = project.lastExportedAt ? `마지막으로 파일을 만든 때: ${formatDateTime(project.lastExportedAt)}.` : '아직 PC로 보낼 파일을 만든 적이 없어요.';
+                  const ok = await confirmDialog({
+                    title: `「${project.name}」 점검을 이 기기에서 지울까요?`,
+                    message: `${changed && summary.pins > 0 ? '파일로 만든 뒤 바뀐 기록이 있어요! ' : ''}${lastFile} 사진 ${summary.photos}장·녹음 ${summary.audios}개를 포함한 기록이 모두 지워지고 되돌릴 수 없어요.`,
+                    requireCheck: `PC에서 이 점검 파일을 열어 사진 ${summary.photos}장이 모두 있는 것을 확인했어요.`,
+                    confirmLabel: '이 기기에서 지우기',
+                    danger: true,
+                  });
+                  if (ok) {
+                    await deleteProject(project.id);
+                    await forgetProject(project.id);
+                    toast('지웠어요');
+                    if (only) go('/');
+                  }
+                }}
+              >
+                지우기
+              </button>
+            )}
           </li>
         ))}
       </ul>
-      <button class="link" type="button" onClick={() => setOpen(false)}>
+      <button
+        class="link"
+        type="button"
+        onClick={() => {
+          setOpen(false);
+          if (only) go('/');
+        }}
+      >
         접기
       </button>
     </div>
@@ -243,7 +304,7 @@ function ManageList({ rows }: { rows: Row[] }) {
 }
 
 /** H4: 서버에 다시 물어 빠진 파일이 0 일 때만 이 휴대폰에서 지운다(서버 자료는 그대로) */
-async function phoneOnlyDelete(project: Project, sync: SyncSummary) {
+async function phoneOnlyDelete(project: Project, sync: SyncSummary): Promise<void> {
   const ok = await confirmDialog({
     title: `「${project.name}」 점검을 이 휴대폰에서만 지울까요?`,
     message: `서버에 사진 ${sync.photos}장이 모두 있는지 다시 확인한 뒤 이 휴대폰에서만 지워요. 서버 자료는 그대로 남고, 사무실 PC에서 계속 볼 수 있어요.`,

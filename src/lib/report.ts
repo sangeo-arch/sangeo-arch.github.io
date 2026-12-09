@@ -4,7 +4,7 @@
  */
 import { audioFileName, cleanForFileName, extFromMime, formatDateTime, makeUniquePaths, photoFileName } from './naming';
 import { isNoPlan, type AudioNote, type Photo, type Pin, type ProjectData, type Sheet } from './types';
-import { filledMeasures, formatMeasure, methodLabel, recordText } from './record';
+import { fileLocation, filledMeasures, formatMeasure, locationLabel, methodLabel, recordText } from './record';
 
 export interface ReportPhoto {
   photo: Photo;
@@ -49,13 +49,13 @@ export function buildReport(data: ProjectData): ReportSheet[] {
       const photos = (photosByPin.get(pin.id) ?? [])
         .sort((a, b) => a.createdAt - b.createdAt)
         .map((photo, i): ReportPhoto => {
-          const fileName = photoFileName(sheet.name, pin.number, pin.location, i + 1, extFromMime(photo.mime, photo.origName));
+          const fileName = photoFileName(sheet.name, pin.number, fileLocation(pin), i + 1, extFromMime(photo.mime, photo.origName));
           return { photo, fileName, path: `사진/${floor}/${fileName}` };
         });
       const audios = (audiosByPin.get(pin.id) ?? [])
         .sort((a, b) => a.createdAt - b.createdAt)
         .map((audio, i): ReportAudio => {
-          const fileName = audioFileName(sheet.name, pin.number, pin.location, i + 1, extFromMime(audio.mime));
+          const fileName = audioFileName(sheet.name, pin.number, fileLocation(pin), i + 1, extFromMime(audio.mime));
           return { audio, fileName, path: `녹음/${floor}/${fileName}` };
         });
       for (const item of [...photos, ...audios]) {
@@ -100,13 +100,14 @@ function groupBy<T>(items: T[], key: (t: T) => string): Map<string, T[]> {
   return m;
 }
 
-export const TABLE_HEADERS = ['층', '번호', '위치', '메모', '위치 낱말', '확인 방법', '사유', '잰 값', '사진 수', '사진 파일 이름', '녹음 파일 이름', '가로 위치(%)', '세로 위치(%)', '기록 시각'];
+export const TABLE_HEADERS = ['층', '번호', '위치', '부위', '메모', '위치 낱말', '확인 방법', '사유', '잰 값', '사진 수', '사진 파일 이름', '녹음 파일 이름', '가로 위치(%)', '세로 위치(%)', '기록 시각'];
 
 function rowValues(r: ReportRow): string[] {
   return [
     r.sheet.name,
     String(r.pin.number),
     r.pin.location,
+    (r.pin.parts ?? []).join('·'),
     r.pin.memo,
     r.pin.place ?? '',
     methodLabel(r.pin.method),
@@ -147,12 +148,12 @@ export function buildCopyTable(sheets: ReportSheet[], onlySheetId?: string): { h
   const head = COPY_HEADERS.map((h) => `<th style="${cell};background:#e8e8e8">${esc(h)}</th>`).join('');
   const body = rows
     .map((r) => {
-      const vals = [r.sheet.name, String(r.pin.number), r.pin.location, recordText(r.pin), r.photos.map((p) => p.fileName).join('\n')];
+      const vals = [r.sheet.name, String(r.pin.number), locationLabel(r.pin), recordText(r.pin), r.photos.map((p) => p.fileName).join('\n')];
       return `<tr>${vals.map((v) => `<td style="${cell}">${esc(v).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`;
     })
     .join('');
   const html = `<table style="border-collapse:collapse;font-family:'맑은 고딕',sans-serif;font-size:10pt"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
   const tsvCell = (v: string) => v.replace(/[\t\r\n]+/g, ' ');
-  const text = [COPY_HEADERS.join('\t'), ...rows.map((r) => [r.sheet.name, String(r.pin.number), r.pin.location, recordText(r.pin), r.photos.map((p) => p.fileName).join(', ')].map(tsvCell).join('\t'))].join('\n');
+  const text = [COPY_HEADERS.join('\t'), ...rows.map((r) => [r.sheet.name, String(r.pin.number), locationLabel(r.pin), recordText(r.pin), r.photos.map((p) => p.fileName).join(', ')].map(tsvCell).join('\t'))].join('\n');
   return { html, text };
 }

@@ -54,6 +54,9 @@ export interface Measure {
   unit: string;
 }
 
+/** 부위 — 여러 개 고를 수 있다(사장님이 정한 말 그대로) */
+export const PARTS = ['벽', '천정', '바닥', '창호', '설비', '기타'] as const;
+
 /** 현장에서 자주 재는 값 — 빠른 단추 */
 export const QUICK_MEASURES: { name: string; unit: string }[] = [
   { name: '균열폭', unit: 'mm' },
@@ -76,6 +79,8 @@ export interface Pin {
   /** 위치 이름(예: 남자 화장실 천장) */
   location: string;
   memo: string;
+  /** 부위(여러 개): 벽·천정·바닥·창호·설비·기타 (2026-12-09 사장님) */
+  parts?: string[];
   /** 세움터 「(위치: …)」 낱말: 지하·지상·N층·옥상·외부·내부·계단실·기타/개별 */
   place?: string;
   /** 확인 방법(없으면 직접 확인) */

@@ -33,3 +33,17 @@
   .dash-order li { grid-template-columns: 96px minmax(0, 1fr); }
   .dash-order li > .btn { grid-column: 1 / -1; }
 }
+
+/* 건물 정보·휴지통 (2026-12-09) */
+.dash-building { margin: 0 0 16px; }
+.dash-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 4px 24px; margin: 0; }
+.dash-dl > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.dash-dl dt { color: var(--ink-2); font-size: 15px; }
+.dash-dl dd { margin: 0; font-size: 16px; word-break: keep-all; overflow-wrap: anywhere; }
+.dash-building-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0 16px; }
+.dash-pin-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dash-pin-head .link { min-height: 44px; }
+.dash-trash { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }
+.dash-auto { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.dash-trash-new { display: block; color: var(--danger); font-size: 14px; margin-top: 2px; }
+.dash-trash-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }

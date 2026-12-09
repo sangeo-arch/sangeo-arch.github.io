@@ -4,7 +4,7 @@ import { blobUrl } from '../lib/browser';
 import { deletePin, newId, putPin, updatePin } from '../lib/db';
 import { nextPinNumber } from '../lib/numbering';
 import { isNoPlan, type Pin, type ProjectData } from '../lib/types';
-import { defaultPlace } from '../lib/record';
+import { defaultPlace, locationLabel } from '../lib/record';
 import { go } from '../hooks';
 import { PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
@@ -172,7 +172,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
                       {p.number}
                     </span>
                     <span class="main">
-                      <span class="name">{p.location || '위치 이름 없음'}</span>
+                      <span class="name">{locationLabel(p) || '위치 이름 없음'}</span>
                       <span class="sub">
                         사진 {photoCount.get(p.id) ?? 0}장{p.memo ? ` · ${p.memo.split('\n')[0]}` : ''}
                       </span>
@@ -287,7 +287,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
                       {p.number}
                     </span>
                     <span class="main">
-                      <span class="name">{p.location || '위치 이름 없음'}</span>
+                      <span class="name">{locationLabel(p) || '위치 이름 없음'}</span>
                       <span class="sub">
                         사진 {photoCount.get(p.id) ?? 0}장{p.memo ? ` · ${p.memo.split('\n')[0]}` : ''}
                       </span>
@@ -330,7 +330,17 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
                 <span class="go">›</span>
               </button>
             </li>
+            <li>
+              <button class="row-btn" type="button" onClick={() => go(`/?del=${encodeURIComponent(project.id)}`)}>
+                <span class="main">
+                  <span class="name" style="color:var(--danger)">이 점검 지우기</span>
+                  <span class="sub">이 휴대폰에서 이 점검을 지워요(지우기 전에 한 번 더 물어요)</span>
+                </span>
+                <span class="go">›</span>
+              </button>
+            </li>
           </ul>
+          <p class="field-note">핀(기록) 하나는 핀을 눌러 맨 아래 「핀 지우기」, 사진 한 장은 사진을 눌러 「사진 지우기」로 지워요.</p>
         </BottomSheet>
       )}
     </div>

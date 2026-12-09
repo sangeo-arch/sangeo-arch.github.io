@@ -48,7 +48,7 @@ function wireItems(d: ProjectData, tombs: Tombstone[], sheetSha: Map<string, str
     out.push(['sheets', { id: s.id, name: s.name, order: s.order, kind, mime: s.mime, width: s.width, height: s.height, ...(sha ? { sha256: sha } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt }]);
   }
   for (const p of d.pins)
-    out.push(['pins', { id: p.id, sheetId: p.sheetId, number: p.number, x: p.x, y: p.y, location: p.location, memo: p.memo, place: p.place, method: p.method, reason: p.reason, measures: p.measures, createdAt: p.createdAt, updatedAt: p.updatedAt }]);
+    out.push(['pins', { id: p.id, sheetId: p.sheetId, number: p.number, x: p.x, y: p.y, location: p.location, memo: p.memo, parts: p.parts, place: p.place, method: p.method, reason: p.reason, measures: p.measures, createdAt: p.createdAt, updatedAt: p.updatedAt }]);
   for (const p of d.photos) out.push(['photos', { id: p.id, pinId: p.pinId, mime: p.mime, origName: p.origName, size: p.blob.size, takenAt: p.takenAt, createdAt: p.createdAt, updatedAt: p.updatedAt ?? p.createdAt }]);
   for (const a of d.audios) out.push(['audios', { id: a.id, pinId: a.pinId, mime: a.mime, durationMs: a.durationMs, createdAt: a.createdAt }]);
   for (const t of tombs) out.push(['tombstones', { id: t.id, kind: t.kind, deletedAt: t.deletedAt }]);

@@ -11,6 +11,7 @@ import { buildCopyTable, buildCsv, buildReport, type ReportRow } from '../lib/re
 import { isNoPlan, type Photo, type Pin, type ProjectData } from '../lib/types';
 import { filledMeasures, formatMeasure, methodLabel } from '../lib/record';
 import { RecordFields } from './RecordFields';
+import { PartChips } from './PartChips';
 import { go, useDebouncedSave } from '../hooks';
 import { PhotoViewer, type ViewerItem } from './PhotoViewer';
 import { PlanViewer } from './PlanViewer';
@@ -311,6 +312,7 @@ function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; o
           }}
         />
       </div>
+      <PartChips pin={pin} />
       <textarea
         class="textarea"
         style="margin-top:8px;min-height:72px"

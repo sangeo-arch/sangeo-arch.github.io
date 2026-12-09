@@ -13,7 +13,7 @@ import { renderPinnedPlan, resizeToJpeg } from './images';
 import { formatDate, projectFileStem } from './naming';
 import { buildCsv, buildReport, type ReportSheet } from './report';
 import { isNoPlan, type ProjectData } from './types';
-import { recordText } from './record';
+import { locationLabel, recordText } from './record';
 import { buildStoredZip, type ZipInput } from './zip';
 
 export type Progress = (label: string, done: number, total: number) => void;
@@ -118,7 +118,7 @@ export async function buildReportDoc(data: ProjectData, fullReport: ReportSheet[
       }
       rows.push({
         number: String(r.pin.number),
-        location: r.pin.location,
+        location: locationLabel(r.pin),
         // 메모 + 잰 값 + 확인 방법(직접이 아니면) + 위치 낱말
         memo: recordText(r.pin),
         fileNames: r.photos.map((p) => (noPreview.includes(p.fileName) ? `${p.fileName} (미리보기 없음 — 원본 사진 폴더에서 확인)` : p.fileName)),

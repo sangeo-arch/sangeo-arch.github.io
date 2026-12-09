@@ -48,7 +48,7 @@ describe('보고서 자료', () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
     expect(text).toContain('"천장 ""얼룩"", 누수"');
-    expect(text.split('\r\n')[0]).toBe('﻿층,번호,위치,메모,위치 낱말,확인 방법,사유,잰 값,사진 수,사진 파일 이름,녹음 파일 이름,가로 위치(%),세로 위치(%),기록 시각');
+    expect(text.split('\r\n')[0]).toBe('﻿층,번호,위치,부위,메모,위치 낱말,확인 방법,사유,잰 값,사진 수,사진 파일 이름,녹음 파일 이름,가로 위치(%),세로 위치(%),기록 시각');
   });
 
   it('표 복사: HTML은 꺾쇠를 막고 탭 구분 글자도 만든다', () => {

@@ -8,12 +8,21 @@
  *   GET   /p/{pid}                    점검 하나(보이는 것만 계산 + 세움터 항목)
  *   POST  /p/{pid}/files/urls         받기 주소(15분, 최대 200개)
  *   PATCH /p/{pid}/tags               세움터 항목 붙이기·빼기
+ *   PATCH /p/{pid}/building           건물 정보(+ 건축물대장 파일 알리기) — 사무실 화면
+ *   PATCH /p/{pid}/trash              점검을 휴지통으로 / 되살리기(숨김 표시만, 자료는 그대로)
+ *   PATCH /p/{pid}/hide               기록·사진을 휴지통으로 / 되살리기
+ *   GET   /trash                      휴지통에 있는 점검(기한 없음)
  *
  * 서버는 파일을 지우지 않는다(권한도 없음). 서버 기록(로그)에 메모·설명 글을 남기지 않는다.
  */
 import {
   DEC_MAX,
   FILE_KINDS,
+  HIDE_MAX,
+  addressOf,
+  cleanBuilding,
+  mergeHide,
+  hideSk,
   InputError,
   MAX_BYTES,
   TAGS_MAX,
@@ -48,6 +57,7 @@ import {
   type WireAudio,
   type WirePhoto,
   type WirePin,
+  type WireHide,
   type WireTomb,
 } from '../../src/shared/sync-model';
 import type { FileStore, Item, Store } from './ports';
@@ -111,6 +121,14 @@ export async function handle(ev: HttpEvent, deps: Deps): Promise<HttpResult> {
         return json(200, await fileUrls(deps, pid!, body));
       case 'PATCH /p/{pid}/tags':
         return json(200, await patchTags(deps, pid!, body));
+      case 'PATCH /p/{pid}/building':
+        return json(200, await patchBuilding(deps, pid!, body));
+      case 'PATCH /p/{pid}/trash':
+        return json(200, await patchTrash(deps, pid!, body));
+      case 'PATCH /p/{pid}/hide':
+        return json(200, await patchHide(deps, pid!, body));
+      case 'GET /trash':
+        return json(200, await listTrash(deps));
       default:
         throw new HttpError(404, 'route');
     }
@@ -143,7 +161,7 @@ const obj = (v: unknown): Record<string, unknown> => {
 };
 
 /** 동시에 n 개씩 */
-async function pool(n: number, tasks: (() => Promise<void>)[]): Promise<void> {
+async function pool(n: number, tasks: (() => Promise<unknown>)[]): Promise<void> {
   let i = 0;
   const run = async () => {
     while (i < tasks.length) await tasks[i++]();
@@ -158,15 +176,16 @@ const fileSk = (kind: FileKind, id: string) => `F#${kind}#${id}`;
  * 읽고-합치고-쓰기. 그사이 다른 요청이 먼저 썼으면(rev 가 바뀜) 다시 읽어 합친다.
  * 합친 결과가 지금과 같으면 쓰지 않는다(같은 것을 몇 번 보내도 표가 안 바뀜).
  */
-async function upsert<T>(store: Store, pk: string, sk: string, cur: Item | undefined, incoming: T, merge: (a: T | undefined, b: T) => T, extra?: (v: T) => Record<string, unknown>): Promise<void> {
+/** 합쳐서 바뀌었을 때만 쓴다. 썼으면 true. */
+async function upsert<T>(store: Store, pk: string, sk: string, cur: Item | undefined, incoming: T, merge: (a: T | undefined, b: T) => T, extra?: (v: T) => Record<string, unknown>): Promise<boolean> {
   let item = cur;
   for (let attempt = 0; attempt < 8; attempt++) {
     const curVal = item?.d ? (JSON.parse(item.d) as T) : undefined;
     const next = merge(curVal, incoming);
-    if (curVal !== undefined && stable(next) === stable(curVal)) return;
+    if (curVal !== undefined && stable(next) === stable(curVal)) return false;
     const rev = item?.rev ?? 0;
     const ok = await store.update(pk, sk, { set: { d: JSON.stringify(next), rev: rev + 1, ...extra?.(next) }, ifRev: item ? rev : null });
-    if (ok) return;
+    if (ok) return true;
     item = await store.get(pk, sk);
   }
   throw new HttpError(503, 'busy');
@@ -187,14 +206,18 @@ export function toState(items: Item[]): { state: ServerState; meta?: Item; bySk:
       if (d) state.sheets.push(d as StoredSheet);
     } else if (it.SK.startsWith('R#')) {
       if (d) state.pins.push(d as WirePin);
+      if (d && typeof it.recvAt === 'number') (state.recv ??= {})[`pin#${it.SK.slice(2)}`] = it.recvAt;
     } else if (it.SK.startsWith('T#')) {
       if (d) state.tombs.push(d as WireTomb);
+    } else if (it.SK.startsWith('H#')) {
+      if (d) (state.hides ??= []).push(d as WireHide);
     } else if (it.SK.startsWith('E#F#')) {
       state.tags.push({ photoId: it.SK.slice(4), tags: it.tags ?? [] });
     } else if (it.SK.startsWith('F#')) {
       const [, kind, id] = it.SK.split('#') as [string, FileKind, string];
       state.files.push({ kind, id, ok: it.ok ?? [], dec: it.dec ?? [] });
       if (d && kind === 'photo') state.photos.push(d as WirePhoto);
+      if (d && kind === 'photo' && typeof it.recvAt === 'number') (state.recv ??= {})[`photo#${id}`] = it.recvAt;
       if (d && kind === 'audio') state.audios.push(d as WireAudio);
     }
   }
@@ -209,6 +232,17 @@ async function refreshCounts(deps: Deps, pid: string): Promise<void> {
   await deps.store.update(pkOf(pid), 'META', { set: { ...counts } });
 }
 
+/** 점검 목록(PLIST)에서 바로 읽는 칸 — 휴지통 표시(hidden·trashedAt)는 여기서 건드리지 않는다 */
+const metaExtra = (pid: string) => (v: StoredProject) => ({
+  pid,
+  name: v.name,
+  date: v.date,
+  updatedAt: v.updatedAt,
+  addr: addressOf(v.building),
+  GPK: 'PLIST',
+  GSK: `${v.date || '0000-00-00'}#${pid}`,
+});
+
 // ── PUT /p/{pid}/field ─────────────────────────────────────
 async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldResponse> {
   const now = deps.now();
@@ -217,21 +251,16 @@ async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldRe
   const pk = pkOf(pid);
   const bySk = new Map((await store.query(pk)).map((i) => [i.SK, i]));
   const tasks: (() => Promise<void>)[] = [];
-  tasks.push(() =>
-    upsert<StoredProject>(store, pk, 'META', bySk.get('META'), req.project, mergeProject, (v) => ({
-      pid,
-      name: v.name,
-      date: v.date,
-      updatedAt: v.updatedAt,
-      GPK: 'PLIST',
-      GSK: `${v.date || '0000-00-00'}#${pid}`,
-    })),
-  );
-  for (const s of req.sheets) tasks.push(() => upsert(store, pk, `S#${s.id}`, bySk.get(`S#${s.id}`), storedSheetOf(s), mergeSheet));
-  for (const p of req.pins) tasks.push(() => upsert(store, pk, `R#${p.id}`, bySk.get(`R#${p.id}`), p, mergePin));
-  for (const p of req.photos) tasks.push(() => upsert(store, pk, fileSk('photo', p.id), bySk.get(fileSk('photo', p.id)), p, mergePhoto));
-  for (const a of req.audios) tasks.push(() => upsert(store, pk, fileSk('audio', a.id), bySk.get(fileSk('audio', a.id)), a, mergeAudio));
-  for (const t of req.tombstones) tasks.push(() => upsert(store, pk, `T#${t.id}`, bySk.get(`T#${t.id}`), t, mergeTomb));
+  // 무엇이든 바뀌었는지(휴지통의 「지운 뒤 새로 올라옴」은 서버 시각끼리 견준다 — 휴대폰 시각은 틀릴 수 있다)
+  let changed = false;
+  const recv = () => ({ recvAt: now });
+  const put = (p: Promise<boolean>) => p.then((w) => void (w && (changed = true)));
+  tasks.push(() => put(upsert<StoredProject>(store, pk, 'META', bySk.get('META'), req.project, mergeProject, metaExtra(pid))));
+  for (const s of req.sheets) tasks.push(() => put(upsert(store, pk, `S#${s.id}`, bySk.get(`S#${s.id}`), storedSheetOf(s), mergeSheet)));
+  for (const p of req.pins) tasks.push(() => put(upsert(store, pk, `R#${p.id}`, bySk.get(`R#${p.id}`), p, mergePin, recv)));
+  for (const p of req.photos) tasks.push(() => put(upsert(store, pk, fileSk('photo', p.id), bySk.get(fileSk('photo', p.id)), p, mergePhoto, recv)));
+  for (const a of req.audios) tasks.push(() => put(upsert(store, pk, fileSk('audio', a.id), bySk.get(fileSk('audio', a.id)), a, mergeAudio)));
+  for (const t of req.tombstones) tasks.push(() => put(upsert(store, pk, `T#${t.id}`, bySk.get(`T#${t.id}`), t, mergeTomb)));
   for (const f of req.files) {
     const dec = decEntry(f.size, f.mime);
     const decs = bySk.get(fileSk(f.kind, f.id))?.dec ?? [];
@@ -242,6 +271,7 @@ async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldRe
       });
   }
   await pool(16, tasks);
+  if (changed) await store.update(pk, 'META', { set: { fieldAt: now } });
 
   // 서버에 없는(확인 안 된) 파일 — 「이 휴대폰에서만 지우기」 전에는 S3 를 실제로 다시 열어 본다
   const missing: FieldResponse['missing'] = [];
@@ -289,7 +319,8 @@ function fileArgs(body: unknown): { kind: FileKind; id: string; sha256: string; 
  * (아이디를 가진 사람이 같은 사진 자리에 다른 그림을 끼워 넣지 못하게). 도면·작은 그림은 바뀔 수 있어 그대로.
  */
 function checkSameContent(kind: FileKind, ok: readonly string[] | undefined, sha256: string): void {
-  if (kind !== 'photo' && kind !== 'audio') return;
+  // 건축물대장도 올릴 때마다 새 id 라 한 id 의 내용은 바뀌지 않는다
+  if (kind !== 'photo' && kind !== 'audio' && kind !== 'ledger') return;
   const shas = (ok ?? []).map((e) => parseOk(e)?.sha256).filter(Boolean);
   if (shas.length && !shas.includes(sha256)) throw new HttpError(409, 'conflict');
 }
@@ -301,13 +332,17 @@ async function uploadUrl(deps: Deps, pid: string, body: unknown) {
   const it = await deps.store.get(pkOf(pid), fileSk(kind, id));
   // 현장 기록으로 먼저 알린 파일만(모르는 파일을 마구 올려 비용이 나가지 않게)
   if (!it?.dec?.includes(decEntry(size, mime))) throw new HttpError(409, 'undeclared');
-  if (it.ok?.includes(okEntry(sha256, size))) return { done: true };
+  if (it.ok?.includes(okEntry(sha256, size))) {
+    await afterVerified(deps, pid, kind, id, sha256);
+    return { done: true };
+  }
   checkSameContent(kind, it.ok, sha256);
   // 이미 올라와 있으면(PUT 은 됐는데 확인이 끊긴 경우) 다시 올리지 않고 바로 확인 — 같은 판이 쌓이지 않게
   const key = fileKey(pid, kind, id, sha256);
   const h = await deps.files.head(key);
   if (h && h.size === size && h.sha256b64 === hexToBase64(sha256)) {
     await deps.store.update(pkOf(pid), fileSk(kind, id), { add: { ok: [okEntry(sha256, size)] } });
+    await afterVerified(deps, pid, kind, id, sha256);
     return { done: true };
   }
   const { url, headers } = await deps.files.presignPut(key, { contentType: mime, sha256b64: hexToBase64(sha256), size });
@@ -325,7 +360,21 @@ async function fileDone(deps: Deps, pid: string, body: unknown) {
   if (!h) throw new HttpError(409, 'absent');
   if (h.size !== size || h.sha256b64 !== hexToBase64(sha256)) throw new HttpError(409, 'mismatch');
   if (!it.ok?.includes(okEntry(sha256, size))) await deps.store.update(pkOf(pid), sk, { add: { ok: [okEntry(sha256, size)] } });
+  await afterVerified(deps, pid, kind, id, sha256);
   return { verified: true };
+}
+
+/** 새 건축물대장이 다 올라가 확인되면 그때 「지금 건축물대장」으로 바꾼다(올리다 끊겨도 예전 파일은 받을 수 있게) */
+async function afterVerified(deps: Deps, pid: string, kind: FileKind, id: string, sha256: string): Promise<void> {
+  if (kind !== 'ledger') return;
+  const pk = pkOf(pid);
+  const meta = await deps.store.get(pk, 'META');
+  if (!meta?.d) return;
+  const cur = JSON.parse(meta.d) as StoredProject;
+  const n = cur.ledgerNext;
+  if (!n || n.id !== id || n.sha256 !== sha256) return;
+  const { ledgerNext: _done, ...rest } = cur;
+  await upsert<StoredProject>(deps.store, pk, 'META', meta, { ...rest, ledger: n }, mergeProject, metaExtra(pid));
 }
 
 // ── GET /p ─────────────────────────────────────────────────
@@ -334,17 +383,112 @@ async function listProjects(deps: Deps): Promise<{ projects: ProjectListItem[] }
   return {
     projects: items
       .filter((i) => !i.hidden)
-      .map((i) => ({
-        id: String(i.pid ?? i.PK.slice(2)),
-        name: String(i.name ?? ''),
-        date: String(i.date ?? ''),
-        photos: Number(i.photos ?? 0),
-        photosUp: Number(i.photosUp ?? 0),
-        files: Number(i.files ?? 0),
-        filesUp: Number(i.filesUp ?? 0),
-        updatedAt: Number(i.updatedAt ?? 0),
-      })),
+      .map(listItem),
   };
+}
+
+const listItem = (i: Item): ProjectListItem => ({
+  id: String(i.pid ?? i.PK.slice(2)),
+  name: String(i.name ?? ''),
+  date: String(i.date ?? ''),
+  ...(i.addr ? { address: String(i.addr) } : {}),
+  photos: Number(i.photos ?? 0),
+  photosUp: Number(i.photosUp ?? 0),
+  files: Number(i.files ?? 0),
+  filesUp: Number(i.filesUp ?? 0),
+  updatedAt: Number(i.updatedAt ?? 0),
+});
+
+// ── GET /trash ─────────────────────────────────────────────
+async function listTrash(deps: Deps): Promise<{ projects: ProjectListItem[] }> {
+  // 기한 없음 — 서버가 지우지 않으므로 휴지통에서도 빼지 않는다(정말 지우기는 관리자 작업)
+  const items = await deps.store.listProjects();
+  return {
+    projects: items
+      .filter((i) => i.hidden)
+      .map((i) => {
+        const trashedAt = Number(i.trashedAt ?? 0);
+        // 지운 뒤에도 휴대폰이 이 점검에 새 기록·사진을 올렸는지(서버가 받은 시각 fieldAt 으로)
+        return { ...listItem(i), trashedAt, ...(trashedAt && Number(i.fieldAt ?? 0) > trashedAt ? { changedAfterTrash: true } : {}) };
+      })
+      .sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0)),
+  };
+}
+
+// ── PATCH /p/{pid}/trash ───────────────────────────────────
+/** 점검을 휴지통으로(목록·열기에서 숨김) 또는 되살리기. 자료·파일은 지우지 않는다. */
+async function patchTrash(deps: Deps, pid: string, body: unknown) {
+  const b = obj(body);
+  if (typeof b.trashed !== 'boolean') throw new HttpError(400, 'trashed');
+  const meta = await deps.store.get(pkOf(pid), 'META');
+  if (!meta) throw new HttpError(404, 'project');
+  // 이미 그 상태면 그대로 ok(목록 색인이 늦게 바뀌어 「되살리기」를 두 번 눌러도 오류 아님)
+  if (!!meta.hidden === b.trashed) return { ok: true };
+  await deps.store.update(pkOf(pid), 'META', { set: b.trashed ? { hidden: true, trashedAt: deps.now() } : { hidden: false, trashedAt: 0 } });
+  return { ok: true };
+}
+
+// ── PATCH /p/{pid}/building ────────────────────────────────
+/**
+ * 건물 정보 고치기. ledger 를 주면 그 파일을 「알린 파일」로 적어 두어 upload-url·done 으로 올릴 수 있게 한다.
+ * 건물 정보는 이 요청이 보낸 것으로 통째로 바뀐다(빈 칸 = 지움). ledger 를 안 주면 전에 올린 파일을 그대로 둔다.
+ * 새 파일은 ledgerNext 로 두었다가 다 올라가 확인되면(afterVerified) ledger 로 바뀐다.
+ */
+async function patchBuilding(deps: Deps, pid: string, body: unknown) {
+  const b = obj(body);
+  const now = deps.now();
+  const pk = pkOf(pid);
+  const meta = await deps.store.get(pk, 'META');
+  if (!meta?.d || meta.hidden) throw new HttpError(404, 'project');
+  // building 이 빠진 요청으로 건물 정보를 통째로 지우지 않게
+  if (!b.building || typeof b.building !== 'object' || Array.isArray(b.building)) throw new HttpError(400, 'building');
+  const cur = JSON.parse(meta.d) as StoredProject;
+  const next: StoredProject = { ...cur, building: cleanBuilding(b.building), buildingAt: now };
+  if (b.ledger !== undefined) {
+    const l = obj(b.ledger);
+    if (!isId(l.id)) throw new HttpError(400, 'ledger.id');
+    if (!isSha(l.sha256)) throw new HttpError(400, 'ledger.sha256');
+    const size = l.size;
+    if (typeof size !== 'number' || !Number.isInteger(size) || size <= 0) throw new HttpError(400, 'ledger.size');
+    if (size > MAX_BYTES.ledger) throw new HttpError(413, 'file-too-large');
+    const mime = fileMime('ledger', l.mime);
+    const name = (typeof l.name === 'string' ? l.name : '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 200) || '건축물대장';
+    // 한 번 확인된 건축물대장 id 에는 다른 내용을 알리지 못하게(사진 원본과 같은 규칙)
+    const existing = await deps.store.get(pk, fileSk('ledger', l.id));
+    if (existing?.ok?.length && !existing.ok.some((e) => parseOk(e)?.sha256 === l.sha256)) throw new HttpError(409, 'conflict');
+    const dec = decEntry(size, mime);
+    if (!existing?.dec?.includes(dec)) {
+      if ((existing?.dec?.length ?? 0) >= DEC_MAX) throw new HttpError(409, 'too-many');
+      await deps.store.update(pk, fileSk('ledger', l.id), { add: { dec: [dec] } });
+    }
+    next.ledgerNext = { id: l.id, name, mime, size, sha256: l.sha256, at: now };
+  }
+  await upsert<StoredProject>(deps.store, pk, 'META', meta, next, mergeProject, metaExtra(pid));
+  return { ok: true };
+}
+
+// ── PATCH /p/{pid}/hide ────────────────────────────────────
+/** 기록·사진을 휴지통으로(hidden:true) 또는 되살리기(hidden:false). 휴대폰 기록·파일은 그대로 둔다. */
+async function patchHide(deps: Deps, pid: string, body: unknown) {
+  const b = obj(body);
+  if (!Array.isArray(b.items) || b.items.length === 0 || b.items.length > HIDE_MAX) throw new HttpError(400, 'items');
+  const now = deps.now();
+  const pk = pkOf(pid);
+  const meta = await deps.store.get(pk, 'META');
+  if (!meta || meta.hidden) throw new HttpError(404, 'project');
+  const want = new Map<string, WireHide>();
+  for (const raw of b.items as unknown[]) {
+    const x = obj(raw);
+    if ((x.kind !== 'pin' && x.kind !== 'photo') || !isId(x.id) || typeof x.hidden !== 'boolean') throw new HttpError(400, 'item');
+    want.set(hideSk(x.kind, x.id), { id: x.id, kind: x.kind, hidden: x.hidden, at: now });
+  }
+  const bySk = new Map((await deps.store.query(pk)).map((i) => [i.SK, i]));
+  await pool(
+    8,
+    [...want.entries()].map(([sk, h]) => () => upsert<WireHide>(deps.store, pk, sk, bySk.get(sk), h, mergeHide)),
+  );
+  await refreshCounts(deps, pid);
+  return { ok: true };
 }
 
 // ── GET /p/{pid} ───────────────────────────────────────────
@@ -370,6 +514,11 @@ async function fileUrls(deps: Deps, pid: string, body: unknown) {
       const sheetD = bySk.get(`S#${x.id}`)?.d;
       const sha = sheetD ? (JSON.parse(sheetD) as StoredSheet).plan?.sha256 : undefined;
       pick = oks.find((o) => o.sha256 === sha);
+    } else if (kind === 'ledger') {
+      // 지금 건물 정보가 가리키는 그 파일만
+      const md = bySk.get('META')?.d;
+      const led = md ? (JSON.parse(md) as StoredProject).ledger : undefined;
+      pick = led?.id === x.id ? oks.find((o) => o.sha256 === led.sha256) : undefined;
     } else if (kind === 'thumb') pick = oks.sort((p, q) => p.size - q.size)[0];
     else pick = oks[0];
     urls.push({ kind, id: x.id, url: pick ? await deps.files.presignGet(fileKey(pid, kind, x.id, pick.sha256)) : null });

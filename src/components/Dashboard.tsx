@@ -6,14 +6,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { go } from '../hooks';
 import { copyTable } from '../lib/browser';
 import { formatDate, formatDuration, photoFileName } from '../lib/naming';
-import { recordText } from '../lib/record';
+import { fileLocation, locationLabel, recordText } from '../lib/record';
 import { groupBySeumteo, photoExt, seumteoCaption, seumteoFileName } from '../lib/seumteo';
 import { api, fetchFile } from '../lib/sync/api';
 import { isLoggedIn, logout, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
 import { AuthError, NetError } from '../lib/sync/http';
-import { SEUMTEO_GROUPS, TAGS_MAX, URLS_MAX, tagOf, type FileKind, type ProjectListItem, type ProjectView, type SeumteoItem, type ViewAudio, type ViewPhoto, type WirePin } from '../shared/sync-model';
+import { SEUMTEO_GROUPS, TAGS_MAX, URLS_MAX, byTaken, tagOf, type FileKind, type ProjectListItem, type ProjectView, type SeumteoItem, type ViewAudio, type ViewPhoto, type WirePin } from '../shared/sync-model';
 import { BottomSheet, Logo, confirmDialog, runBusy, toast } from './ui';
+import { BuildingPanel } from './DashBuilding';
+import { ListTrash, ProjectTrash, trashPhoto, trashPin } from './DashTrash';
 import './dashboard.css';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
@@ -73,6 +75,7 @@ export function DashList() {
   const loggedIn = useLoggedIn();
   const [load, setLoad] = useState<Load<ProjectListItem[]>>({ state: 'loading' });
   const [q, setQ] = useState('');
+  const [showTrash, setShowTrash] = useState(false);
   const reload = useCallback(async () => {
     setLoad({ state: 'loading' });
     try {
@@ -87,7 +90,7 @@ export function DashList() {
   if (!SYNC || !loggedIn) return <Gate back="/d" />;
   const rows =
     load.state === 'ok'
-      ? load.data.filter((p) => !q.trim() || norm(p.name).includes(norm(q))).sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt)
+      ? load.data.filter((p) => !q.trim() || norm(`${p.name} ${p.address ?? ''}`).includes(norm(q))).sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt)
       : [];
   const onLogout = async () => {
     const ok = await confirmDialog({
@@ -109,12 +112,12 @@ export function DashList() {
       <h1>올라간 점검</h1>
       <p class="lead">휴대폰에서 올린 점검이에요. 점검일 최근 순.</p>
       <label class="field">
-        <span>건물 이름으로 찾기</span>
-        <input class="input" type="search" value={q} placeholder="예: 한빛" onInput={(e) => setQ(e.currentTarget.value)} />
+        <span>건물 이름·주소로 찾기</span>
+        <input class="input" type="search" value={q} placeholder="예: 한빛, 세종대로" onInput={(e) => setQ(e.currentTarget.value)} />
       </label>
       {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
       {load.state === 'error' && <Retry message={load.message} onRetry={reload} />}
-      {load.state === 'ok' && rows.length === 0 && <p class="empty">{q.trim() ? '그 이름의 건물이 없어요.' : '아직 올라간 점검이 없어요.'}</p>}
+      {load.state === 'ok' && rows.length === 0 && <p class="empty">{q.trim() ? '그 이름·주소의 건물이 없어요.' : '아직 올라간 점검이 없어요.'}</p>}
       {rows.length > 0 && (
         <ul class="list" style="margin-top:16px">
           {rows.map((p) => (
@@ -125,6 +128,7 @@ export function DashList() {
                   <span class="sub num">
                     {formatDate(p.date)} · 사진 {p.photosUp}/{p.photos}
                   </span>
+                  {p.address && <span class="sub">{p.address}</span>}
                 </span>
                 <span class="go">열기 ›</span>
               </button>
@@ -136,10 +140,14 @@ export function DashList() {
         <button class="link" type="button" onClick={() => go('/')}>
           처음 화면으로
         </button>
+        <button class="link" type="button" onClick={() => setShowTrash(!showTrash)}>
+          {showTrash ? '휴지통 닫기' : '휴지통'}
+        </button>
         <button class="link" type="button" onClick={onLogout}>
           로그아웃(이 PC만)
         </button>
       </div>
+      {showTrash && <ListTrash onChanged={reload} />}
     </div>
   );
 }
@@ -243,6 +251,7 @@ export function DashProject(props: { pid: string }) {
           <p class="dash-sub num">
             {formatDate(view.project.date)} · 사진 {view.counts.photosUp}/{view.counts.photos}
           </p>
+          <BuildingPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />
           <div class="tabs" role="tablist" style="padding-left:0;padding-right:0">
             <button class="tab" role="tab" type="button" aria-selected={tab === 'tag'} onClick={() => setTab('tag')}>
               사진에 항목 붙이기
@@ -261,6 +270,7 @@ export function DashProject(props: { pid: string }) {
             </button>
           </div>
           {tab === 'tag' ? <TagTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} /> : <OrderTab pid={pid} view={view} urls={urls} />}
+          <ProjectTrash pid={pid} view={view} sheetName={new Map(view.sheets.map((s) => [s.id, s.name]))} onChanged={() => refresh({ quiet: true })} />
         </>
       )}
     </div>
@@ -279,7 +289,8 @@ function useCtx(view: ProjectView): Ctx {
     const pinOf = new Map(view.pins.map((p) => [p.id, p]));
     const indexInPin = new Map<string, number>();
     const seen = new Map<string, number>();
-    for (const ph of view.photos) {
+    // 휴지통에 간 사진도 번호를 차지한다(지워도 뒤 사진 번호·파일 이름이 휴대폰·PC 표와 같게)
+    for (const ph of [...view.photos, ...(view.trash?.photos ?? [])].sort(byTaken)) {
       const n = (seen.get(ph.pinId) ?? 0) + 1;
       seen.set(ph.pinId, n);
       indexInPin.set(ph.id, n);
@@ -291,7 +302,7 @@ function useCtx(view: ProjectView): Ctx {
 /** 크게 볼 때·받을 때 이름: 1층_03_남자화장실천장_1.jpg (지금 앱의 사진 이름 규칙) */
 function plainName(ctx: Ctx, p: ViewPhoto): string {
   const pin = ctx.pinOf.get(p.pinId);
-  return photoFileName(ctx.sheetName.get(pin?.sheetId ?? '') ?? '', pin?.number ?? 0, pin?.location ?? '', ctx.indexInPin.get(p.id) ?? 1, photoExt(p));
+  return photoFileName(ctx.sheetName.get(pin?.sheetId ?? '') ?? '', pin?.number ?? 0, pin ? fileLocation(pin) : '', ctx.indexInPin.get(p.id) ?? 1, photoExt(p));
 }
 
 // ── P2 사진에 항목 붙이기 ────────────────────────────────
@@ -378,9 +389,20 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
             const auds = audiosOf(pin.id);
             return (
               <div class="dash-pin" key={pin.id} data-testid="dash-pin">
-                <h3>
-                  {pin.number}. {pin.location.trim() || '(위치 이름 없음)'}
-                </h3>
+                <div class="dash-pin-head">
+                  <h3>
+                    {pin.number}. {locationLabel(pin) || '(위치 이름 없음)'}
+                  </h3>
+                  <button
+                    class="link danger"
+                    type="button"
+                    onClick={async () => {
+                      if (await trashPin(pid, pin, view.photos.filter((p) => p.pinId === pin.id).length)) props.onChanged();
+                    }}
+                  >
+                    이 기록 지우기
+                  </button>
+                </div>
                 {text && <p class="dash-memo">{text}</p>}
                 {auds.length > 0 && (
                   <div class="dash-audio">
@@ -410,9 +432,20 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
                             ))}
                           </div>
                         )}
-                        <button class="link" type="button" disabled={!p.uploaded} onClick={() => setViewing(p)}>
-                          크게 보기
-                        </button>
+                        <div class="link-row">
+                          <button class="link" type="button" disabled={!p.uploaded} onClick={() => setViewing(p)}>
+                            크게 보기
+                          </button>
+                          <button
+                            class="link danger"
+                            type="button"
+                            onClick={async () => {
+                              if (await trashPhoto(pid, p, `${pin.number}번 기록의 ${ctx.indexInPin.get(p.id)}번째`)) props.onChanged();
+                            }}
+                          >
+                            지우기
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

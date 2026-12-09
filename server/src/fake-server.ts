@@ -100,6 +100,10 @@ const ROUTES: [string, RegExp, string][] = [
   ['POST', /^\/p\/([^/]+)\/files\/done$/, 'POST /p/{pid}/files/done'],
   ['POST', /^\/p\/([^/]+)\/files\/urls$/, 'POST /p/{pid}/files/urls'],
   ['PATCH', /^\/p\/([^/]+)\/tags$/, 'PATCH /p/{pid}/tags'],
+  ['PATCH', /^\/p\/([^/]+)\/building$/, 'PATCH /p/{pid}/building'],
+  ['PATCH', /^\/p\/([^/]+)\/trash$/, 'PATCH /p/{pid}/trash'],
+  ['PATCH', /^\/p\/([^/]+)\/hide$/, 'PATCH /p/{pid}/hide'],
+  ['GET', /^\/trash$/, 'GET /trash'],
 ];
 
 async function onCognito(req: IncomingMessage, res: ServerResponse) {

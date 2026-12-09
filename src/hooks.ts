@@ -24,13 +24,15 @@ export function parseHash(hash: string): Route {
 }
 
 export function useRoute(): Route {
-  const [route, setRoute] = useState(() => parseHash(location.hash));
+  const [state, setState] = useState(() => ({ hash: location.hash, route: parseHash(location.hash) }));
   useEffect(() => {
-    const on = () => setRoute(parseHash(location.hash));
+    const on = () => setState((s) => (s.hash === location.hash ? s : { hash: location.hash, route: parseHash(location.hash) }));
     window.addEventListener('hashchange', on);
+    // 처음 그린 뒤 이 줄이 붙기 전에 주소가 바뀌었을 수 있다(점검을 열자마자 핀 주소로 가면 핀이 안 열리던 문제, 2026-12-09)
+    on();
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  return route;
+  return state.route;
 }
 
 export function go(path: string): void {

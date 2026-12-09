@@ -50,6 +50,10 @@
 - 사진은 **원본을 먼저 저장**하고 작은 그림은 나중에(`setPhotoThumb`). 카메라를 열 때 `sessionStorage` 에 표시(`CAMERA_MARK`) → 브라우저가 꺼졌다 다시 열리면 안내.
 - 화면이 숨겨지면(다른 앱·화면 꺼짐) 밀린 입력을 바로 저장하고 녹음은 멈춰 저장한다(녹음 조각은 메모리에만 있음). 녹음 중에는 사진 찍기를 막는다.
 - 핀 수정은 `updatePin`(읽기·쓰기 한 거래) 으로만 — 위치·메모 동시 저장 시 덮어쓰기 방지.
+- **부위**(2026-12-09 사장님): `Pin.parts`(벽·천정·바닥·창호·설비·기타, 여러 개, `PARTS` 순서로 저장). 화면·표 위치 글은 `locationLabel()`, 파일 이름은 `fileLocation()`(`src/lib/record.ts`) 한 곳에서. 새 칸이라 `pkg.ts normalize()`·`sync-model.ts parseFieldRequest`·`uploader.ts` 세 곳에 같이 있다.
+- **사진 여러 장 = 앱 안 카메라**(`src/components/LiveCamera.tsx`, 계산은 `src/lib/camera.ts`): 미리 보기 화면 그대로 저장(Android `takePhoto()` 는 사진이 돌아가는 사례가 있어 안 씀), 방향: 화면이 돌아가 있으면(가로 화면) 그대로, 화면이 세로로 잠겨 있으면 중력 센서로 본 몸체 방향만큼 돌림(센서를 모르면 그대로) — `shotRotation`. 센서 부호는 화면 방향과 맞춰 보고 정함(`signFrom`), iPhone 은 「사진 찍기」를 누를 때 동작 센서 허락을 묻는다(`askMotionPermission`). 저장은 한 줄로(`savePhotoFiles`, 원본 먼저 — 촬영 시각·작은 그림이 실패해도 「저장됨」). 저장이 실패하거나 20초 넘게 안 끝나면 카메라 위에 「다시 저장 / 휴대폰에 내려받기」가 뜨고, 「다 찍었어요」·안드로이드 「뒤로」(같은 주소 기록을 하나 넣어 두고 `popstate` 로 잡음)·다른 앱으로 넘어가기 어느 것으로도 그냥 닫히지 않는다. 버리려면 두 번 — 내려받기를 눌러도 다 받아졌는지 앱은 모르므로 같다(아이폰은 공유 창, 그 밖은 「다운로드」에 한 장씩). 센서 부호는 한 번 본 것으로 정하지 않고 쌓아서(`signScore`). 못 쓰는 브라우저·카메라 거부면 휴대폰 카메라 앱(`capture`)으로. 가장 선명한 한 장은 「휴대폰 카메라 앱으로 찍기」. **방향·화질은 실제 안드로이드에서 확인해야 한다**(가짜 카메라로는 계산만 확인됨).
+- **사무실 화면의 지우기 = 휴지통**(2026-12-09): 서버는 파일·기록을 지우지 않고 숨김 표시만(점검 = META `hidden`·`trashedAt`, 기록·사진 = `H#{kind}#{id}` 늦은 것이 이김). 휴지통은 **기한 없음** — 언제든 되살린다(검토: 30일 뒤 목록에서만 빠지면 그 뒤 휴대폰이 올린 사진이 아무 데서도 안 보임). 지운 뒤 휴대폰이 새로 올린 사진·기록은 휴지통에 「새로 올라옴」으로 알린다 — **서버가 받은 시각**(사진·기록 `recvAt`, 점검 META `fieldAt`)끼리 견준다(휴대폰 시각·찍은 시각으로 견주면 지하에서 찍고 늦게 올린 사진을 놓친다). 되살리기는 두 번 눌러도 ok. 사무실 화면의 「몇 번째 사진」은 휴지통 사진도 세어 매긴다(지워도 뒤 사진 번호가 안 바뀜). 정말 지우려면 관리자 작업. 휴대폰 기록·「모두 올라갔어요」 판단은 숨김과 상관없다.
+- **건물 정보·건축물대장**(사무실 화면): `PATCH /p/{pid}/building` 이 META 의 `building`·`buildingAt` 를 바꾸고 새 파일은 `ledgerNext` 로 적는다(서버가 파일 확인(sha)을 마치면 `ledger` 로 바뀜 — 그 전까지 예전 파일을 받을 수 있게). 건물 정보가 객체가 아니면 400. 두 PC 가 동시에 저장하면 서버 시각이 늦은 쪽이 이긴다(드묾 — 진 쪽도 「저장했어요」가 뜨므로 이상하면 다시 열어 확인). 휴대폰(현장 기록)은 `ledger` 파일을 알릴 수 없다. 열 수 없는 PDF(암호 등)도 파일은 붙여 두고 칸만 직접 적는다. 휴대폰의 현장 기록(이 칸 없음)이 와도 `mergeProject` 가 남긴다. 파일 종류 `ledger`(PDF·JPG·PNG, 30MB), 올릴 때마다 새 id. PDF 글자 읽기는 `src/lib/ledger.ts`(칸 이름 → 같은 줄 다음 칸 전까지, 바로 아래 값) — 스캔·사진은 직접 적기. **고객 건축물대장은 저장소에 넣지 않는다**(시험은 지어낸 값, 실제 파일 확인은 `LEDGER_SAMPLE=<경로>`).
 - 서비스 워커는 **사용자가 「새 버전으로 다시 열기」를 눌렀을 때만** 새 판으로 바꾼다(녹음·입력 중 새로고침 금지).
 - 저장은 입력을 멈추면 자동(`useDebouncedSave`), 닫을 때 `flush`. 녹음 중 닫으면 멈추고 저장.
 
@@ -63,10 +67,13 @@
    - **사진대지(.hwpx)**: 개발 서버를 켠 채 `node scripts/hwpx-check.mjs` (휴대폰 → PC 흐름으로 시험 점검을 만들고 `test-output/hwpx-check/` 에 .hwpx·전부 받기 zip 저장) → 그 .hwpx 를 두 번 눌러 **한글 2022**로 열고 창 제목 끝이 「- 한글」인지(한워드 아님), 표·사진·평면도·쪽 넘김(사진 많은 칸)을 본다.
 4. `npm run build && npm run preview` 후 `node scripts/offline-check.mjs` — 실제 Edge로 인터넷 끊고 다시 열기.
 5. **서버 올리기·PC 화면**(가짜 서버): `npm run fake-server`(`127.0.0.1:5190`) + `npm run dev:fake` 를 켜고 `node scripts/sync-check.mjs <앱 주소>`(휴대폰 H1~H4, Edge 29개) · `node scripts/dash-check.mjs <앱 주소>`(PC P1~P4, 1366·375px, 두 PC 동시, 26개). 배포 빌드도 볼 땐 `npm run build:fake` → `npm run preview:fake`. 결과는 `test-output/sync-check/`·`test-output/dash-check/`. 실제 AWS 확인은 dev 배포 뒤(`server/README.md` 「dev 에서 꼭 실제로 확인할 것」).
+5-1. **앱 안 카메라**: `npm run dev` 를 켜고 `node scripts/camera-check.mjs [앱 주소]`(Edge 가짜 카메라 — 3장 연속·눕혀 찍기 회전·부위 저장). **사무실 화면 건물 정보·휴지통**: 가짜 서버 + 가짜 모드 앱을 켜고 `LEDGER_PDF=<글자 있는 건축물대장 PDF> node scripts/dash-building-check.mjs [앱 주소]`(16개, PDF 를 안 주면 직접 적기 길만).
 6. **실제 서버(dev)**: `node server/tools/live-check.mjs dev --no-login`(사전 확인·CORS, 로그인 없이) · 로그인까지는 `powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Window -Check`(공용 아이디를 만들며 바로 확인) 또는 `node server/tools/live-check.mjs dev`(이미 있는 아이디 — 사장님 터미널 탭에서). 아이디·비밀번호는 사장님이 입력, Claude 는 보지 않음. **로그인 계정 만들기는 창 방식 하나**(전역 규칙, 2026-12-09 사장님 「매번 방식이 다르다」) — 터미널 입력·메일 임시 비밀번호·Claude 가 정한 비밀번호는 쓰지 않는다. 서버는 못 지우므로 돌릴 때마다 dev 에 「시험 점검(서버 확인용)」이 하나씩 남는다. 결과 `test-output/live-check/`.
 
 ## 알게 된 함정
 
+- 주소(`useRoute`)는 화면마다 따로 듣는다 → 듣기 시작하기 전에 주소가 바뀌면 놓친다(점검을 열자마자 핀 주소로 가면 핀이 안 열림). 듣기 시작할 때 주소를 한 번 다시 읽게 고침(2026-12-09, `scripts/sync-check.mjs` 가 3번에 2번 실패하던 원인).
+- **코드 정리 도구(prettier)를 저장소 파일에 돌리지 않는다**(2026-12-09): 이 저장소는 prettier 설정이 없고 작은따옴표·넓은 줄·한 줄 CSS 모양이다. 한 번 돌리면 파일 전체가 바뀌어 변경 내용이 묻힌다. 새 파일을 맞출 땐 `--single-quote --print-width 160` 정도로 그 파일만.
 - 앱 안 브라우저 창(Claude 데스크톱)은 서비스 워커·클립보드 쓰기가 막혀 있다 → 오프라인은 Edge(Playwright)로, 복사는 예전 방식(execCommand)으로 되돌아가게 해 둠.
 - 서버가 `Vary: Origin` 을 붙이면 모듈 스크립트가 오프라인 저장본과 안 맞는다 → `caches.match(..., { ignoreVary: true })`.
 - 처음 설치 때 `controllerchange` 로 새로고침하면 첫 화면이 한 번 다시 뜬다 → 업데이트를 누른 경우에만 새로고침.
