@@ -12,7 +12,8 @@ import { buildHwpx } from './hwpx';
 import { renderPinnedPlan, resizeToJpeg } from './images';
 import { formatDate, projectFileStem } from './naming';
 import { buildCsv, buildReport, type ReportSheet } from './report';
-import type { ProjectData } from './types';
+import { isNoPlan, type ProjectData } from './types';
+import { recordText } from './record';
 import { buildStoredZip, type ZipInput } from './zip';
 
 export type Progress = (label: string, done: number, total: number) => void;
@@ -37,8 +38,11 @@ export async function buildPlanImages(report: ReportSheet[], onProgress?: Progre
   const out: ZipInput[] = [];
   let i = 0;
   for (const rs of report) {
-    const { blob } = await renderPinnedPlan(rs.sheet.blob, pinMarks(rs));
-    out.push({ path: rs.planPath, data: blob });
+    // 도면 없는 곳은 그릴 그림이 없다
+    if (!isNoPlan(rs.sheet)) {
+      const { blob } = await renderPinnedPlan(rs.sheet.blob, pinMarks(rs));
+      out.push({ path: rs.planPath, data: blob });
+    }
     onProgress?.('핀 평면도 그리는 중', ++i, report.length);
   }
   return out;
@@ -92,7 +96,7 @@ export async function buildReportDoc(data: ProjectData, fullReport: ReportSheet[
   const sections = [];
   for (const rs of report) {
     let plan: DocxImage | undefined;
-    try {
+    if (!isNoPlan(rs.sheet)) try {
       const planBlob = planBlobs?.get(rs.sheet.id) ?? (await renderPinnedPlan(rs.sheet.blob, pinMarks(rs))).blob;
       plan = await toDocxImage(planBlob, 3000, true);
     } catch {
@@ -115,7 +119,8 @@ export async function buildReportDoc(data: ProjectData, fullReport: ReportSheet[
       rows.push({
         number: String(r.pin.number),
         location: r.pin.location,
-        memo: r.pin.memo,
+        // 메모 + 잰 값 + 확인 방법(직접이 아니면) + 위치 낱말
+        memo: recordText(r.pin),
         fileNames: r.photos.map((p) => (noPreview.includes(p.fileName) ? `${p.fileName} (미리보기 없음 — 원본 사진 폴더에서 확인)` : p.fileName)),
         images,
       });
@@ -156,6 +161,7 @@ export async function buildPlansZip(data: ProjectData, onProgress?: Progress): P
   const report = sheetsWithPins(buildReport(data));
   if (!report.length) throw new NothingToExportError();
   const plans = await buildPlanImages(report, onProgress);
+  if (!plans.length) throw new Error('핀 평면도가 없어요. 기록이 모두 도면 없는 곳에 있어요.');
   return buildStoredZip(plans);
 }
 
@@ -166,7 +172,7 @@ export async function buildAllZip(data: ProjectData, onProgress?: Progress): Pro
   if (!report.length) throw new NothingToExportError();
   const names = deliverableNames(data);
   const plans = await buildPlanImages(report, onProgress);
-  const planBlobs = new Map(report.map((rs, i) => [rs.sheet.id, plans[i].data]));
+  const planBlobs = new Map(plans.map((pl) => [report.find((rs) => rs.planPath === pl.path)!.sheet.id, pl.data]));
   const doc = await buildReportDoc(data, fullReport, onProgress, planBlobs);
   const entries: ZipInput[] = [
     { path: names.hwpx, data: hwpxBlob(doc) },

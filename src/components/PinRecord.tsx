@@ -5,12 +5,15 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { canDictate, canRecord, startDictation, startRecording, type Dictation, type Recording } from '../lib/audio';
 import { blobUrl } from '../lib/browser';
-import { addAudio, addPhoto, deleteAudio, deletePhoto, newId, setPhotoThumb, updatePin } from '../lib/db';
+import { addAudio, addPhoto, deleteAudio, deletePhoto, newId, updatePhoto, updatePin } from '../lib/db';
 import { makeThumb } from '../lib/images';
 import { extFromMime, formatDuration, photoFileName } from '../lib/naming';
 import type { AudioNote, Photo, Pin, Sheet } from '../lib/types';
 import { useDebouncedSave, useOnHidden } from '../hooks';
 import { PhotoViewer } from './PhotoViewer';
+import { RecordFields } from './RecordFields';
+import { readExifTakenAt } from '../lib/exif';
+import { filledMeasures, formatMeasure, methodLabel } from '../lib/record';
 import { confirmDialog, errorText, toast } from './ui';
 
 interface Props {
@@ -52,8 +55,11 @@ export async function savePhotoFiles(files: File[], pin: Pin): Promise<number> {
     saved.push({ id, file: f });
   }
   for (const { id, file } of saved) {
+    // 앨범·카톡으로 받은 사진은 파일 시각이 받은 때라, 사진 속 촬영 정보(EXIF)로 고친다(원본 저장 뒤에)
+    const exifAt = await readExifTakenAt(file);
+    if (exifAt !== null) await updatePhoto(id, { takenAt: exifAt });
     try {
-      await setPhotoThumb(id, await makeThumb(file));
+      await updatePhoto(id, { thumb: await makeThumb(file) });
     } catch {
       /* 브라우저가 못 여는 형식(HEIC 등) — 작은 그림 없이 원본만 둔다 */
     }
@@ -227,8 +233,45 @@ export function PinRecord(props: Props) {
   };
 
   const listId = `loc-${pin.id}`;
+  // 「더 적기」는 못 본 곳·잰 값이 이미 있을 때만 처음부터 펼친다(그 뒤로는 사용자가 연 대로)
+  const [moreOpen] = useState(() => (!!pin.method && pin.method !== 'direct') || filledMeasures(pin).length > 0);
+  const moreSummary = [pin.method && pin.method !== 'direct' ? methodLabel(pin.method) : '', filledMeasures(pin).map(formatMeasure).join(', ')]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <div>
+      {/* 1. 사진 — 가장 먼저, 가장 크게 */}
+      <button class="btn btn-primary btn-block btn-big" type="button" onClick={() => openPicker(camRef.current, true)}>
+        사진 찍기{props.photos.length ? ` (${props.photos.length}장)` : ''}
+      </button>
+      {props.photos.length > 0 ? (
+        <div class="thumbs">
+          {props.photos.map((p, i) => (
+            <button key={p.id} type="button" class="thumb" onClick={() => setViewer(i)} aria-label={`사진 ${i + 1} 크게 보기`}>
+              <img src={blobUrl(`thumb:${p.id}`, p.thumb)} alt={`사진 ${i + 1}`} loading="lazy" />
+              <span class="n num">{i + 1}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p class="cap" style="margin:8px 0 0">휴대폰을 가로로 눕혀, 멀리서 한 장 → 가까이 한 장.</p>
+      )}
+      <button class="link" type="button" onClick={() => openPicker(albumRef.current, false)}>
+        앨범에서 고르기
+      </button>
+      <input
+        ref={camRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        onChange={onFiles}
+        onCancel={clearCameraMark}
+        data-testid="camera-input"
+      />
+      <input ref={albumRef} type="file" accept="image/*" multiple hidden onChange={onFiles} data-testid="album-input" />
+
+      {/* 2. 위치 이름 */}
       <label class="field">
         <span>위치 이름</span>
         <input
@@ -251,42 +294,8 @@ export function PinRecord(props: Props) {
         </datalist>
       </label>
 
-      <h3 style="margin-top:24px">
-        사진 <span class="muted num">{props.photos.length}장</span>
-      </h3>
-      {props.photos.length > 0 ? (
-        <div class="thumbs">
-          {props.photos.map((p, i) => (
-            <button key={p.id} type="button" class="thumb" onClick={() => setViewer(i)} aria-label={`사진 ${i + 1} 크게 보기`}>
-              <img src={blobUrl(`thumb:${p.id}`, p.thumb)} alt={`사진 ${i + 1}`} loading="lazy" />
-              <span class="n num">{i + 1}</span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <p class="cap" style="margin:4px 0 0">아직 사진이 없어요. 사진을 찍어 주세요.</p>
-      )}
-      <div class="btn-row" style="margin-top:12px">
-        <button class="btn btn-secondary" type="button" onClick={() => openPicker(camRef.current, true)}>
-          사진 찍기
-        </button>
-        <button class="btn btn-secondary" type="button" onClick={() => openPicker(albumRef.current, false)}>
-          앨범에서 고르기
-        </button>
-      </div>
-      <input
-        ref={camRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        hidden
-        onChange={onFiles}
-        onCancel={clearCameraMark}
-        data-testid="camera-input"
-      />
-      <input ref={albumRef} type="file" accept="image/*" multiple hidden onChange={onFiles} data-testid="album-input" />
-
-      <label class="field" style="margin-top:24px">
+      {/* 3. 메모 — 말로 입력이 먼저 */}
+      <label class="field">
         <span>메모</span>
         <textarea
           class="textarea"
@@ -301,21 +310,25 @@ export function PinRecord(props: Props) {
           onBlur={() => saveMemo.flush()}
         />
       </label>
-      <p class="field-note">휴대폰 키보드의 마이크 버튼을 누르고 말해도 글로 들어가요.</p>
-      {canDictate() && (
+      {canDictate() ? (
         <>
           <button class={`btn ${dict ? 'btn-danger' : 'btn-secondary'} btn-block`} style="margin-top:8px" type="button" onClick={toggleDictation}>
-            {dict ? '말로 입력 멈추기' : '말로 입력하기'}
+            {dict ? '다 말했어요' : '말로 메모하기'}
           </button>
           <p class="interim" aria-live="polite">
             {dict ? interim || '듣고 있어요. 말해 주세요…' : ''}
           </p>
         </>
+      ) : (
+        <p class="field-note">키보드의 마이크 단추를 누르고 말해도 글로 들어가요.</p>
       )}
 
-      <h3 style="margin-top:16px">
-        녹음 <span class="muted num">{props.audios.length}개</span>
-      </h3>
+      {/* 4. 녹음 */}
+      {props.audios.length > 0 && (
+        <h3 style="margin-top:16px">
+          녹음 <span class="muted num">{props.audios.length}개</span>
+        </h3>
+      )}
       {props.audios.map((a, i) => (
         <div class="audio-row" key={a.id}>
           <span class="small num" style="min-width:64px">
@@ -335,11 +348,19 @@ export function PinRecord(props: Props) {
       )}
       {canRecord() ? (
         <button class={`btn ${rec ? 'btn-danger' : 'btn-secondary'} btn-block`} style="margin-top:8px" type="button" onClick={toggleRecord}>
-          {rec ? '녹음 멈추고 저장하기' : '녹음 시작하기'}
+          {rec ? '녹음 멈추고 저장하기' : '녹음하기'}
         </button>
       ) : (
         <p class="cap">이 브라우저에서는 녹음을 할 수 없어요.</p>
       )}
+
+      {/* 5. 더 적기 — 세움터용 칸은 필요할 때만 펼친다(위치 낱말은 층 이름으로 이미 골라져 있음) */}
+      <details class="record-more field-more" open={moreOpen}>
+        <summary>
+          더 적기 <span class="cap">못 본 곳 · 잰 값 · 위치 낱말{moreSummary ? ` — ${moreSummary}` : ''}</span>
+        </summary>
+        <RecordFields pin={pin} sheetName={sheet.name} />
+      </details>
 
       {viewer !== null && <PhotoViewer items={viewerItems} start={viewer} onClose={() => setViewer(null)} onDelete={removePhoto} />}
     </div>

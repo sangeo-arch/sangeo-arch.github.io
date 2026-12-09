@@ -4,7 +4,7 @@ import { blobUrl } from '../lib/browser';
 import { deleteSheet, newId, putSheet, renameSheet, reorderSheets } from '../lib/db';
 import { imageSize, pdfToImages } from '../lib/images';
 import { floorSortKey, guessFloorName } from '../lib/naming';
-import type { ProjectData, Sheet } from '../lib/types';
+import { isNoPlan, type ProjectData, type Sheet } from '../lib/types';
 import { go } from '../hooks';
 import { confirmDialog, runBusy, toast } from './ui';
 
@@ -48,6 +48,20 @@ export function SheetManager({ data }: { data: ProjectData }) {
     else if (added) toast(`도면 ${added}장을 넣었어요`);
   };
 
+  /** 도면 없는 곳 더하기 — 같은 이름이 있으면 「외부 2」처럼 */
+  const addingNoPlan = useRef(false);
+  const addNoPlan = async (base: string) => {
+    if (addingNoPlan.current) return;
+    addingNoPlan.current = true;
+    setTimeout(() => (addingNoPlan.current = false), 600);
+    const names = new Set(sheets.map((s) => s.name));
+    let name = base;
+    for (let k = 2; names.has(name); k++) name = `${base} ${k}`;
+    const now = Date.now();
+    await putSheet({ id: newId(), projectId: project.id, name, order: sheets.length, kind: 'noplan', blob: new Blob([]), mime: '', width: 0, height: 0, createdAt: now, updatedAt: now });
+    toast(`「${name}」을 더했어요`);
+  };
+
   const move = async (idx: number, dir: -1 | 1) => {
     const ids = sheets.map((s) => s.id);
     const j = idx + dir;
@@ -86,6 +100,17 @@ export function SheetManager({ data }: { data: ProjectData }) {
     });
     if (!next) return;
     const n = pins.filter((p) => p.sheetId === s.id).length;
+    if (isNoPlan(s)) {
+      const ok = await confirmDialog({
+        title: `「${s.name}」에 도면 그림을 넣을까요?`,
+        message: n ? `기록 ${n}개는 도면 가운데에 모여 보여요. 넣은 뒤 핀 위치를 옮겨 주세요.` : '이 곳에서 도면 위에 핀을 찍을 수 있게 돼요.',
+        confirmLabel: '그림 넣기',
+      });
+      if (!ok) return;
+      await putSheet({ ...s, ...next, kind: 'plan', updatedAt: Date.now() });
+      toast('그림을 넣었어요');
+      return;
+    }
     const ratioOld = s.width / s.height;
     const ratioNew = next.width / next.height;
     const off = Math.abs(ratioNew - ratioOld) / ratioOld > 0.02;
@@ -128,6 +153,16 @@ export function SheetManager({ data }: { data: ProjectData }) {
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" multiple hidden onChange={onFiles} data-testid="sheet-input" />
       <p class="field-note">크게 키워도 글자가 또렷하려면 가로 4,000px 이상 그림이나 PDF가 좋아요.</p>
 
+      <h2>도면 없는 곳</h2>
+      <p class="small muted" style="margin:0 0 8px">외부·옥상·세대 내부처럼 도면이 없는 곳은 그림 없이 기록 목록으로 남겨요.</p>
+      <div class="chips">
+        {['외부', '옥상', '세대 내부', '기타'].map((n) => (
+          <button key={n} type="button" class="chip" onClick={() => addNoPlan(n)}>
+            + {n}
+          </button>
+        ))}
+      </div>
+
       {sheets.length > 0 && (
         <>
           <h2>
@@ -139,7 +174,11 @@ export function SheetManager({ data }: { data: ProjectData }) {
           <ul class="list">
             {sheets.map((s, i) => (
               <li key={s.id} style="display:flex;gap:12px;align-items:center;padding:12px 0">
-                <img src={blobUrl(`sheet:${s.id}:${s.width}x${s.height}`, s.blob)} alt="" style="width:72px;height:52px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:4px;flex:none" />
+                {isNoPlan(s) ? (
+                  <span class="sheet-ph">도면 없음</span>
+                ) : (
+                  <img src={blobUrl(`sheet:${s.id}:${s.width}x${s.height}`, s.blob)} alt="" style="width:72px;height:52px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:4px;flex:none" />
+                )}
                 <div style="flex:1;min-width:0">
                   <input
                     class="input"
@@ -148,7 +187,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
                     onChange={(e) => renameSheet(s.id, e.currentTarget.value)}
                   />
                   <span class="cap num">
-                    {s.width.toLocaleString()}×{s.height.toLocaleString()}px · 핀 {pins.filter((p) => p.sheetId === s.id).length}개
+                    {isNoPlan(s) ? '도면 없는 곳' : `${s.width.toLocaleString()}×${s.height.toLocaleString()}px`} · {isNoPlan(s) ? '기록' : '핀'} {pins.filter((p) => p.sheetId === s.id).length}개
                   </span>
                 </div>
                 <div style="display:flex;flex-direction:column;gap:4px;flex:none">
@@ -161,7 +200,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
                 </div>
                 <div style="display:flex;flex-direction:column;flex:none">
                   <button class="link" type="button" style="padding:0" onClick={() => startReplace(s)}>
-                    그림 바꾸기
+                    {isNoPlan(s) ? '그림 넣기' : '그림 바꾸기'}
                   </button>
                   <button class="link danger" type="button" style="padding:0" onClick={() => remove(s)}>
                     지우기
@@ -178,7 +217,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
       <div class="bottombar">
         <div class="inner">
           <button class="btn btn-primary" type="button" disabled={!sheets.length} onClick={() => go(`/p/${project.id}`)}>
-            {sheets.length ? '도면에 핀 찍으러 가기' : '도면을 먼저 넣어 주세요'}
+            {sheets.length ? '기록하러 가기' : '도면이나 도면 없는 곳을 먼저 더해 주세요'}
           </button>
         </div>
       </div>

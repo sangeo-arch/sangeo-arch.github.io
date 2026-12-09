@@ -12,11 +12,24 @@
 import { getDb, emitChange } from './db';
 import { extFromMime, projectFileStem } from './naming';
 import { resolveNumberConflicts } from './numbering';
-import type { AudioNote, ItemKind, Photo, Pin, Project, Sheet, Tombstone } from './types';
+import { CHECK_METHODS, isNoPlan, type AudioNote, type CheckMethod, type ItemKind, type Photo, type Pin, type Project, type Sheet, type Tombstone } from './types';
+
+const METHOD_VALUES = new Set<CheckMethod>(CHECK_METHODS.map((m) => m.value));
+
+/** 값이 undefined 인 칸은 빼고(합칠 때 이 기기 값을 덮지 않게) */
+function definedOnly<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+/** 형식 2에서 생긴 것(도면 없는 곳·위치 낱말·확인 방법·사유·잰 값)을 하나라도 썼는지 */
+function usesV2(sheets: Sheet[], pins: Pin[]): boolean {
+  return sheets.some((s) => s.kind === 'noplan') || pins.some((p) => !!p.place || (!!p.method && p.method !== 'direct') || !!p.reason || !!p.measures?.length);
+}
 import { buildStoredZip, crc32OfBlob, readZip, type ZipEntryRef, type ZipInput } from './zip';
 
 export const PACKAGE_FORMAT = 'theboda-inspection-package';
-export const PACKAGE_VERSION = 1;
+/** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 1 도 그대로 읽는다. */
+export const PACKAGE_VERSION = 2;
 
 type Meta<T> = Omit<T, 'blob' | 'thumb'> & { file: string; thumbFile?: string };
 
@@ -85,6 +98,12 @@ export async function exportProjectPackage(
 
   const sheetMeta: Meta<Sheet>[] = [];
   for (const { blob, ...rest } of sheets) {
+    if (rest.kind === 'noplan') {
+      // 도면 없는 곳 — 그림 파일 없음
+      tick();
+      sheetMeta.push({ ...rest, file: '' });
+      continue;
+    }
     const crc = await tryCrc(blob);
     tick();
     if (crc === null) {
@@ -129,7 +148,8 @@ export async function exportProjectPackage(
   }
   const manifest: PackageManifest = {
     format: PACKAGE_FORMAT,
-    version: PACKAGE_VERSION,
+    // 새 칸을 하나도 안 썼으면 형식 1로 — 아직 업데이트 안 한 휴대폰도 열 수 있게
+    version: usesV2(sheets, pins) ? PACKAGE_VERSION : 1,
     exportedAt: Date.now(),
     project,
     sheets: sheetMeta,
@@ -195,6 +215,10 @@ function normalize(m: PackageManifest): PackageManifest {
     lastExportedAt: m.project.lastExportedAt === undefined ? undefined : num(m.project.lastExportedAt),
   };
   const sheets = arr<Meta<Sheet>>(m.sheets).map((s) => {
+    if (s?.kind === 'noplan') {
+      if (!isId(s.id)) bad('도면');
+      return { id: s.id, projectId: pid, name: str(s.name, 40) || '도면 없는 곳', order: num(s.order), kind: 'noplan' as const, file: '', mime: '', width: 0, height: 0, createdAt: num(s.createdAt), updatedAt: num(s.updatedAt) };
+    }
     if (!isId(s?.id) || !isPath(s.file)) bad('도면');
     const mime = baseMime(s.mime);
     if (!SHEET_MIMES.has(mime)) bad('도면 그림 형식');
@@ -222,6 +246,13 @@ function normalize(m: PackageManifest): PackageManifest {
       y: clamp01(num(p.y, 0.5)),
       location: str(p.location, 200),
       memo: str(p.memo, 5000),
+      // 칸이 아예 없으면 undefined(합칠 때 이 기기 값 유지), 칸이 있으면 빈 값도 그대로(지운 것도 전해지게)
+      place: 'place' in p ? str(p.place, 20) : undefined,
+      method: METHOD_VALUES.has(p.method as CheckMethod) ? (p.method as CheckMethod) : undefined,
+      reason: 'reason' in p ? str(p.reason, 500) : undefined,
+      measures: Array.isArray(p.measures)
+        ? p.measures.slice(0, 30).map((x) => ({ name: str(x?.name, 30), value: str(x?.value, 30), unit: str(x?.unit, 10) }))
+        : undefined,
       createdAt: num(p.createdAt),
       updatedAt: num(p.updatedAt),
     };
@@ -310,11 +341,11 @@ export async function importProjectPackage(
     return e;
   };
   const wanted: { path: string; mime: string }[] = [
-    ...manifest.sheets.map((s) => ({ path: s.file, mime: s.mime })),
+    ...manifest.sheets.filter((s) => s.kind !== 'noplan').map((s) => ({ path: s.file, mime: s.mime })),
     ...manifest.photos.flatMap((p) => [{ path: p.file, mime: p.mime }, ...(p.thumbFile ? [{ path: p.thumbFile, mime: 'image/jpeg' }] : [])]),
     ...manifest.audios.map((a) => ({ path: a.file, mime: a.mime })),
   ];
-  const total = wanted.length * 2 + 1;
+  const total = wanted.length + manifest.sheets.length + manifest.photos.length + manifest.audios.length + 1;
   let done = 0;
   const step = () => onProgress?.(++done, total);
 
@@ -379,7 +410,12 @@ export async function importProjectPackage(
     const cur = await db.get('sheets', s.id);
     if (cur && (cur.projectId !== projectId || cur.updatedAt >= s.updatedAt)) continue;
     const { file, ...meta } = s;
-    await db.put('sheets', { ...meta, blob: blobs.get(file)! });
+    if (cur && meta.kind === 'noplan' && !isNoPlan(cur)) {
+      // 이 기기에서 「그림 넣기」를 한 곳인데 들어온 쪽은 아직 도면 없는 곳 → 이름·순서만 받고 그림은 지킨다
+      await db.put('sheets', { ...cur, name: meta.name, order: meta.order, updatedAt: meta.updatedAt });
+      continue;
+    }
+    await db.put('sheets', { ...meta, blob: meta.kind === 'noplan' ? new Blob([]) : blobs.get(file)! });
     if (!cur) added.sheets += 1;
   }
 
@@ -391,7 +427,8 @@ export async function importProjectPackage(
     if (isDeleted(p.id) || isDeleted(p.sheetId)) continue;
     const cur = existingById.get(p.id) ?? (await db.get('pins', p.id));
     if (cur && (cur.projectId !== projectId || cur.updatedAt >= p.updatedAt)) continue;
-    toWrite.push(p);
+    // 파일에 없는 칸(예: 옛 판 휴대폰 파일에는 위치 낱말·확인 방법·잰 값이 없음)은 이 기기 값을 지킨다
+    toWrite.push(cur ? { ...cur, ...definedOnly(p) } : p);
   }
   const { pins: resolved, changed: renumbered } = resolveNumberConflicts(existingPins, toWrite);
   for (const p of resolved) {

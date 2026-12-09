@@ -3,7 +3,8 @@
  * 화면·캔버스와 무관한 순수 함수만 둔다.
  */
 import { audioFileName, cleanForFileName, extFromMime, formatDateTime, makeUniquePaths, photoFileName } from './naming';
-import type { AudioNote, Photo, Pin, ProjectData, Sheet } from './types';
+import { isNoPlan, type AudioNote, type Photo, type Pin, type ProjectData, type Sheet } from './types';
+import { filledMeasures, formatMeasure, methodLabel, recordText } from './record';
 
 export interface ReportPhoto {
   photo: Photo;
@@ -99,7 +100,7 @@ function groupBy<T>(items: T[], key: (t: T) => string): Map<string, T[]> {
   return m;
 }
 
-export const TABLE_HEADERS = ['층', '번호', '위치', '내용', '사진 수', '사진 파일 이름', '녹음 파일 이름', '가로 위치(%)', '세로 위치(%)', '기록 시각'];
+export const TABLE_HEADERS = ['층', '번호', '위치', '메모', '위치 낱말', '확인 방법', '사유', '잰 값', '사진 수', '사진 파일 이름', '녹음 파일 이름', '가로 위치(%)', '세로 위치(%)', '기록 시각'];
 
 function rowValues(r: ReportRow): string[] {
   return [
@@ -107,11 +108,15 @@ function rowValues(r: ReportRow): string[] {
     String(r.pin.number),
     r.pin.location,
     r.pin.memo,
+    r.pin.place ?? '',
+    methodLabel(r.pin.method),
+    r.pin.method && r.pin.method !== 'direct' ? r.pin.reason ?? '' : '',
+    filledMeasures(r.pin).map(formatMeasure).join(', '),
     String(r.photos.length),
     r.photos.map((p) => p.fileName).join('\n'),
     r.audios.map((a) => a.fileName).join('\n'),
-    (r.pin.x * 100).toFixed(1),
-    (r.pin.y * 100).toFixed(1),
+    isNoPlan(r.sheet) ? '' : (r.pin.x * 100).toFixed(1),
+    isNoPlan(r.sheet) ? '' : (r.pin.y * 100).toFixed(1),
     formatDateTime(r.pin.createdAt),
   ];
 }
@@ -142,12 +147,12 @@ export function buildCopyTable(sheets: ReportSheet[], onlySheetId?: string): { h
   const head = COPY_HEADERS.map((h) => `<th style="${cell};background:#e8e8e8">${esc(h)}</th>`).join('');
   const body = rows
     .map((r) => {
-      const vals = [r.sheet.name, String(r.pin.number), r.pin.location, r.pin.memo, r.photos.map((p) => p.fileName).join('\n')];
+      const vals = [r.sheet.name, String(r.pin.number), r.pin.location, recordText(r.pin), r.photos.map((p) => p.fileName).join('\n')];
       return `<tr>${vals.map((v) => `<td style="${cell}">${esc(v).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`;
     })
     .join('');
   const html = `<table style="border-collapse:collapse;font-family:'맑은 고딕',sans-serif;font-size:10pt"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
   const tsvCell = (v: string) => v.replace(/[\t\r\n]+/g, ' ');
-  const text = [COPY_HEADERS.join('\t'), ...rows.map((r) => [r.sheet.name, String(r.pin.number), r.pin.location, r.pin.memo, r.photos.map((p) => p.fileName).join(', ')].map(tsvCell).join('\t'))].join('\n');
+  const text = [COPY_HEADERS.join('\t'), ...rows.map((r) => [r.sheet.name, String(r.pin.number), r.pin.location, recordText(r.pin), r.photos.map((p) => p.fileName).join(', ')].map(tsvCell).join('\t'))].join('\n');
   return { html, text };
 }

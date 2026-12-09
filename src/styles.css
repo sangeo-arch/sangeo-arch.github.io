@@ -254,3 +254,42 @@ label.field > span { display: block; font-size: 14px; font-weight: 600; margin-b
 /* 확인 체크(되돌릴 수 없는 삭제) */
 .check { display: flex; gap: 12px; align-items: flex-start; margin: 0 0 20px; font-size: 15px; cursor: pointer; }
 .check input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--navy); }
+
+/* 세움터용 칸: 위치 낱말·확인 방법·잰 값 */
+.record-fields { margin-top: 24px; }
+.field-group { margin-top: 20px; }
+.group-label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.group-label .cap { font-weight: 400; margin-left: 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  min-height: 44px; padding: 0 14px; border-radius: var(--r-btn); border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--ink); font-size: 15px; cursor: pointer;
+}
+.chip[aria-pressed="true"] { border: 2px solid var(--navy); padding: 0 13px; background: var(--paper-2); color: var(--navy); font-weight: 600; }
+.measure-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.7fr) auto; gap: 6px; align-items: center; margin-bottom: 8px; }
+.measure-row .input { padding: 0 10px; }
+.measure-row .input:focus { padding: 0 9px; }
+.noplan-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--surface); }
+.noplan-box { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; height: 100%; padding: 24px; text-align: center; color: var(--ink-2); }
+.sheet-ph { width: 72px; height: 52px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--ink-2); background: var(--paper-2); border-radius: 4px; }
+.record-more { margin-top: 8px; }
+.record-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--navy); font-weight: 600; font-size: 15px; }
+.record-more .record-fields { margin-top: 0; }
+
+/* ── 나이 든 사용자를 위해 크게·단순하게 (2026-12-09 사장님: 건축사님들이 연세가 많으심) ── */
+body { font-size: 17px; }
+.btn { min-height: 52px; font-size: 17px; }
+.btn-sm { min-height: 48px; font-size: 16px; }
+.btn-big { min-height: 60px; font-size: 19px; }
+.input, .select { min-height: 52px; font-size: 17px; }
+.textarea { font-size: 17px; }
+label.field > span, .group-label { font-size: 16px; }
+.chip { min-height: 48px; font-size: 16px; }
+.tab { min-height: 48px; font-size: 16px; }
+.link { font-size: 16px; }
+.field-more { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 4px; }
+.field-more summary { font-size: 17px; }
+.field-more summary .cap { font-weight: 400; margin-left: 8px; }
+.pin { width: 36px; height: 36px; margin: -18px 0 0 -18px; font-size: 16px; }
+.cap { font-size: 14px; }
+.field-note { font-size: 15px; }

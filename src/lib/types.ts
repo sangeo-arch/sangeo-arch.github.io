@@ -17,6 +17,11 @@ export interface Sheet {
   /** 층 이름 — 사진 파일 이름 앞에 붙는다(예: 1층, 지하1층, 옥상) */
   name: string;
   order: number;
+  /**
+   * 'plan' = 도면 그림이 있는 층(기본, 없으면 plan으로 본다)
+   * 'noplan' = 도면 없는 곳(외부·옥상·세대 내부 등) — 그림 없이 기록 목록만. blob 은 빈 Blob, 크기 0.
+   */
+  kind?: 'plan' | 'noplan';
   blob: Blob;
   mime: string;
   width: number;
@@ -25,7 +30,39 @@ export interface Sheet {
   updatedAt: number;
 }
 
-/** 도면 위 핀. 위치는 도면 크기에 대한 비율(0~1)이라 도면을 바꿔도 제자리. */
+export function isNoPlan(s: Pick<Sheet, 'kind'>): boolean {
+  return s.kind === 'noplan';
+}
+
+/** 확인 방법 — 세움터 보고서의 「직접 조사하지 못함」「건축물소유자제공자료」 등에 대응 */
+export type CheckMethod = 'direct' | 'distant' | 'owner' | 'document' | 'unseen';
+
+export const CHECK_METHODS: { value: CheckMethod; label: string }[] = [
+  { value: 'direct', label: '직접 확인' },
+  { value: 'distant', label: '멀리서 확인' },
+  { value: 'owner', label: '소유자 제공' },
+  { value: 'document', label: '서류 확인' },
+  { value: 'unseen', label: '직접 못 봄' },
+];
+
+/** 잰 값(이름: 값 단위) — 예: 균열폭 0.3mm */
+export interface Measure {
+  name: string;
+  value: string;
+  unit: string;
+}
+
+/** 현장에서 자주 재는 값 — 빠른 단추 */
+export const QUICK_MEASURES: { name: string; unit: string }[] = [
+  { name: '균열폭', unit: 'mm' },
+  { name: '높이', unit: 'm' },
+  { name: '급수시간', unit: '초' },
+  { name: '기울기', unit: '°' },
+  { name: '높이차', unit: 'cm' },
+  { name: '반자높이', unit: 'm' },
+];
+
+/** 도면 위 핀(=기록 하나). 위치는 도면 크기에 대한 비율(0~1)이라 도면을 바꿔도 제자리. 도면 없는 곳이면 x·y 는 쓰지 않는다. */
 export interface Pin {
   id: string;
   projectId: string;
@@ -37,6 +74,14 @@ export interface Pin {
   /** 위치 이름(예: 남자 화장실 천장) */
   location: string;
   memo: string;
+  /** 세움터 「(위치: …)」 낱말: 지하·지상·N층·옥상·외부·내부·계단실·기타/개별 */
+  place?: string;
+  /** 확인 방법(없으면 직접 확인) */
+  method?: CheckMethod;
+  /** 직접 못 봄 등일 때 사유 */
+  reason?: string;
+  /** 잰 값 */
+  measures?: Measure[];
   createdAt: number;
   updatedAt: number;
 }

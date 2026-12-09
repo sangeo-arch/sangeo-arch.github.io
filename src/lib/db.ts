@@ -232,7 +232,7 @@ export async function getPin(id: string): Promise<Pin | undefined> {
   return (await getDb()).get('pins', id);
 }
 
-export async function updatePin(id: string, patch: Partial<Pick<Pin, 'location' | 'memo' | 'x' | 'y' | 'number'>>): Promise<Pin | undefined> {
+export async function updatePin(id: string, patch: Partial<Pick<Pin, 'location' | 'memo' | 'x' | 'y' | 'number' | 'place' | 'method' | 'reason' | 'measures'>>): Promise<Pin | undefined> {
   const db = await getDb();
   // 읽기와 쓰기를 한 거래 안에서 — 위치·메모가 동시에 저장돼도 서로 덮지 않게
   const tx = db.transaction('pins', 'readwrite');
@@ -249,12 +249,12 @@ export async function updatePin(id: string, patch: Partial<Pick<Pin, 'location' 
   return next;
 }
 
-/** 사진의 작은 그림만 나중에 바꾼다(원본은 그대로) */
-export async function setPhotoThumb(id: string, thumb: Blob): Promise<void> {
+/** 사진의 작은 그림·촬영 시각만 나중에 바꾼다(원본은 그대로) */
+export async function updatePhoto(id: string, patch: Partial<Pick<Photo, 'thumb' | 'takenAt'>>): Promise<void> {
   const db = await getDb();
   const tx = db.transaction('photos', 'readwrite');
   const ph = await tx.store.get(id);
-  if (ph) await tx.store.put({ ...ph, thumb });
+  if (ph) await tx.store.put({ ...ph, ...patch });
   await tx.done;
   if (ph) emitChange(ph.projectId);
 }

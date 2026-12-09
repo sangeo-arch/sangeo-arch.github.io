@@ -58,6 +58,16 @@ export async function shareFile(blob: Blob, fileName: string, type = 'applicatio
   }
 }
 
+/** 저장 공간 보존이 켜졌는지(모르면 null) */
+export async function isPersisted(): Promise<boolean | null> {
+  try {
+    if (!navigator.storage?.persisted) return null;
+    return await navigator.storage.persisted();
+  } catch {
+    return null;
+  }
+}
+
 export async function requestPersistentStorage(): Promise<boolean> {
   try {
     if (navigator.storage?.persisted && (await navigator.storage.persisted())) return true;

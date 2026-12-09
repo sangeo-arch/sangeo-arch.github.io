@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
 import { deletePin, newId, putPin, updatePin } from '../lib/db';
 import { nextPinNumber } from '../lib/numbering';
-import type { Pin, ProjectData } from '../lib/types';
+import { isNoPlan, type Pin, type ProjectData } from '../lib/types';
+import { defaultPlace } from '../lib/record';
 import { go } from '../hooks';
 import { PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
@@ -34,6 +35,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   }, [photos]);
 
   const sheetPins = useMemo(() => (sheet ? pins.filter((p) => p.sheetId === sheet.id) : []), [pins, sheet?.id]);
+  const noPlan = !!sheet && isNoPlan(sheet);
   const openPin = pins.find((p) => p.id === openPinId) ?? null;
   const locationSuggestions = useMemo(
     () => Array.from(new Set(pins.map((p) => p.location.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ko')),
@@ -83,6 +85,8 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         y,
         location: '',
         memo: '',
+        // 층 이름으로 세움터 위치 낱말을 미리 골라 둔다(바꿀 수 있음)
+        place: defaultPlace(sheet.name),
         createdAt: now,
         updatedAt: now,
       };
@@ -153,6 +157,33 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           );
         })}
       </div>
+      {noPlan ? (
+        <div class="noplan-list">
+          {sheetPins.length === 0 ? (
+            <div class="noplan-box">
+              <p style="margin:0">도면 없는 곳이에요. 「+ 기록 더하기」로 사진·메모를 남겨 주세요.</p>
+            </div>
+          ) : (
+            <ul class="list">
+              {sheetPins.map((p) => (
+                <li key={p.id}>
+                  <button class="row-btn" type="button" onClick={() => setOpenPinId(p.id)}>
+                    <span class={`pin${(photoCount.get(p.id) ?? 0) > 0 ? '' : ' nophoto'}`} style="position:static;margin:0;flex:none">
+                      {p.number}
+                    </span>
+                    <span class="main">
+                      <span class="name">{p.location || '위치 이름 없음'}</span>
+                      <span class="sub">
+                        사진 {photoCount.get(p.id) ?? 0}장{p.memo ? ` · ${p.memo.split('\n')[0]}` : ''}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
       <div class="plan-wrap">
         <PlanViewer
           label={`${sheet.name} 도면`}
@@ -170,8 +201,13 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           hint={hint}
         />
       </div>
+      )}
       <div class="field-bottom">
-        {mode.kind === 'place' || mode.kind === 'move' ? (
+        {noPlan ? (
+          <button class="btn btn-primary" type="button" onClick={() => placePin(0.5, 0.5)}>
+            + 기록 더하기
+          </button>
+        ) : mode.kind === 'place' || mode.kind === 'move' ? (
           <>
             <span class="hint" style="flex:1;font-weight:600;color:var(--navy)">
               {mode.kind === 'place' ? '도면에서 위치를 누르세요' : '새 위치를 누르세요'}
@@ -194,9 +230,9 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
 
       {openPin && (
         <BottomSheet
-          title={`${sheet.name} · 핀 ${openPin.number}`}
+          title={`${sheet.name} · ${noPlan ? '기록' : '핀'} ${openPin.number}`}
           onClose={closePin}
-          closeLabel={recBusy ? '멈추고 닫기' : '도면으로'}
+          closeLabel={recBusy ? '멈추고 닫기' : noPlan ? '목록으로' : '도면으로'}
         >
           <PinRecord
             key={openPin.id}
@@ -209,20 +245,22 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             onBusyChange={setRecBusy}
           />
           <div class="btn-row" style="margin-top:32px">
-            <button
-              class="btn btn-secondary"
-              type="button"
-              onClick={async () => {
-                await stopRef.current();
-                const id = openPin.id;
-                setOpenPinId(null);
-                setMode({ kind: 'move', pinId: id });
-              }}
-            >
-              핀 위치 옮기기
-            </button>
+            {!noPlan && (
+              <button
+                class="btn btn-secondary"
+                type="button"
+                onClick={async () => {
+                  await stopRef.current();
+                  const id = openPin.id;
+                  setOpenPinId(null);
+                  setMode({ kind: 'move', pinId: id });
+                }}
+              >
+                핀 위치 옮기기
+              </button>
+            )}
             <button class="btn btn-danger" type="button" onClick={() => removePin(openPin)}>
-              핀 지우기
+              {noPlan ? '기록 지우기' : '핀 지우기'}
             </button>
           </div>
         </BottomSheet>

@@ -1,6 +1,6 @@
 /** 처음 화면: 점검 목록, 새 점검 만들기, 점검 파일 열기. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { inAppBrowserName, isIos, isStandalone, requestPersistentStorage, storageEstimate } from '../lib/browser';
+import { inAppBrowserName, isIos, isPersisted, isStandalone, requestPersistentStorage, storageEstimate } from '../lib/browser';
 import { createProject, deleteProject, listProjects, onDbChange, summarizeProject, type ProjectSummary } from '../lib/db';
 import { formatBytes, formatDate, formatDateTime, todayIso } from '../lib/naming';
 import { importProjectPackage } from '../lib/pkg';
@@ -17,12 +17,15 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null);
+  // 저장 공간 보존(브라우저가 공간이 모자라도 지우지 않음) 결과 — 알 수 없으면 null
+  const [persisted, setPersisted] = useState<boolean | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = async () => {
     const ps = await listProjects();
     setRows(await Promise.all(ps.map(async (project) => ({ project, summary: await summarizeProject(project.id) }))));
     setUsage(await storageEstimate());
+    setPersisted(await isPersisted());
   };
   useEffect(() => {
     load();
@@ -124,6 +127,13 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         <p class="cap" style="margin-top:24px">
           이 기기에 저장된 기록 {formatBytes(usage.usage)}
           {usage.quota ? ` (쓸 수 있는 공간 약 ${formatBytes(usage.quota)})` : ''}
+        </p>
+      )}
+      {rows && rows.length > 0 && persisted !== null && (
+        <p class={persisted ? 'cap' : 'notice'} style={persisted ? 'margin-top:4px' : 'margin-top:12px'}>
+          {persisted
+            ? '저장 공간 보존: 켜짐 — 휴대폰 공간이 모자라도 브라우저가 기록을 지우지 않아요.'
+            : '저장 공간 보존: 꺼짐 — 휴대폰 공간이 모자라면 브라우저가 기록을 지울 수 있어요. 크롬 메뉴(⋮) → 「홈 화면에 추가」로 설치해 쓰면 켜질 수 있어요. 그 전까지는 현장이 끝나면 바로 PC로 보내 주세요.'}
         </p>
       )}
       {rows && rows.length > 0 && <ManageList rows={rows} />}

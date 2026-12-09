@@ -8,7 +8,9 @@ import { buildAllZip, buildDocxBlob, buildHwpxBlob, buildPhotosZip, buildPlansZi
 import { formatDate, formatDuration } from '../lib/naming';
 import { renumberSheet } from '../lib/numbering';
 import { buildCopyTable, buildCsv, buildReport, type ReportRow } from '../lib/report';
-import type { Photo, ProjectData } from '../lib/types';
+import { isNoPlan, type Photo, type Pin, type ProjectData } from '../lib/types';
+import { filledMeasures, formatMeasure, methodLabel } from '../lib/record';
+import { RecordFields } from './RecordFields';
 import { go, useDebouncedSave } from '../hooks';
 import { PhotoViewer, type ViewerItem } from './PhotoViewer';
 import { PlanViewer } from './PlanViewer';
@@ -166,17 +168,24 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
 
       <div class="office-grid">
         <div class="office-plan">
-          <PlanViewer
-            label={`${current.sheet.name} 도면`}
-            src={blobUrl(`sheet:${current.sheet.id}:${current.sheet.width}x${current.sheet.height}`, current.sheet.blob)}
-            width={current.sheet.width}
-            height={current.sheet.height}
-            resetKey={`office:${current.sheet.id}`}
-            pins={pinsOnSheet.map((r) => ({ id: r.pin.id, number: r.pin.number, x: r.pin.x, y: r.pin.y, hasPhoto: r.photos.length > 0 }))}
-            selectedId={selected}
-            onPinTap={(id) => setSelected(id)}
-            focus={focus}
-          />
+          {isNoPlan(current.sheet) ? (
+            <div class="noplan-box">
+              <p style="margin:0;font-weight:600;color:var(--ink)">{current.sheet.name} — 도면 없는 곳</p>
+              <p style="margin:0">기록 {pinsOnSheet.length}개는 오른쪽 목록에서 봐요.</p>
+            </div>
+          ) : (
+            <PlanViewer
+              label={`${current.sheet.name} 도면`}
+              src={blobUrl(`sheet:${current.sheet.id}:${current.sheet.width}x${current.sheet.height}`, current.sheet.blob)}
+              width={current.sheet.width}
+              height={current.sheet.height}
+              resetKey={`office:${current.sheet.id}`}
+              pins={pinsOnSheet.map((r) => ({ id: r.pin.id, number: r.pin.number, x: r.pin.x, y: r.pin.y, hasPhoto: r.photos.length > 0 }))}
+              selectedId={selected}
+              onPinTap={(id) => setSelected(id)}
+              focus={focus}
+            />
+          )}
         </div>
         <section aria-label={`${current.sheet.name} 핀 목록`}>
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -256,6 +265,8 @@ function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; o
   const [location, setLocation] = useState(pin.location);
   const [memo, setMemo] = useState(pin.memo);
   const editing = useRef(false);
+  // 세움터용 칸은 처음 열 때 값이 있으면 펼쳐 둔다(그 뒤에는 사용자가 연 대로 — 손가락 밑에서 닫히지 않게)
+  const [moreOpen] = useState(() => !!(pin.place || (pin.method && pin.method !== 'direct') || pin.measures?.length));
   // 다른 곳에서 바뀐 내용은 받아오되, 지금 입력 중인 칸은 건드리지 않는다
   useEffect(() => {
     if (editing.current) return;
@@ -319,6 +330,10 @@ function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; o
           saveMemo.flush();
         }}
       />
+      <details class="record-more" open={moreOpen}>
+        <summary>위치 낱말·확인 방법·잰 값{recordSummary(pin) ? ` — ${recordSummary(pin)}` : ''}</summary>
+        <RecordFields pin={pin} sheetName={props.row.sheet.name} />
+      </details>
       {photos.length > 0 ? (
         <div class="photo-grid">
           {photos.map((p, i) => (
@@ -358,4 +373,14 @@ function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; o
       </button>
     </article>
   );
+}
+
+/** 접힌 칸 제목에 보일 짧은 요약: 위치 낱말 · 확인 방법(직접이 아니면) · 잰 값 */
+function recordSummary(p: Pin): string {
+  const parts: string[] = [];
+  if (p.place) parts.push(p.place);
+  if (p.method && p.method !== 'direct') parts.push(methodLabel(p.method));
+  const ms = filledMeasures(p);
+  if (ms.length) parts.push(ms.map(formatMeasure).join(', '));
+  return parts.join(' · ');
 }
