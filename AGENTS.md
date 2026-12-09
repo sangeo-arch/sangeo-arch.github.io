@@ -63,7 +63,7 @@
    - **사진대지(.hwpx)**: 개발 서버를 켠 채 `node scripts/hwpx-check.mjs` (휴대폰 → PC 흐름으로 시험 점검을 만들고 `test-output/hwpx-check/` 에 .hwpx·전부 받기 zip 저장) → 그 .hwpx 를 두 번 눌러 **한글 2022**로 열고 창 제목 끝이 「- 한글」인지(한워드 아님), 표·사진·평면도·쪽 넘김(사진 많은 칸)을 본다.
 4. `npm run build && npm run preview` 후 `node scripts/offline-check.mjs` — 실제 Edge로 인터넷 끊고 다시 열기.
 5. **서버 올리기·PC 화면**(가짜 서버): `npm run fake-server`(`127.0.0.1:5190`) + `npm run dev:fake` 를 켜고 `node scripts/sync-check.mjs <앱 주소>`(휴대폰 H1~H4, Edge 29개) · `node scripts/dash-check.mjs <앱 주소>`(PC P1~P4, 1366·375px, 두 PC 동시, 26개). 배포 빌드도 볼 땐 `npm run build:fake` → `npm run preview:fake`. 결과는 `test-output/sync-check/`·`test-output/dash-check/`. 실제 AWS 확인은 dev 배포 뒤(`server/README.md` 「dev 에서 꼭 실제로 확인할 것」).
-6. **실제 서버(dev)**: `node server/tools/live-check.mjs dev --no-login`(사전 확인·CORS, 로그인 없이) · 로그인까지는 `server/tools/new-shared-user.ps1 -Check` 또는 `node server/tools/live-check.mjs dev` 를 **사장님 터미널 탭에서**(아이디·비밀번호는 사장님이 입력, Claude 는 보지 않음). 서버는 못 지우므로 돌릴 때마다 dev 에 「시험 점검(서버 확인용)」이 하나씩 남는다. 결과 `test-output/live-check/`.
+6. **실제 서버(dev)**: `node server/tools/live-check.mjs dev --no-login`(사전 확인·CORS, 로그인 없이) · 로그인까지는 `powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Window -Check`(공용 아이디를 만들며 바로 확인) 또는 `node server/tools/live-check.mjs dev`(이미 있는 아이디 — 사장님 터미널 탭에서). 아이디·비밀번호는 사장님이 입력, Claude 는 보지 않음. **로그인 계정 만들기는 창 방식 하나**(전역 규칙, 2026-12-09 사장님 「매번 방식이 다르다」) — 터미널 입력·메일 임시 비밀번호·Claude 가 정한 비밀번호는 쓰지 않는다. 서버는 못 지우므로 돌릴 때마다 dev 에 「시험 점검(서버 확인용)」이 하나씩 남는다. 결과 `test-output/live-check/`.
 
 ## 알게 된 함정
 

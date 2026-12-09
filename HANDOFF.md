@@ -9,8 +9,9 @@
 - 틀 고침 2가지(바뀌는 목록·검토에서 발견): ① SAM 이 저절로 붙이는 `AWSLambdaBasicExecutionRole`(계정 안 모든 로그에 쓰기) 대신 함수 권한을 직접 적음 ② `s3:ListBucket`(없으면 처음 올리는 파일마다 서버 오류 — 가짜 서버로는 안 보였음).
 - 출력값 → `sync.config.json` `profiles.dev`, `build: dev`(**이 가지만**). 계정 번호는 어디에도 안 적음, `samconfig.toml` 안 만듦.
 - 새 도구 `server/tools/new-shared-user.ps1`(공용 아이디·비밀번호 바꾸기, 사장님이 그 창에서 입력) · `server/tools/live-check.mjs`(실제 서버 확인 1~4).
-- 확인: 1번 사전 확인·CORS 통과(서버 쪽 8개), 5번 CSP 는 노트북에서 dev 빌드 위반 0(부분), `npm test` 101 · `tsc` 앱·서버 · `npm run build` 통과.
-- 공용 아이디·확인 2~4: 사장님이 터미널에서 아이디·비밀번호를 넣으시면 이어서 돎 → 결과는 이 줄 아래에 덧붙임.
+- **공용 아이디 만듦**(사장님이 창에서 비밀번호 입력 — 터미널은 어렵다고 하셔서 `new-shared-user.ps1 -Window` 를 만듦. 아이디는 짐작하기 어렵게 미리 채움, Claude 는 비밀번호를 보지 않음, 저장소에 아이디 안 적음). 상태 CONFIRMED.
+- 확인(실제 서버, `server/tools/live-check.mjs`): **31개 모두 통과** — ① 사전 확인·CORS(앱 주소만 허용, 옛 주소·다른 주소 막힘) ② 서명 주소 PUT(앱 머리말로 받음, 다른 내용 `BadDigest`·다른 크기·다른 형식 거절) ③ `files/done` 이 S3 SHA-256 대조(`verified`), 올리기 전 409 `absent` ④ ID 토큰 403·사용 토큰 200. ⑤ CSP 는 노트북에서 dev 빌드 위반 0(부분 — github.io 에서는 남음). `npm test` 101 · `tsc` 앱·서버 · `npm run build` 통과.
+- 사장님 말씀 「매번 아이디와 비번 생성하는 방식이 다르네」 → 로그인 계정 만들기를 **창 방식 하나로** 정해 전역 규칙(`AI-GLOBAL-RULES.md`)에 적음.
 
 **알아 둘 것**
 - SAM 은 한글 주석 때문에 `PYTHONUTF8=1` 이 있어야 배포된다. 시험 점검 「시험 점검(서버 확인용)」이 dev 서버에 남는다(서버는 못 지움 — dev 라 괜찮음).

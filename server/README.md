@@ -50,12 +50,13 @@ sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-
 
 ### 공용 아이디 만들기·비밀번호 바꾸기 — `tools/new-shared-user.ps1`
 
-아이디·비밀번호는 **사장님이 그 창에서 직접 입력**한다(비밀번호는 화면에 안 보이고 PowerShell 기록에도 안 남음, 12자 이상 + 숫자, `--permanent` 로 첫 로그인 「새 비밀번호」 화면을 없앰). 아이디도 저장소·문서에 적지 않는다.
+**기본은 창 방식**(전역 규칙 「로그인 계정 만들기」 — 2026-12-09 사장님 「매번 방식이 다르다」): Claude 가 아래 첫 줄을 띄우면 사장님 화면에 창이 뜬다. 아이디는 짐작하기 어려운 것으로 미리 채워져 있고(바꿔도 됨), 사장님은 **비밀번호만 두 번** 넣고 「만들기」. 비밀번호는 바로 AWS 로 가고(`--permanent` — 첫 로그인 「새 비밀번호」 화면 없음, 12자 이상 + 숫자) Claude 는 보지 않으며 화면·파일·기록에 남지 않는다. 다 되면 아이디가 적힌 알림 창이 뜬다. 아이디도 저장소·문서에 적지 않는다. `-Window` 를 빼면 터미널에서 묻는다.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Check   # 만들고 바로 서버 확인(dev)
+powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Window -Check   # 창으로 만들고 바로 서버 확인(dev) — 2026-12-09 이렇게 만듦
+powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Check   # 터미널로
 powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage prod           # prod
-powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -PasswordOnly   # 비밀번호만 바꾸기
+powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Window -PasswordOnly   # 비밀번호만 바꾸기(창)
 ```
 
 - 휴대폰을 잃었을 때: 비밀번호 바꾸기(`-PasswordOnly`) + 모든 기기 로그아웃 `aws cognito-idp admin-user-global-sign-out --user-pool-id <UserPoolId> --username <아이디>` (30분 안에 끊김, 모두 다시 들어감). `UserPoolId` 는 스택 출력에 있다.
