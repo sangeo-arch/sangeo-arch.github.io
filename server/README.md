@@ -9,6 +9,8 @@
 | `src/aws.ts` | 실제 창구(DynamoDB·S3 서명 주소) |
 | `src/memory.ts` | 가짜 표·가짜 S3(자동 시험·가짜 서버용) |
 | `src/fake-server.ts` | 노트북 시험용 가짜 서버(가짜 로그인 + API + S3) — **배포하지 않는다** |
+| `tools/new-shared-user.ps1` | 실제 서버(dev·prod)에 공용 아이디 만들기·비밀번호 바꾸기(사장님이 그 창에서 입력) |
+| `tools/live-check.mjs` | 실제 서버 확인 1~4(아래 「dev 에서 꼭 실제로 확인할 것」). 로그인 없이 1번만: `node server/tools/live-check.mjs dev --no-login` |
 | `../src/shared/sync-model.ts` | 앱과 같이 쓰는 검사·합치기·「읽을 때 보일지 계산」 |
 | `tests/` | 자동 시험(루트에서 `npm test` 로 같이 돈다) |
 
@@ -22,34 +24,47 @@ npm run build        # dist/handler.js (Lambda 묶음)
 
 가짜 서버(로그인 + API + 가짜 S3, `http://127.0.0.1:5190`): 저장소 맨 위에서 `npm run fake-server`. 가짜 아이디·비밀번호는 시험용 값(`tester` / `fake-password-1234`, 바꾸려면 환경 값 `FAKE_USER`·`FAKE_PASS`).
 
-## 데스크톱에서만 — 배포(§6 5단계 dev, 6단계 prod는 사장님 승인 뒤)
+## 배포(§6 5단계 dev — 2026-12-09 끝남, 6단계 prod는 사장님 승인 뒤)
 
-> AWS 키는 노트북에 두지 않는다. 배포 전에 **바뀌는 목록**(change set)을 먼저 보고, `sangeo-inspection-` 이 아닌 이름(보고서 시스템 자원)이 보이면 멈춘다.
+> **어디서**: 처음엔 「데스크톱에서만」이었으나 **사장님 결정(2026-12-09) 「데스크톱이 아니라 여기서 그냥 이어서」 → 노트북에서도 배포한다.** 노트북에 AWS 자격(`default` 프로필, 지역 ap-northeast-2)이 있다. 자격이 가리키는 곳은 **더보다 계정**이라 다른 스택(`theboda-*`·`chaebi-design-*`·amplify·`CDKToolkit`)이 같이 있다 → 아래 순서대로 **바뀌는 목록을 먼저 보고**, 그 스택들은 절대 바꾸지 않는다. `aws-sam-cli-managed-default`(배포용 버킷)는 다른 프로젝트와 같이 쓰므로 쓰기만 한다. 두 PC에서 동시에 배포하지 않는다.
+> 비밀값이 찍히는 명령(`aws configure list`, 환경 값 통째 출력)은 쓰지 않는다. 계정 번호는 저장소·문서·채팅에 적지 않는다.
 
 ```powershell
 cd server
 npm ci
 npm run build
-$origin = node -p "require('../sync.config.json').appOrigin"
-sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-s3 --capabilities CAPABILITY_IAM --confirm-changeset --parameter-overrides Stage=dev AllowedOrigins=$origin --tags project=sangeo-inspection
+$env:PYTHONUTF8 = '1'   # 없으면 SAM 이 한글 주석 때문에 template.yaml 을 못 읽음(UnicodeDecodeError)
+sam validate --lint --region ap-northeast-2
+# 1) 실행하지 않고 바뀌는 목록만 만든다
+sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-s3 --capabilities CAPABILITY_IAM --no-execute-changeset --parameter-overrides Stage=dev AllowedOrigins=https://sangeo-arch.github.io --tags project=sangeo-inspection
 ```
 
-- 계정 번호가 들어가는 `samconfig.toml` 은 만들지 않는다(만들면 깃 제외).
-- 배포가 끝나면 출력(Outputs)의 `ApiUrl`·`AuthUrl`·`ClientId`·`FileOrigin` 을 `../sync.config.json` 의 `profiles.dev`(또는 `prod`)에 적고, `"build"` 를 그 이름으로 바꾼다(앱 빌드에 들어가고 CSP 도 같이 바뀜). 이 값들은 비밀이 아니다(앱 안에 그대로 보임). 계정 번호·아이디·비밀번호는 적지 않는다.
-- 공용 아이디 만들기(비밀번호는 12자 이상 + 숫자, `--permanent` 로 첫 로그인 「새 비밀번호」 화면을 없앰). 비밀번호는 명령에 직접 적지 않고 물어서 받는다(PowerShell 기록 파일에 남지 않게):
+2) 화면에 나온 바뀌는 목록과 `aws cloudformation get-template --change-set-name <위 끝줄의 arn> --stack-name sangeo-inspection-dev --template-stage Processed` 를 본다. **멈출 것**: 이 스택 밖 자원, 이름이 `sangeo-inspection-` 이 아닌 자원, 이미 있는 자원의 Modify·Remove, 계정 전체에 걸리는 권한(대상 `*`, AWS 관리 정책 — 예: SAM 이 저절로 붙이는 `AWSLambdaBasicExecutionRole`, 그래서 `template.yaml` 은 권한을 직접 적는다).
+3) 별도 검토 에이전트(또는 Codex)에게 바뀌는 목록과 `template.yaml` 을 적대적으로 보게 한다(권한 범위·버킷 공개·지우기 권한).
+4) `aws cloudformation execute-change-set --change-set-name <arn>` → `aws cloudformation wait stack-create-complete --stack-name sangeo-inspection-dev`(고칠 때는 `stack-update-complete`).
+
+- 계정 번호가 들어가는 `samconfig.toml` 은 만들지 않는다(만들면 깃 제외). 매번 위 명령을 그대로 쓴다.
+- Git Bash 에서 `/aws/lambda/…` 같은 인자는 윈도우 경로로 바뀐다 → `MSYS_NO_PATHCONV=1` 을 붙이거나 PowerShell 에서.
+- 배포가 끝나면 출력(Outputs)의 `ApiUrl`·`AuthUrl`·`ClientId`·`FileOrigin` 을 `../sync.config.json` 의 `profiles.dev`(또는 `prod`)에 적고, `"build"` 를 그 이름으로 바꾼다(앱 빌드에 들어가고 CSP 도 같이 바뀜). 이 값들은 비밀이 아니다(앱 안에 그대로 보임). 계정 번호·아이디·비밀번호는 적지 않는다. **`build` 를 바꾼 판을 main 에 합쳐 push 하면 공개 앱이 그 서버를 쓴다 → 사장님 승인 뒤에만.**
+- **dev 지금 상태(2026-12-09)**: 스택 `sangeo-inspection-dev` CREATE_COMPLETE, 출력값은 `sync.config.json` `profiles.dev`, 공용 아이디는 사장님이 만듦(아래 도구).
+
+### 공용 아이디 만들기·비밀번호 바꾸기 — `tools/new-shared-user.ps1`
+
+아이디·비밀번호는 **사장님이 그 창에서 직접 입력**한다(비밀번호는 화면에 안 보이고 PowerShell 기록에도 안 남음, 12자 이상 + 숫자, `--permanent` 로 첫 로그인 「새 비밀번호」 화면을 없앰). 아이디도 저장소·문서에 적지 않는다.
 
 ```powershell
-aws cognito-idp admin-create-user --user-pool-id <UserPoolId> --username <짐작하기 어려운 아이디> --message-action SUPPRESS
-$pw = Read-Host "비밀번호" -AsSecureString
-aws cognito-idp admin-set-user-password --user-pool-id <UserPoolId> --username <아이디> --password ([Net.NetworkCredential]::new('', $pw).Password) --permanent
-Remove-Variable pw
+powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Check   # 만들고 바로 서버 확인(dev)
+powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage prod           # prod
+powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -PasswordOnly   # 비밀번호만 바꾸기
 ```
 
-- 휴대폰을 잃었을 때: 비밀번호 바꾸기(위 `Read-Host` 두 줄) + 모든 기기 로그아웃 `aws cognito-idp admin-user-global-sign-out --user-pool-id <UserPoolId> --username <아이디>` (30분 안에 끊김, 모두 다시 들어감).
+- 휴대폰을 잃었을 때: 비밀번호 바꾸기(`-PasswordOnly`) + 모든 기기 로그아웃 `aws cognito-idp admin-user-global-sign-out --user-pool-id <UserPoolId> --username <아이디>` (30분 안에 끊김, 모두 다시 들어감). `UserPoolId` 는 스택 출력에 있다.
 - 공용 아이디가 지워졌을 때(로그인한 기기는 그 아이디를 스스로 지울 수 있다 — 공용 아이디의 한계, 설계 §4-4): 위 「만들기」를 같은 아이디로 다시 하면 된다. 서버 자료는 아이디에 묶여 있지 않아 그대로.
 - 기록이 잘못 덮였거나 숨겨졌을 때(아이디를 가진 사람은 기록을 덮을 수 있다 — 서버 파일은 못 지움): 표는 35일 되돌리기(PITR)로 그 전 시각의 **새 표**로 복구한 뒤 비교해 옮긴다(`aws dynamodb restore-table-to-point-in-time`). 원본 사진·녹음은 버킷에 그대로 있다.
 
 ## dev 에서 꼭 실제로 확인할 것(노트북 가짜 서버로는 못 보는 것)
+
+1~4는 `tools/live-check.mjs` 가 실제 서버에 대고 확인한다(1은 로그인 없이 `--no-login`, 2~4는 공용 아이디로 — 사장님 터미널 탭에서). 5와 1의 브라우저 쪽은 앱이 github.io 에서 그 서버로 열려야(main 배포 뒤) 볼 수 있다. 2026-12-09 dev 결과: `../docs/설계-서버·대시보드.md` §9 「5단계」.
 
 1. github.io 주소에서 API 사전 확인(OPTIONS)·CORS 가 통과하는지.
 2. 서명 주소 PUT: 브라우저가 보내는 `Content-Type`·`x-amz-checksum-sha256`·`Content-Length` 조합으로 S3 가 받는지, **다른 내용은 거절**하는지(`BadDigest`).

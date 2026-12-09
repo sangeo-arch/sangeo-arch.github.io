@@ -1,7 +1,7 @@
 {
   "_설명": "서버 주소 설정은 이 파일 한 곳. appOrigin = 앱 주소(서버가 허용할 출처 — SAM 배포 AllowedOrigins, S3 CORS). build = 배포용 앱 빌드(npm run build)에 넣을 서버 이름(none = 서버 기능 끔, 지금 앱 그대로). npm run dev:fake·build:fake 는 profiles.fake(노트북 가짜 서버). 여기 값은 비밀이 아니다(앱 안에 그대로 보임) — AWS 계정 번호·아이디·비밀번호는 넣지 않는다.",
   "appOrigin": "https://sangeo-arch.github.io",
-  "build": "none",
+  "build": "dev",
   "profiles": {
     "fake": {
       "apiUrl": "http://127.0.0.1:5190/api",
@@ -10,10 +10,10 @@
       "fileOrigin": "http://127.0.0.1:5190"
     },
     "dev": {
-      "apiUrl": "",
+      "apiUrl": "https://wq4f0hizuh.execute-api.ap-northeast-2.amazonaws.com",
       "authUrl": "https://cognito-idp.ap-northeast-2.amazonaws.com/",
-      "clientId": "",
-      "fileOrigin": ""
+      "clientId": "6h6k8jmecp1ofvpc4emrqidpcb",
+      "fileOrigin": "https://sangeo-inspection-dev-filesbucket-ofbiebwbztzg.s3.ap-northeast-2.amazonaws.com"
     },
     "prod": {
       "apiUrl": "",

@@ -180,30 +180,71 @@ Resources:
         project: sangeo-inspection
         stage: !Ref Stage
 
+  # 서버 기록 30일(메모·설명 글은 남기지 않음). 이름을 정해 두어 함수 권한을 이 묶음 하나로 좁힌다.
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/sangeo-inspection-${Stage}-api'
+      RetentionInDays: 30
+      Tags:
+        - { Key: project, Value: sangeo-inspection }
+        - { Key: stage, Value: !Ref Stage }
+
+  # 함수 권한을 직접 적는다. SAM 이 저절로 붙이는 AWSLambdaBasicExecutionRole 은
+  # 계정 안 모든 로그 묶음에 쓰기(Resource "*")라서 쓰지 않는다(2026-12-09 dev 배포 때 바뀌는 목록에서 발견).
+  ApiFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: [lambda.amazonaws.com] }
+            Action: [sts:AssumeRole]
+      Policies:
+        - PolicyName: sangeo-inspection-api
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # 로그: 이 함수의 로그 묶음 하나에만 쓰기(만들기·읽기·지우기 없음)
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt ApiLogGroup.Arn
+              # 표: 읽기·고치기만(지우기 없음)
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
+                Resource:
+                  - !GetAtt Table.Arn
+                  - !Sub '${Table.Arn}/index/PLIST'
+              # 사진 저장소: p/* 읽기·쓰기만(지우기 권한 없음 — 아이디가 새도 사진은 못 지움)
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource: !Sub '${FilesBucket.Arn}/p/*'
+              # 파일 이름 목록 보기. 이것이 없으면 S3 는 「없는 파일」을 404 가 아니라 403 으로 답해
+              # 처음 올리는 파일마다 서버 오류가 난다(aws.ts head() 는 404 만 「없음」으로 봄 — 2026-12-09 dev 배포 전 검토).
+              # 이 버킷 하나만, 내용 읽기·지우기는 생기지 않는다.
+              - Effect: Allow
+                Action: [s3:ListBucket]
+                Resource: !GetAtt FilesBucket.Arn
+      Tags:
+        - { Key: project, Value: sangeo-inspection }
+        - { Key: stage, Value: !Ref Stage }
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Properties:
       # npm run build(server 폴더) 가 만든 묶음
       CodeUri: dist/
       Handler: handler.handler
+      Role: !GetAtt ApiFunctionRole.Arn
+      LoggingConfig:
+        LogFormat: Text
+        LogGroup: !Ref ApiLogGroup
       Environment:
         Variables:
           TABLE: !Ref Table
           BUCKET: !Ref FilesBucket
           CLIENT_ID: !Ref UserPoolClient
-      Policies:
-        - Version: '2012-10-17'
-          Statement:
-            # 표: 읽기·고치기만(지우기 없음)
-            - Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
-              Resource:
-                - !GetAtt Table.Arn
-                - !Sub '${Table.Arn}/index/PLIST'
-            # 사진 저장소: p/* 읽기·쓰기만(지우기 권한 없음 — 아이디가 새도 사진은 못 지움)
-            - Effect: Allow
-              Action: [s3:GetObject, s3:PutObject]
-              Resource: !Sub '${FilesBucket.Arn}/p/*'
       Events:
         PutField:
           Type: HttpApi
@@ -229,13 +270,6 @@ Resources:
       Tags:
         project: sangeo-inspection
         stage: !Ref Stage
-
-  # 서버 기록 30일(메모·설명 글은 남기지 않음)
-  ApiLogGroup:
-    Type: AWS::Logs::LogGroup
-    Properties:
-      LogGroupName: !Sub '/aws/lambda/${ApiFunction}'
-      RetentionInDays: 30
 
 Outputs:
   ApiUrl:

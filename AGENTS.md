@@ -35,7 +35,7 @@
 | `src/components/Login.tsx` | 「들어가기」 화면(`#/login`) |
 | `src/components/Dashboard.tsx` | 사무실 PC 화면(`#/d` 목록, `#/d/{점검}` 항목 붙이기·세움터 순서로 받기·녹음 듣기). 꾸밈은 `dashboard.css`(대시보드 전용) |
 | `src/lib/seumteo.ts` | 세움터 설명 한 줄·받을 파일 이름·항목 순서로 묶기 |
-| `server/` | AWS SAM 서버(`server/README.md`) + 노트북 가짜 서버(`npm run fake-server`, 배포 안 함) |
+| `server/` | AWS SAM 서버(`server/README.md` — 배포 순서·공용 아이디) + 노트북 가짜 서버(`npm run fake-server`, 배포 안 함) + 실제 서버 도구 `server/tools/`(공용 아이디 `new-shared-user.ps1`, 서버 확인 `live-check.mjs`) |
 
 ## 꼭 지킬 것 (깨면 현장 기록이 사라질 수 있음)
 
@@ -62,7 +62,8 @@
 3. `test-output/` 의 zip은 파이썬 `zipfile.testzip()`·윈도우 `Expand-Archive` 로, docx는 한컴오피스 2022로 열어 본다.
    - **사진대지(.hwpx)**: 개발 서버를 켠 채 `node scripts/hwpx-check.mjs` (휴대폰 → PC 흐름으로 시험 점검을 만들고 `test-output/hwpx-check/` 에 .hwpx·전부 받기 zip 저장) → 그 .hwpx 를 두 번 눌러 **한글 2022**로 열고 창 제목 끝이 「- 한글」인지(한워드 아님), 표·사진·평면도·쪽 넘김(사진 많은 칸)을 본다.
 4. `npm run build && npm run preview` 후 `node scripts/offline-check.mjs` — 실제 Edge로 인터넷 끊고 다시 열기.
-5. **서버 올리기·PC 화면**(가짜 서버): `npm run fake-server`(`127.0.0.1:5190`) + `npm run dev:fake` 를 켜고 `node scripts/sync-check.mjs <앱 주소>`(휴대폰 H1~H4, Edge 29개) · `node scripts/dash-check.mjs <앱 주소>`(PC P1~P4, 1366·375px, 두 PC 동시, 26개). 배포 빌드도 볼 땐 `npm run build:fake` → `npm run preview:fake`. 결과는 `test-output/sync-check/`·`test-output/dash-check/`. 실제 AWS 확인은 데스크톱 dev 배포 뒤(`server/README.md` 「dev 에서 꼭 실제로 확인할 것」).
+5. **서버 올리기·PC 화면**(가짜 서버): `npm run fake-server`(`127.0.0.1:5190`) + `npm run dev:fake` 를 켜고 `node scripts/sync-check.mjs <앱 주소>`(휴대폰 H1~H4, Edge 29개) · `node scripts/dash-check.mjs <앱 주소>`(PC P1~P4, 1366·375px, 두 PC 동시, 26개). 배포 빌드도 볼 땐 `npm run build:fake` → `npm run preview:fake`. 결과는 `test-output/sync-check/`·`test-output/dash-check/`. 실제 AWS 확인은 dev 배포 뒤(`server/README.md` 「dev 에서 꼭 실제로 확인할 것」).
+6. **실제 서버(dev)**: `node server/tools/live-check.mjs dev --no-login`(사전 확인·CORS, 로그인 없이) · 로그인까지는 `server/tools/new-shared-user.ps1 -Check` 또는 `node server/tools/live-check.mjs dev` 를 **사장님 터미널 탭에서**(아이디·비밀번호는 사장님이 입력, Claude 는 보지 않음). 서버는 못 지우므로 돌릴 때마다 dev 에 「시험 점검(서버 확인용)」이 하나씩 남는다. 결과 `test-output/live-check/`.
 
 ## 알게 된 함정
 
@@ -87,3 +88,4 @@
 - `sync.config.json` 에 적은 앱 주소(`appOrigin`, 가짜 서버면 `fakeAllowedOrigins`)가 아닌 곳에서 앱을 열면 서버 기능이 꺼진다(「서버가 설정되어 있지 않아요」) — 시험 주소가 바뀌면 거기에 더한다.
 - Playwright `isVisible({ timeout })` 은 기다리지 않는다 → `waitFor` 로 기다리는 도우미(`seen()`)를 쓴다.
 - pdf.js 6 에는 `isEvalSupported` 옵션이 없다(eval 을 안 씀).
+- **SAM 배포(2026-12-09 dev)**: `template.yaml` 의 한글 주석 때문에 `sam deploy` 가 `UnicodeDecodeError` 로 멈춘다 → `PYTHONUTF8=1`. SAM 은 함수에 `AWSLambdaBasicExecutionRole`(계정 안 모든 로그에 쓰기)을 저절로 붙인다 → 함수 권한(`ApiFunctionRole`)을 직접 적고 로그는 자기 로그 묶음 하나만. S3 는 `s3:ListBucket` 이 없으면 없는 파일에 404 가 아니라 **403** 을 준다 → 처음 올리는 파일마다 서버 오류(가짜 서버로는 안 보임, 그래서 권한에 넣음). Git Bash 는 `/aws/lambda/…` 인자를 윈도우 경로로 바꾼다 → `MSYS_NO_PATHCONV=1`.
