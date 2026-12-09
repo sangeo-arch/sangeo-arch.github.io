@@ -9,9 +9,10 @@ import { chromium } from 'playwright-core';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fakeProfile } from './fake-profile.mjs';
 
 const APP = process.argv[2] ?? 'http://127.0.0.1:5186/';
-const cfg = JSON.parse(readFileSync('sync.config.json', 'utf8')).profiles.fake;
+const cfg = fakeProfile();
 const FAKE = new URL(cfg.apiUrl).origin;
 const USER = process.env.FAKE_USER ?? 'tester';
 const PASS = process.env.FAKE_PASS ?? 'fake-password-1234';

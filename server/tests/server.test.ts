@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handle, type Deps } from '../src/app';
 import { MemoryFiles, MemoryStore } from '../src/memory';
-import { FUTURE_SKEW_MS, hexToBase64, SEUMTEO_ITEMS, tagOf, type FieldRequest, type ProjectView } from '../../src/shared/sync-model';
+import { FUTURE_SKEW_MS, hexToBase64, mergeProject, SEUMTEO_ITEMS, tagOf, type FieldRequest, type ProjectView } from '../../src/shared/sync-model';
 
 const CLIENT = 'test-client-id';
 const ACCESS = { token_use: 'access', client_id: CLIENT };
@@ -554,5 +554,111 @@ describe('사무실 화면: 건물 정보·건축물대장·휴지통 (2026-12-0
         })
       ).status,
     ).toBe(400);
+  });
+});
+
+describe('사무실 화면: 진행 상태·목록 거르기 칸 (2026-12-09)', () => {
+  beforeEach(fresh);
+  const listed = async () => (await call('GET /p')).body.projects as { id: string; stage: string; use?: string; address?: string }[];
+
+  it('진행 상태를 바꾸면 보기·목록에 나오고, 칸이 없던 점검은 「점검 중」', async () => {
+    await field({ sheets: [sheet()] });
+    expect((await view()).project?.stage).toBeUndefined();
+    expect((await listed())[0]).toMatchObject({ id: PID, stage: 'inspect' });
+    expect((await listed())[0].use).toBeUndefined();
+    clock += 1000;
+    expect((await call('PATCH /p/{pid}/stage', PID, { stage: 'report' })).body).toEqual({ ok: true, stage: 'report' });
+    let v = await view();
+    expect(v.project).toMatchObject({ stage: 'report', stageAt: clock });
+    expect((await listed())[0].stage).toBe('report');
+    clock += 1000;
+    await call('PATCH /p/{pid}/stage', PID, { stage: 'delivered' });
+    expect((await listed())[0].stage).toBe('delivered');
+    // 같은 상태를 두 번 눌러도 ok, 표는 안 바뀐다
+    const w = store.writes;
+    expect((await call('PATCH /p/{pid}/stage', PID, { stage: 'delivered' })).status).toBe(200);
+    expect(store.writes).toBe(w);
+    // 「점검 중」으로 되돌리기도 된다
+    clock += 1000;
+    await call('PATCH /p/{pid}/stage', PID, { stage: 'inspect' });
+    v = await view();
+    expect(v.project?.stage).toBe('inspect');
+    expect((await listed())[0].stage).toBe('inspect');
+  });
+
+  it('휴대폰 현장 기록이 다시 와도(이름을 고쳐도) 진행 상태는 남는다 — 도착 순서와 상관없이', async () => {
+    await field({ sheets: [sheet()] });
+    clock += 1000;
+    await call('PATCH /p/{pid}/stage', PID, { stage: 'report' });
+    clock += 1000;
+    await field({ sheets: [sheet()], project: project({ updatedAt: clock, metaUpdatedAt: clock, name: '새 이름' }) });
+    const v = await view();
+    expect(v.project).toMatchObject({ name: '새 이름', stage: 'report' });
+    expect((await listed())[0]).toMatchObject({ stage: 'report' });
+    // 휴대폰이 stage 칸을 몰래 보내도 받지 않는다(휴대폰은 바꾸지 않음)
+    clock += 1000;
+    await field({ sheets: [sheet()], project: { ...project({ updatedAt: clock, metaUpdatedAt: clock, name: '새 이름' }), stage: 'delivered', stageAt: clock + 10_000 } });
+    expect((await view()).project?.stage).toBe('report');
+    // 건물 정보를 고쳐도 남고, 진행 상태를 바꿔도 건물 정보가 남는다
+    clock += 1000;
+    await call('PATCH /p/{pid}/building', PID, { building: { roadAddress: '서울특별시 중구 예시로 1', mainUse: '업무시설' } });
+    clock += 1000;
+    await call('PATCH /p/{pid}/stage', PID, { stage: 'delivered' });
+    expect((await view()).project).toMatchObject({ stage: 'delivered', building: { roadAddress: '서울특별시 중구 예시로 1', mainUse: '업무시설' } });
+  });
+
+  it('목록에 주용도(use)가 나오고, 건물 정보에서 지우면 목록에서도 빠진다', async () => {
+    await field({ sheets: [sheet()] });
+    await call('PATCH /p/{pid}/building', PID, { building: { roadAddress: '부산광역시 해운대구 예시로 2', mainUse: ' 제2종근린생활시설 ' } });
+    expect((await listed())[0]).toMatchObject({ address: '부산광역시 해운대구 예시로 2', use: '제2종근린생활시설', stage: 'inspect' });
+    clock += 1000;
+    await call('PATCH /p/{pid}/building', PID, { building: { roadAddress: '부산광역시 해운대구 예시로 2' } });
+    expect((await listed())[0].use).toBeUndefined();
+  });
+
+  it('분류 칸이 없던 예전 목록 줄도 기록(d)에서 진행 상태·주용도를 읽는다', async () => {
+    await field({ sheets: [sheet()] });
+    await call('PATCH /p/{pid}/building', PID, { building: { mainUse: '업무시설' } });
+    await call('PATCH /p/{pid}/stage', PID, { stage: 'report' });
+    // 이 기능 전에 쓴 줄처럼 stage·use 칸을 없앤다
+    const meta = store.dump().find((i) => i.PK === `P#${PID}` && i.SK === 'META')!;
+    store.poke(meta.PK, meta.SK, { stage: undefined, use: undefined });
+    expect((await listed())[0]).toMatchObject({ stage: 'report', use: '업무시설' });
+  });
+
+  it('틀린 값은 400, 없는 점검·휴지통 점검은 404', async () => {
+    await field({ sheets: [sheet()] });
+    for (const bad of [{}, { stage: '' }, { stage: '점검 중' }, { stage: 'done' }, { stage: 1 }, { stage: null }]) {
+      expect((await call('PATCH /p/{pid}/stage', PID, bad)).status).toBe(400);
+    }
+    expect((await call('PATCH /p/{pid}/stage', PID, ['report'])).status).toBe(400);
+    expect((await view()).project?.stage).toBeUndefined();
+    expect((await call('PATCH /p/{pid}/stage', 'proj-none-0001', { stage: 'report' })).status).toBe(404);
+    await call('PATCH /p/{pid}/trash', PID, { trashed: true });
+    expect((await call('PATCH /p/{pid}/stage', PID, { stage: 'report' })).status).toBe(404);
+    // 휴지통 목록에도 진행 상태 칸이 있다
+    expect((await call('GET /trash')).body.projects[0]).toMatchObject({ id: PID, stage: 'inspect' });
+  });
+
+  it('두 PC 가 거의 동시에 바꾸면 서버 시각이 늦은 쪽이 이긴다(합치는 순서와 상관없이)', async () => {
+    const base = { ...project(), building: { mainUse: '업무시설' }, buildingAt: T0 };
+    const early = { ...base, stage: 'delivered' as const, stageAt: T0 + 1 };
+    const late = { ...base, stage: 'report' as const, stageAt: T0 + 2 };
+    const phone = project({ updatedAt: T0 + 5, metaUpdatedAt: T0 + 5, name: '새 이름' });
+    for (const order of [
+      [early, late, phone],
+      [late, early, phone],
+      [phone, early, late],
+      [late, phone, early],
+    ]) {
+      const m = order.reduce<ReturnType<typeof mergeProject> | undefined>((acc, x) => mergeProject(acc, x), undefined)!;
+      expect(m).toMatchObject({ stage: 'report', stageAt: T0 + 2, name: '새 이름', building: { mainUse: '업무시설' } });
+    }
+    // 실제 요청 둘이 겹쳐도 표가 깨지지 않고, 보기·목록이 같은 값
+    await field({ sheets: [sheet()] });
+    await Promise.all([call('PATCH /p/{pid}/stage', PID, { stage: 'report' }), call('PATCH /p/{pid}/stage', PID, { stage: 'delivered' })]);
+    const v = await view();
+    expect(['report', 'delivered']).toContain(v.project?.stage);
+    expect((await listed())[0].stage).toBe(v.project?.stage);
   });
 });

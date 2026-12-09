@@ -9,6 +9,7 @@
  *   POST  /p/{pid}/files/urls         받기 주소(15분, 최대 200개)
  *   PATCH /p/{pid}/tags               세움터 항목 붙이기·빼기
  *   PATCH /p/{pid}/building           건물 정보(+ 건축물대장 파일 알리기) — 사무실 화면
+ *   PATCH /p/{pid}/stage              진행 상태(점검 중·보고서 작성·납품 완료) — 사무실 화면
  *   PATCH /p/{pid}/trash              점검을 휴지통으로 / 되살리기(숨김 표시만, 자료는 그대로)
  *   PATCH /p/{pid}/hide               기록·사진을 휴지통으로 / 되살리기
  *   GET   /trash                      휴지통에 있는 점검(기한 없음)
@@ -24,6 +25,8 @@ import {
   mergeHide,
   hideSk,
   InputError,
+  isStage,
+  stageOf,
   MAX_BYTES,
   TAGS_MAX,
   URLS_MAX,
@@ -123,6 +126,8 @@ export async function handle(ev: HttpEvent, deps: Deps): Promise<HttpResult> {
         return json(200, await patchTags(deps, pid!, body));
       case 'PATCH /p/{pid}/building':
         return json(200, await patchBuilding(deps, pid!, body));
+      case 'PATCH /p/{pid}/stage':
+        return json(200, await patchStage(deps, pid!, body));
       case 'PATCH /p/{pid}/trash':
         return json(200, await patchTrash(deps, pid!, body));
       case 'PATCH /p/{pid}/hide':
@@ -239,6 +244,9 @@ const metaExtra = (pid: string) => (v: StoredProject) => ({
   date: v.date,
   updatedAt: v.updatedAt,
   addr: addressOf(v.building),
+  // 목록 거르기용(진행 상태·주용도). 빈 글자 = 없음(지운 것도 지워지게 늘 적는다)
+  stage: isStage(v.stage) ? v.stage : '',
+  use: v.building?.mainUse ?? '',
   GPK: 'PLIST',
   GSK: `${v.date || '0000-00-00'}#${pid}`,
 });
@@ -387,17 +395,31 @@ async function listProjects(deps: Deps): Promise<{ projects: ProjectListItem[] }
   };
 }
 
-const listItem = (i: Item): ProjectListItem => ({
-  id: String(i.pid ?? i.PK.slice(2)),
-  name: String(i.name ?? ''),
-  date: String(i.date ?? ''),
-  ...(i.addr ? { address: String(i.addr) } : {}),
-  photos: Number(i.photos ?? 0),
-  photosUp: Number(i.photosUp ?? 0),
-  files: Number(i.files ?? 0),
-  filesUp: Number(i.filesUp ?? 0),
-  updatedAt: Number(i.updatedAt ?? 0),
-});
+const listItem = (i: Item): ProjectListItem => {
+  // stage·use 칸은 2026-12-09 분류 때 더함 → 그 전에 쓴 줄은 칸이 없어 기록(d)에서 읽는다(목록 색인은 모든 칸을 담음)
+  let d: StoredProject | undefined;
+  if ((typeof i.stage !== 'string' || typeof i.use !== 'string') && typeof i.d === 'string') {
+    try {
+      d = JSON.parse(i.d) as StoredProject;
+    } catch {
+      d = undefined;
+    }
+  }
+  const use = typeof i.use === 'string' ? i.use : (d?.building?.mainUse ?? '');
+  return {
+    id: String(i.pid ?? i.PK.slice(2)),
+    name: String(i.name ?? ''),
+    date: String(i.date ?? ''),
+    ...(i.addr ? { address: String(i.addr) } : {}),
+    stage: stageOf(typeof i.stage === 'string' ? i.stage : d?.stage),
+    ...(use ? { use } : {}),
+    photos: Number(i.photos ?? 0),
+    photosUp: Number(i.photosUp ?? 0),
+    files: Number(i.files ?? 0),
+    filesUp: Number(i.filesUp ?? 0),
+    updatedAt: Number(i.updatedAt ?? 0),
+  };
+};
 
 // ── GET /trash ─────────────────────────────────────────────
 async function listTrash(deps: Deps): Promise<{ projects: ProjectListItem[] }> {
@@ -465,6 +487,23 @@ async function patchBuilding(deps: Deps, pid: string, body: unknown) {
   }
   await upsert<StoredProject>(deps.store, pk, 'META', meta, next, mergeProject, metaExtra(pid));
   return { ok: true };
+}
+
+// ── PATCH /p/{pid}/stage ───────────────────────────────────
+/**
+ * 진행 상태 바꾸기(점검 중·보고서 작성·납품 완료). 두 PC 가 동시에 바꾸면 서버 시각이 늦은 쪽이 이긴다.
+ * 이미 그 상태면 쓰지 않는다(두 번 눌러도 ok). 휴대폰 기록이 META 를 다시 써도 mergeProject 가 남긴다.
+ */
+async function patchStage(deps: Deps, pid: string, body: unknown) {
+  const b = obj(body);
+  if (!isStage(b.stage)) throw new HttpError(400, 'stage');
+  const pk = pkOf(pid);
+  const meta = await deps.store.get(pk, 'META');
+  if (!meta?.d || meta.hidden) throw new HttpError(404, 'project');
+  const cur = JSON.parse(meta.d) as StoredProject;
+  if (isStage(cur.stage) ? cur.stage === b.stage : b.stage === stageOf(undefined)) return { ok: true, stage: b.stage };
+  await upsert<StoredProject>(deps.store, pk, 'META', meta, { ...cur, stage: b.stage, stageAt: deps.now() }, mergeProject, metaExtra(pid));
+  return { ok: true, stage: b.stage };
 }
 
 // ── PATCH /p/{pid}/hide ────────────────────────────────────

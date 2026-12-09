@@ -9,6 +9,7 @@
  *   다른 내용(같은 크기)·다른 크기·다른 형식은 거절. 주소가 sync.config.json fileOrigin(CSP 에 들어가는 값)과 같은지.
  * 3 files/done — 서버가 HeadObject(ChecksumMode)로 SHA-256 을 대조해 verified. 받기 주소로 같은 바이트가 오는지.
  * 4 ID 토큰으로 부르면 403, 사용 토큰은 200.
+ * 6 진행 상태(2026-12-09): PATCH /stage 경로가 있고(로그인 없이 401), 바꾸면 보기·목록에 나오고, 휴대폰 기록이 다시 와도 남음, 틀린 값 400.
  *
  * 로그인: 아이디·비밀번호는 이 창에서 직접 입력(비밀번호는 화면에 안 보임) 또는 표준 입력 JSON {"u","p"}
  * (server/tools/new-shared-user.ps1 -Check 가 넘김). 비밀번호·토큰·서명 주소는 화면·파일에 남기지 않고, 끝나면 갱신 토큰을 취소한다.
@@ -76,6 +77,12 @@ async function corsChecks() {
   }
   const pub = await fetch(`${P.fileOrigin}/`, { signal: T(15000) });
   check(1, '사진 저장소: 로그인·서명 없이 목록 안 보임', pub.status === 403, `상태 ${pub.status}`);
+  // 진행 상태 경로(2026-12-09): 있는 경로는 로그인 없이 401(없는 경로면 404), 앱 주소의 PATCH 사전 확인 통과
+  const stagePath = `${P.apiUrl}/p/check-cors-0001/stage`;
+  const sNo = await fetch(stagePath, { method: 'PATCH', headers: { origin: APP, 'content-type': 'application/json' }, body: '{"stage":"report"}', signal: T(15000) });
+  check(1, '진행 상태 경로가 있음(로그인 없이 401)', sNo.status === 401, `상태 ${sNo.status}`);
+  const sPre = await preflight(stagePath, APP, 'PATCH', 'authorization,content-type');
+  check(1, '진행 상태 사전 확인(PATCH): 앱 주소 통과', sPre.status >= 200 && sPre.status < 300 && sPre.allow === APP && /PATCH/i.test(sPre.methods), `상태 ${sPre.status}, 메서드 ${sPre.methods}`);
 }
 
 // ── 로그인 ─────────────────────────────────────────────────
@@ -277,6 +284,23 @@ async function liveChecks(tok) {
     check(1, '받기 응답에 앱 주소 허용 머리말 + no-store', g.headers.get('access-control-allow-origin') === APP && /no-store/.test(g.headers.get('cache-control') ?? ''), `허용 출처 ${g.headers.get('access-control-allow-origin')}, cache-control ${g.headers.get('cache-control')}`);
     check(1, '받기 주소도 fileOrigin', new URL(getUrl).origin === P.fileOrigin, new URL(getUrl).origin === P.fileOrigin ? '같음' : '다름');
   } else check(3, '받기 주소', false, `상태 ${urls.status}`);
+
+  console.log('\n6. 진행 상태(2026-12-09 분류)');
+  const st = await api(tok.access, 'PATCH', `/p/${pid}/stage`, { stage: 'report' });
+  check(6, '진행 상태 바꾸기(PATCH /stage)', st.status === 200 && st.j.stage === 'report', `상태 ${st.status} ${st.j.error ?? ''}`);
+  const badSt = await api(tok.access, 'PATCH', `/p/${pid}/stage`, { stage: '점검 중' });
+  check(6, '틀린 상태 값은 400', badSt.status === 400, `상태 ${badSt.status} ${badSt.j.error ?? ''}`);
+  const later = Date.now();
+  const f3 = await api(tok.access, 'PUT', `/p/${pid}/field`, { ...field, project: { ...field.project, updatedAt: later, metaUpdatedAt: later } });
+  const v2 = await api(tok.access, 'GET', `/p/${pid}`);
+  check(6, '휴대폰 기록이 다시 와도 진행 상태가 남음', f3.status === 200 && v2.j.view?.project?.stage === 'report', `${v2.j.view?.project?.stage ?? '없음'}`);
+  // 목록 색인(PLIST)은 조금 늦게 바뀔 수 있어 몇 번 다시 본다
+  let row;
+  for (let i = 0; i < 6 && row?.stage !== 'report'; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 1000));
+    row = (await api(tok.access, 'GET', '/p')).j.projects?.find((x) => x.id === pid);
+  }
+  check(6, '목록(GET /p)에 진행 상태가 나옴', row?.stage === 'report', `${row?.stage ?? '없음'}`);
   return pid;
 }
 

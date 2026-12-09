@@ -270,6 +270,9 @@ Resources:
         PatchBuilding:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/building' }
+        PatchStage:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/stage' }
         PatchTrash:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/trash' }

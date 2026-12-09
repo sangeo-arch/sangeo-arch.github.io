@@ -29,8 +29,14 @@ function syncProfile(mode: string): SyncProfile | null {
   const cfg = JSON.parse(readFileSync(resolve('sync.config.json'), 'utf8'));
   const name: string = mode === 'fake' ? 'fake' : cfg.build;
   if (!name || name === 'none' || mode === 'test') return null;
-  const p = cfg.profiles?.[name];
+  let p = cfg.profiles?.[name];
   if (!p?.apiUrl || !p.authUrl || !p.clientId || !p.fileOrigin) throw new Error(`sync.config.json 의 profiles.${name} 값이 비어 있어요(apiUrl·authUrl·clientId·fileOrigin).`);
+  // 가짜 서버만: 환경 값 FAKE_PORT 가 있으면 포트만 바꾼다(5190 을 다른 세션이 쓰고 있을 때 — scripts/fake-profile.mjs 와 같은 규칙)
+  if (name === 'fake' && process.env.FAKE_PORT) {
+    const u = new URL(p.apiUrl);
+    const to = `${u.protocol}//${u.hostname}:${process.env.FAKE_PORT}`;
+    p = { ...p, apiUrl: p.apiUrl.replace(u.origin, to), authUrl: p.authUrl.replace(u.origin, to), fileOrigin: p.fileOrigin.replace(u.origin, to) };
+  }
   const origins: string[] = (name === 'fake' ? cfg.fakeAllowedOrigins : [cfg.appOrigin]) ?? [];
   if (!origins.length) throw new Error('sync.config.json 의 appOrigin(가짜 서버면 fakeAllowedOrigins)이 비어 있어요.');
   return { name, apiUrl: p.apiUrl.replace(/\/$/, ''), authUrl: p.authUrl, clientId: p.clientId, fileOrigin: p.fileOrigin.replace(/\/$/, ''), origins };

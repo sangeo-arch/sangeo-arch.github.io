@@ -47,3 +47,24 @@
 .dash-auto { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .dash-trash-new { display: block; color: var(--danger); font-size: 14px; margin-top: 2px; }
 .dash-trash-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+
+/* 목록 거르기·진행 상태 (2026-12-09) — 고른 단추는 테두리·옅은 바다색 바탕(색 알약 없이 글자로) */
+.dash-filters { margin: 20px 0 0; }
+.dash-filter-label { display: block; font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+.dash-seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.dash-seg button {
+  flex: 1 1 0; min-width: max-content; min-height: 52px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-btn);
+  background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; cursor: pointer;
+}
+.dash-seg button[aria-pressed="true"] { background: var(--paper-2); border: 2px solid var(--brand); padding: 0 15px; color: var(--brand); font-weight: 700; }
+.dash-seg button:disabled { cursor: default; }
+.dash-seg .cnt { margin-left: 4px; font-size: 16px; font-weight: 400; color: var(--ink-2); }
+.dash-seg button[aria-pressed="true"] .cnt { color: var(--brand); }
+.dash-selects { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; }
+.dash-count { margin: 20px 0 0; font-size: 17px; color: var(--ink-2); }
+.dash-count strong { font-size: 20px; color: var(--ink); }
+.dash-count .link { margin-left: 16px; }
+.dash-stage { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin: 0 0 20px; }
+.dash-stage-label { font-size: 16px; font-weight: 600; color: var(--ink-2); }
+.dash-stage .dash-seg { flex: 1 1 320px; }
+@media (min-width: 900px) { .dash-stage .dash-seg { flex: 0 1 auto; } }

@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { go } from '../hooks';
+import { listPath } from '../lib/classify';
 import { formatDate, formatDateTime } from '../lib/naming';
 import { locationLabel } from '../lib/record';
 import { api } from '../lib/sync/api';
@@ -61,7 +62,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
     const done = await runBusy('지우는 중', () => api.trash(pid, true));
     if (!done) return;
     toast('휴지통으로 옮겼어요. 점검 목록 아래 「휴지통」에서 되살릴 수 있어요.');
-    go('/d');
+    go(listPath());
   };
 
   return (

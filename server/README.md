@@ -4,8 +4,8 @@
 
 | 파일 | 하는 일 |
 |---|---|
-| `template.yaml` | 버킷(공개 금지·버전 보관·https 만)·표(지우기 보호·35일 되돌리기)·로그인(공용 아이디, 스스로 가입 막음)·API 11개(메서드마다 따로)·함수 권한(**지우기 권한 없음**) |
-| `src/app.ts` | 함수 본체(API 11개 — 2026-12-09 건물 정보·휴지통 4개 더함). AWS 를 모르고 `ports.ts` 창구만 씀 |
+| `template.yaml` | 버킷(공개 금지·버전 보관·https 만)·표(지우기 보호·35일 되돌리기)·로그인(공용 아이디, 스스로 가입 막음)·API 12개(메서드마다 따로)·함수 권한(**지우기 권한 없음**) |
+| `src/app.ts` | 함수 본체(API 12개 — 2026-12-09 건물 정보·휴지통 4개, 진행 상태 1개 더함). AWS 를 모르고 `ports.ts` 창구만 씀 |
 | `src/aws.ts` | 실제 창구(DynamoDB·S3 서명 주소) |
 | `src/memory.ts` | 가짜 표·가짜 S3(자동 시험·가짜 서버용) |
 | `src/fake-server.ts` | 노트북 시험용 가짜 서버(가짜 로그인 + API + S3) — **배포하지 않는다** |
@@ -47,6 +47,7 @@ sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-
 - Git Bash 에서 `/aws/lambda/…` 같은 인자는 윈도우 경로로 바뀐다 → `MSYS_NO_PATHCONV=1` 을 붙이거나 PowerShell 에서.
 - 배포가 끝나면 출력(Outputs)의 `ApiUrl`·`AuthUrl`·`ClientId`·`FileOrigin` 을 `../sync.config.json` 의 `profiles.dev`(또는 `prod`)에 적고, `"build"` 를 그 이름으로 바꾼다(앱 빌드에 들어가고 CSP 도 같이 바뀜). 이 값들은 비밀이 아니다(앱 안에 그대로 보임). 계정 번호·아이디·비밀번호는 적지 않는다. **`build` 를 바꾼 판을 main 에 합쳐 push 하면 공개 앱이 그 서버를 쓴다 → 사장님 승인 뒤에만.**
 - **dev 지금 상태(2026-12-09 밤)**: 스택 `sangeo-inspection-dev` UPDATE_COMPLETE(건물 정보·휴지통 경로 4개 더함 — 같은 절차: 바뀌는 목록 → 검토 → 실행. 고칠 때는 `wait stack-update-complete`), 출력값은 `sync.config.json` `profiles.dev`, 공용 아이디는 사장님이 만듦(아래 도구).
+- **서버를 예전 판으로 되돌리지 않는다**(2026-12-09 진행 상태부터, 건물 정보도 같음): 예전 함수의 `mergeProject` 는 새 칸(`stage`·`stageAt`)을 몰라, 되돌린 뒤 휴대폰 기록이 오는 점검마다 그 칸이 지워진다(진행 상태가 「점검 중」으로 돌아감). 문제가 생기면 고친 판을 다시 올린다. 지워졌으면 위 「35일 되돌리기」로 찾는다.
 
 ### 공용 아이디 만들기·비밀번호 바꾸기 — `tools/new-shared-user.ps1`
 
@@ -72,3 +73,4 @@ powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -
 3. `files/done` 의 HeadObject(ChecksumMode) 가 SHA-256 을 돌려주는지.
 4. ID 토큰으로 부르면 403, 사용 토큰은 200.
 5. 앱 화면에 CSP 오류가 없는지(개발자 도구 콘솔).
+6. 진행 상태(2026-12-09): `PATCH /p/{pid}/stage` 경로가 있고(로그인 없이 401, PATCH 사전 확인 통과 — `--no-login` 으로도 봄), 바꾸면 보기·목록(`GET /p`)에 나오고, 휴대폰 기록이 다시 와도 남는지. `tools/live-check.mjs` 6번(가짜 서버로 먼저 확인함 — 목록 색인은 실제 서버에서 조금 늦게 바뀌어 6초까지 다시 봄).

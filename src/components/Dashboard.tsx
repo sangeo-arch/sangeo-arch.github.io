@@ -12,7 +12,25 @@ import { api, fetchFile } from '../lib/sync/api';
 import { isLoggedIn, logout, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
 import { AuthError, NetError } from '../lib/sync/http';
-import { SEUMTEO_GROUPS, TAGS_MAX, URLS_MAX, byTaken, tagOf, type FileKind, type ProjectListItem, type ProjectView, type SeumteoItem, type ViewAudio, type ViewPhoto, type WirePin } from '../shared/sync-model';
+import { EMPTY_FILTER, NO_DATE, applyFilter, countWithout, facet, filterQuery, isFiltered, listPath, parseFilter, rememberListQuery, type DashFilter, type FacetOption } from '../lib/classify';
+import {
+  SEUMTEO_GROUPS,
+  STAGES,
+  TAGS_MAX,
+  URLS_MAX,
+  byTaken,
+  stageLabel,
+  stageOf,
+  tagOf,
+  type FileKind,
+  type ProjectListItem,
+  type ProjectView,
+  type SeumteoItem,
+  type Stage,
+  type ViewAudio,
+  type ViewPhoto,
+  type WirePin,
+} from '../shared/sync-model';
 import { BottomSheet, Logo, confirmDialog, runBusy, toast } from './ui';
 import { BuildingPanel } from './DashBuilding';
 import { ListTrash, ProjectTrash, trashPhoto, trashPin } from './DashTrash';
@@ -68,18 +86,45 @@ function Retry(props: { message: string; onRetry(): void }) {
   );
 }
 
-const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, '').toLowerCase();
+/**
+ * 이 PC 에서 방금 바꾼 진행 상태. 실제 서버의 목록 색인(PLIST)은 조금 늦게 바뀌어 「‹ 점검 목록」으로 돌아오면
+ * 잠깐 예전 상태가 보일 수 있다 → 목록이 같은 값을 줄 때까지(최대 30초) 이 값을 보인다.
+ */
+const recentStage = new Map<string, { stage: Stage; at: number }>();
+function withRecentStage(p: ProjectListItem): ProjectListItem {
+  const r = recentStage.get(p.id);
+  if (!r) return p;
+  if (stageOf(p.stage) === r.stage || Date.now() - r.at > 30_000) {
+    recentStage.delete(p.id);
+    return p;
+  }
+  return { ...p, stage: r.stage };
+}
 
 // ── P1 점검 목록 ─────────────────────────────────────────
-export function DashList() {
+export function DashList(props: { query: string }) {
   const loggedIn = useLoggedIn();
   const [load, setLoad] = useState<Load<ProjectListItem[]>>({ state: 'loading' });
-  const [q, setQ] = useState('');
+  const [f, setF] = useState<DashFilter>(() => parseFilter(new URLSearchParams(props.query)));
   const [showTrash, setShowTrash] = useState(false);
+  // 뒤로 가기 등으로 주소의 거르기 값이 바뀌면 따라간다
+  useEffect(() => {
+    const next = parseFilter(new URLSearchParams(props.query));
+    setF((cur) => (filterQuery(cur) === filterQuery(next) ? cur : next));
+  }, [props.query]);
+  // 거르기 값을 주소에 남긴다(기록이 쌓이지 않게 바꿔 쓰기) + 「‹ 점검 목록」용으로 기억
+  useEffect(() => {
+    const qs = filterQuery(f);
+    const want = `#/d${qs ? `?${qs}` : ''}`;
+    // 목록 주소일 때만 바꿔 쓴다(그사이 점검을 눌러 주소가 #/d/{점검} 으로 바뀌었으면 건드리지 않음)
+    if (/^#\/d(\?|$)/.test(location.hash) && location.hash !== want) history.replaceState(history.state, '', want);
+    rememberListQuery(qs);
+  }, [f]);
+  const setFilter = (patch: Partial<DashFilter>) => setF((cur) => ({ ...cur, ...patch }));
   const reload = useCallback(async () => {
     setLoad({ state: 'loading' });
     try {
-      setLoad({ state: 'ok', data: (await api.list()).projects });
+      setLoad({ state: 'ok', data: (await api.list()).projects.map(withRecentStage) });
     } catch (e) {
       setLoad({ state: 'error', message: loadError(e) });
     }
@@ -88,10 +133,9 @@ export function DashList() {
     if (loggedIn) reload();
   }, [loggedIn, reload]);
   if (!SYNC || !loggedIn) return <Gate back="/d" />;
-  const rows =
-    load.state === 'ok'
-      ? load.data.filter((p) => !q.trim() || norm(`${p.name} ${p.address ?? ''}`).includes(norm(q))).sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt)
-      : [];
+  const all = load.state === 'ok' ? load.data : [];
+  const rows = applyFilter(all, f);
+  const filtered = isFiltered(f);
   const onLogout = async () => {
     const ok = await confirmDialog({
       title: '이 PC에서 로그아웃할까요?',
@@ -113,22 +157,34 @@ export function DashList() {
       <p class="lead">휴대폰에서 올린 점검이에요. 점검일 최근 순.</p>
       <label class="field">
         <span>건물 이름·주소로 찾기</span>
-        <input class="input" type="search" value={q} placeholder="예: 한빛, 세종대로" onInput={(e) => setQ(e.currentTarget.value)} />
+        <input class="input" type="search" value={f.q} placeholder="예: 한빛, 세종대로" onInput={(e) => setFilter({ q: e.currentTarget.value })} />
       </label>
+      {load.state === 'ok' && all.length > 0 && <ListFilters all={all} f={f} onChange={setFilter} />}
+      {load.state === 'ok' && all.length > 0 && (
+        <p class="dash-count" data-testid="dash-count" aria-live="polite">
+          <strong class="num">{rows.length}건</strong>
+          {filtered && <span class="num"> · 전체 {all.length}건</span>}
+          {filtered && (
+            <button class="link" type="button" onClick={() => setF(EMPTY_FILTER)}>
+              거르기 모두 풀기
+            </button>
+          )}
+        </p>
+      )}
       {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
       {load.state === 'error' && <Retry message={load.message} onRetry={reload} />}
-      {load.state === 'ok' && rows.length === 0 && <p class="empty">{q.trim() ? '그 이름·주소의 건물이 없어요.' : '아직 올라간 점검이 없어요.'}</p>}
+      {load.state === 'ok' && rows.length === 0 && <p class="empty">{all.length === 0 ? '아직 올라간 점검이 없어요.' : f.q.trim() && !isFiltered({ ...f, q: '' }) ? '그 이름·주소의 건물이 없어요.' : '고른 조건에 맞는 점검이 없어요.'}</p>}
       {rows.length > 0 && (
-        <ul class="list" style="margin-top:16px">
+        <ul class="list" style="margin-top:8px">
           {rows.map((p) => (
             <li key={p.id} data-testid="dash-row">
               <button class="row-btn" type="button" onClick={() => go(`/d/${encodeURIComponent(p.id)}`)}>
                 <span class="main">
                   <span class="name">{p.name || '(이름 없음)'}</span>
                   <span class="sub num">
-                    {formatDate(p.date)} · 사진 {p.photosUp}/{p.photos}
+                    {formatDate(p.date)} · 사진 {p.photosUp}/{p.photos} · <span data-testid="row-stage">{stageLabel(stageOf(p.stage))}</span>
                   </span>
-                  {p.address && <span class="sub">{p.address}</span>}
+                  {(p.address || p.use) && <span class="sub">{[p.address, p.use].filter(Boolean).join(' · ')}</span>}
                 </span>
                 <span class="go">열기 ›</span>
               </button>
@@ -148,6 +204,83 @@ export function DashList() {
         </button>
       </div>
       {showTrash && <ListTrash onChanged={reload} />}
+    </div>
+  );
+}
+
+/** 목록 거르기 줄: 진행 상태 단추 + 연도·월·지역·건물 용도 고르기 칸(값마다 고르면 몇 건인지) */
+function ListFilters(props: { all: ProjectListItem[]; f: DashFilter; onChange(p: Partial<DashFilter>): void }) {
+  const { all, f, onChange } = props;
+  return (
+    <div class="dash-filters">
+      <span class="dash-filter-label" id="stage-filter-label">
+        진행 상태
+      </span>
+      <div class="dash-seg" role="group" aria-labelledby="stage-filter-label" data-testid="stage-filter">
+        <button type="button" aria-pressed={!f.stage} onClick={() => onChange({ stage: '' })}>
+          전체 <span class="cnt num">{countWithout(all, f, 'stage')}건</span>
+        </button>
+        {facet(all, f, 'stage').map((o) => (
+          <button key={o.value} type="button" aria-pressed={f.stage === o.value} onClick={() => onChange({ stage: o.value as Stage })}>
+            {o.label} <span class="cnt num">{o.count}건</span>
+          </button>
+        ))}
+      </div>
+      <div class="dash-selects">
+        <Pick id="year" label="연도" none="모든 연도" value={f.year} options={facet(all, f, 'year')} onChange={(v) => onChange({ year: v, month: '' })} />
+        {f.year && f.year !== NO_DATE && <Pick id="month" label="월" none="모든 달" value={f.month} options={facet(all, f, 'month')} onChange={(v) => onChange({ month: v })} />}
+        <Pick id="region" label="지역" none="모든 지역" value={f.region} options={facet(all, f, 'region')} onChange={(v) => onChange({ region: v })} />
+        <Pick id="use" label="건물 용도" none="모든 용도" value={f.use} options={facet(all, f, 'use')} onChange={(v) => onChange({ use: v })} />
+      </div>
+    </div>
+  );
+}
+
+function Pick(props: { id: string; label: string; none: string; value: string; options: FacetOption[]; onChange(v: string): void }) {
+  return (
+    <label class="field">
+      <span>{props.label}</span>
+      <select class="select" data-testid={`pick-${props.id}`} value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)}>
+        <option value="">{props.none}</option>
+        {props.options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label} ({o.count}건)
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** 점검 화면 머리: 진행 상태 단추 3개(사무실에서만 바꿈) */
+function StagePicker(props: { pid: string; stage: Stage; onChanged(s: Stage): void }) {
+  const [saving, setSaving] = useState<Stage | null>(null);
+  const pick = async (s: Stage) => {
+    if (s === props.stage || saving) return;
+    setSaving(s);
+    try {
+      await api.stage(props.pid, s);
+      recentStage.set(props.pid, { stage: s, at: Date.now() });
+      props.onChanged(s);
+      toast(`「${stageLabel(s)}」 상태로 바꿨어요.`);
+    } catch (e) {
+      toast(e instanceof AuthError ? '로그인이 풀렸어요. 다시 들어가 주세요.' : e instanceof NetError ? '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.' : '바꾸지 못했어요. 다시 눌러 주세요.', true);
+    } finally {
+      setSaving(null);
+    }
+  };
+  return (
+    <div class="dash-stage">
+      <span class="dash-stage-label" id="stage-label">
+        진행 상태
+      </span>
+      <div class="dash-seg" role="group" aria-labelledby="stage-label" data-testid="stage-picker">
+        {STAGES.map((s) => (
+          <button key={s.key} type="button" aria-pressed={props.stage === s.key} disabled={!!saving} onClick={() => pick(s.key)}>
+            {saving === s.key ? '바꾸는 중…' : s.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -238,7 +371,7 @@ export function DashProject(props: { pid: string }) {
   return (
     <div class="page wide dash">
       <div class="topbar">
-        <button class="back" type="button" onClick={() => go('/d')}>
+        <button class="back" type="button" onClick={() => go(listPath())}>
           ‹ 점검 목록
         </button>
       </div>
@@ -251,6 +384,13 @@ export function DashProject(props: { pid: string }) {
           <p class="dash-sub num">
             {formatDate(view.project.date)} · 사진 {view.counts.photosUp}/{view.counts.photos}
           </p>
+          <StagePicker
+            pid={pid}
+            stage={stageOf(view.project.stage)}
+            onChanged={(s) =>
+              setLoad((l) => (l.state === 'ok' && l.data.project ? { state: 'ok', data: { ...l.data, project: { ...l.data.project, stage: s, stageAt: Date.now() } } } : l))
+            }
+          />
           <BuildingPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />
           <div class="tabs" role="tablist" style="padding-left:0;padding-right:0">
             <button class="tab" role="tab" type="button" aria-selected={tab === 'tag'} onClick={() => setTab('tag')}>

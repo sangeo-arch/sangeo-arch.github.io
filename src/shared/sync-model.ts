@@ -154,6 +154,19 @@ export function cleanBuilding(raw: unknown): BuildingInfo {
 /** 목록·찾기에 쓰는 주소 한 줄(도로명 먼저) */
 export const addressOf = (b: BuildingInfo | undefined): string => b?.roadAddress || b?.address || '';
 
+// ── 진행 상태(사무실 화면에서만 바꿈, 2026-12-09 사장님) ─────────────
+/** 점검 중 → 보고서 작성 → 납품 완료. 칸이 없는 점검(예전 점검·처음 올라온 점검)은 「점검 중」 */
+export type Stage = 'inspect' | 'report' | 'delivered';
+export const STAGES: readonly { key: Stage; label: string }[] = [
+  { key: 'inspect', label: '점검 중' },
+  { key: 'report', label: '보고서 작성' },
+  { key: 'delivered', label: '납품 완료' },
+];
+export const DEFAULT_STAGE: Stage = 'inspect';
+export const isStage = (v: unknown): v is Stage => v === 'inspect' || v === 'report' || v === 'delivered';
+export const stageOf = (v: unknown): Stage => (isStage(v) ? v : DEFAULT_STAGE);
+export const stageLabel = (s: Stage): string => STAGES.find((x) => x.key === s)?.label ?? STAGES[0].label;
+
 /** 사무실 화면에서 올린 건축물대장 파일 */
 export interface LedgerRef {
   id: string;
@@ -418,6 +431,9 @@ export interface StoredProject extends WireProject {
   ledger?: LedgerRef;
   /** 알렸지만 아직 다 안 올라간 새 건축물대장 — 확인되면 ledger 로 바뀐다(그 전까지 예전 파일을 받을 수 있게) */
   ledgerNext?: LedgerRef;
+  /** 진행 상태와 바꾼 서버 시각(사무실 화면에서만 — 휴대폰 기록이 덮지 않게 따로). 없으면 「점검 중」 */
+  stage?: Stage;
+  stageAt?: number;
 }
 export interface PlanPart {
   mime: string;
@@ -498,6 +514,13 @@ export function mergeProject(a: StoredProject | undefined, b: StoredProject): St
   if (ledger) out.ledger = ledger;
   // 올라가는 중인 파일은 확인된 파일보다 늦게 알린 것일 때만 남긴다
   if (ledgerNext && !(ledger && ledger.at >= ledgerNext.at)) out.ledgerNext = ledgerNext;
+  // 진행 상태: 건물 정보와 같게 — 휴대폰 기록(이 칸 없음)이 지우지 않게, 있는 쪽 중 늦게 바꾼 것
+  const withS = [a, b].filter((x) => isStage(x.stage) && typeof x.stageAt === 'number');
+  if (withS.length) {
+    const w = withS.length === 2 ? later(withS[0], withS[1], (x) => x.stageAt ?? 0) : withS[0];
+    out.stage = w.stage;
+    out.stageAt = w.stageAt;
+  }
   return out;
 }
 
@@ -672,8 +695,12 @@ export interface ProjectListItem {
   id: string;
   name: string;
   date: string;
-  /** 건물 정보의 주소(도로명 먼저) — 찾기용 */
+  /** 건물 정보의 주소(도로명 먼저) — 찾기·지역 거르기용 */
   address?: string;
+  /** 진행 상태(칸이 없던 점검은 「점검 중」) */
+  stage: Stage;
+  /** 건축물대장 주용도 — 용도 거르기용 */
+  use?: string;
   /** 휴지통으로 옮긴 때(휴지통 목록에서만) */
   trashedAt?: number;
   /** 휴지통에 간 뒤에도 휴대폰이 새 기록을 올림(사무실 화면에 「되살려 확인」 안내) */

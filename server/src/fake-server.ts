@@ -16,7 +16,15 @@ import { handle, type Deps } from './app';
 import { MemoryFiles, MemoryStore } from './memory';
 
 const cfg = JSON.parse(readFileSync(resolve(process.cwd(), 'sync.config.json'), 'utf8'));
-const fake = cfg.profiles.fake as { apiUrl: string; authUrl: string; clientId: string; fileOrigin: string };
+const fake = withFakePort(cfg.profiles.fake as { apiUrl: string; authUrl: string; clientId: string; fileOrigin: string });
+/** 환경 값 FAKE_PORT 가 있으면 포트만 바꾼다(5190 을 다른 세션의 가짜 서버가 쓰고 있을 때 — scripts/fake-profile.mjs 와 같은 규칙) */
+function withFakePort<T extends { apiUrl: string; authUrl: string; fileOrigin: string }>(p: T): T {
+  const port = process.env.FAKE_PORT;
+  if (!port) return p;
+  const u = new URL(p.apiUrl);
+  const to = `${u.protocol}//${u.hostname}:${port}`;
+  return { ...p, apiUrl: p.apiUrl.replace(u.origin, to), authUrl: p.authUrl.replace(u.origin, to), fileOrigin: p.fileOrigin.replace(u.origin, to) };
+}
 const api = new URL(fake.apiUrl);
 const PORT = Number(api.port);
 const API_PREFIX = api.pathname.replace(/\/$/, '');
@@ -101,6 +109,7 @@ const ROUTES: [string, RegExp, string][] = [
   ['POST', /^\/p\/([^/]+)\/files\/urls$/, 'POST /p/{pid}/files/urls'],
   ['PATCH', /^\/p\/([^/]+)\/tags$/, 'PATCH /p/{pid}/tags'],
   ['PATCH', /^\/p\/([^/]+)\/building$/, 'PATCH /p/{pid}/building'],
+  ['PATCH', /^\/p\/([^/]+)\/stage$/, 'PATCH /p/{pid}/stage'],
   ['PATCH', /^\/p\/([^/]+)\/trash$/, 'PATCH /p/{pid}/trash'],
   ['PATCH', /^\/p\/([^/]+)\/hide$/, 'PATCH /p/{pid}/hide'],
   ['GET', /^\/trash$/, 'GET /trash'],
