@@ -4,7 +4,11 @@ import { go } from '../hooks';
 import { LoginError, login } from '../lib/sync/auth';
 import { Logo, toast } from './ui';
 
+/** 돌아갈 곳: 앱 안 경로만(#/ 뒤) */
+const safeBack = (b?: string) => (b && /^\/[A-Za-z0-9/_%-]*$/.test(b) ? b : undefined);
+
 export function Login(props: { back?: string }) {
+  const back = safeBack(props.back);
   const [id, setId] = useState('');
   const [pw, setPw] = useState('');
   const [error, setError] = useState('');
@@ -20,7 +24,8 @@ export function Login(props: { back?: string }) {
     try {
       await login(id, pw);
       toast('들어갔어요. 와이파이에서 기록이 저절로 올라가요.');
-      go(props.back ?? '/');
+      // PC(넓은 화면)는 올라간 점검 목록으로, 휴대폰은 처음 화면으로
+      go(back ?? (window.matchMedia('(min-width: 900px)').matches ? '/d' : '/'));
     } catch (err) {
       setError(err instanceof LoginError ? err.message : '들어가지 못했어요. 잠시 뒤에 다시 해 주세요.');
     } finally {
@@ -52,7 +57,7 @@ export function Login(props: { back?: string }) {
           {busy ? '들어가는 중…' : '들어가기'}
         </button>
       </form>
-      <button class="link" style="margin-top:16px" type="button" onClick={() => go(props.back ?? '/')}>
+      <button class="link" style="margin-top:16px" type="button" onClick={() => go('/')}>
         처음 화면으로
       </button>
     </div>

@@ -6,6 +6,7 @@ import { Home } from './components/Home';
 import { OfficeView } from './components/OfficeView';
 import { SendView } from './components/SendView';
 import { SheetManager } from './components/SheetManager';
+import { DashList, DashProject } from './components/Dashboard';
 import { Login } from './components/Login';
 import { BusyHost, ConfirmHost, ToastHost, confirmDialog } from './components/ui';
 import { startSync } from './lib/sync/uploader';
@@ -22,6 +23,10 @@ export function App(props: { updateReady: boolean; onUpdate(): void }) {
         <Home updateReady={props.updateReady} onUpdate={props.onUpdate} />
       ) : route.name === 'login' ? (
         <Login back={route.params.get('back') ?? undefined} />
+      ) : route.name === 'dash' ? (
+        <DashList />
+      ) : route.name === 'dashProject' ? (
+        <DashProject pid={route.projectId!} />
       ) : (
         <ProjectRoute />
       )}

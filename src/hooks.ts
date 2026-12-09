@@ -3,7 +3,7 @@ import { loadProjectData, onDbChange } from './lib/db';
 import type { ProjectData } from './lib/types';
 
 export interface Route {
-  name: 'home' | 'field' | 'sheets' | 'send' | 'office' | 'login';
+  name: 'home' | 'field' | 'sheets' | 'send' | 'office' | 'login' | 'dash' | 'dashProject';
   projectId?: string;
   params: URLSearchParams;
 }
@@ -18,6 +18,8 @@ export function parseHash(hash: string): Route {
     return { name, projectId: decodeURIComponent(parts[1]), params };
   }
   if (parts[0] === 'login') return { name: 'login', params };
+  // 사무실 PC 화면(올라간 점검): #/d · #/d/{점검 id}
+  if (parts[0] === 'd') return parts[1] ? { name: 'dashProject', projectId: decodeURIComponent(parts[1]), params } : { name: 'dash', params };
   return { name: 'home', params };
 }
 

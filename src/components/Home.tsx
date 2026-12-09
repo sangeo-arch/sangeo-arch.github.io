@@ -157,6 +157,11 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         <button class="btn btn-secondary" type="button" onClick={() => fileRef.current?.click()}>
           점검 파일 열기
         </button>
+        {syncOn && (
+          <button class="btn btn-secondary" type="button" onClick={() => go('/d')}>
+            올라간 점검 보기
+          </button>
+        )}
       </div>
       <p class="field-note">휴대폰에서 「PC로 보내기」로 만든 zip 파일을 고르면 이 기기에서 기록을 보고 내려받을 수 있어요.</p>
       <input ref={fileRef} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={onImport} data-testid="import-input" />
