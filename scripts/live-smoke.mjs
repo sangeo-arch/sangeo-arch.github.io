@@ -28,7 +28,7 @@ await p.getByRole('button', { name: '만들고 도면 넣기' }).click();
 await p.locator('[data-testid="sheet-input"]').setInputFiles(plan);
 await p.getByText('도면 1장을 넣었어요').waitFor();
 log('도면 넣기:', await p.locator('input[aria-label="층 이름"]').inputValue());
-await p.getByRole('button', { name: '도면에 핀 찍으러 가기' }).click();
+await p.getByRole('button', { name: '기록하러 가기' }).click();
 await p.getByRole('button', { name: '+ 핀 찍기' }).click();
 const box = await p.locator('.plan').boundingBox();
 await p.touchscreen.tap(box.x + box.width * 0.5, box.y + box.height * 0.5);
@@ -45,11 +45,17 @@ const jpg = await p.evaluate(async () => {
 });
 await p.locator('[data-testid="camera-input"]').setInputFiles({ name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg) });
 await p.getByText('사진 1장 저장됨').waitFor();
-await p.getByRole('button', { name: '녹음 시작하기' }).click();
+await p.getByRole('button', { name: '녹음하기' }).click();
 await p.waitForTimeout(2500);
 await p.getByRole('button', { name: '녹음 멈추고 저장하기' }).click();
 await p.getByText('녹음 저장됨').waitFor();
 log('녹음:', await p.locator('.audio-row span').first().textContent());
+// 접힌 「더 적기」 → 균열폭 빠른 단추 → 값
+await p.locator('.field-more summary').click();
+await p.getByRole('button', { name: '+ 균열폭(mm)' }).click();
+await p.getByLabel('균열폭 값').fill('0.3');
+await p.getByLabel('균열폭 값').blur();
+log('더 적기:', await p.locator('.chip[aria-pressed="true"]').allTextContents());
 await p.getByRole('button', { name: '도면으로' }).click();
 await p.getByRole('button', { name: '메뉴' }).click();
 await p.getByRole('button', { name: /PC로 보내기/ }).click();
