@@ -65,7 +65,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
           </button>
         </div>
       )}
-      <h1>점검 기록</h1>
+      <h1>현장 점검 기록</h1>
       <p class="lead">도면 위에 핀을 찍고 사진·메모·녹음을 남겨요. 기록은 이 기기 안에만 저장돼요.</p>
       {inApp ? (
         <p class="notice" style="margin-bottom:16px">

@@ -86,7 +86,7 @@ describe('한글 사진대지(.hwpx)', () => {
     for (const p of Object.keys(files).filter((f) => f.endsWith('.xml') || f.endsWith('.hpf') || f.endsWith('.rdf'))) checkWellFormed(text(p), p);
     expect(text('META-INF/container.xml')).toContain('full-path="Contents/content.hpf"');
     // 이 노트북 사용자 이름 같은 개인 정보가 들어가지 않는다
-    expect(hpf).toContain('더보다 점검 기록');
+    expect(hpf).toContain('상어 건축사사무소 현장 점검 기록');
   });
 
   it('머리(header)의 개수 표시가 실제 항목 수와 같다', () => {

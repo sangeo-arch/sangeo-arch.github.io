@@ -8,8 +8,6 @@ import { basename, resolve } from 'node:path';
 // public/ 폴더에서 그대로 복사되는 파일 — 오프라인 저장 목록에 같이 넣는다.
 const PUBLIC_FILES = [
   'manifest.webmanifest',
-  'logo.svg',
-  'logo-mark.svg',
   'icon-192.png',
   'icon-512.png',
   'apple-touch-icon.png',

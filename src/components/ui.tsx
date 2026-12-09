@@ -190,8 +190,8 @@ export function BottomSheet(props: { title: ComponentChildren; onClose(): void; 
 
 export function Logo() {
   return (
-    <a class="logo" href="#/" aria-label="더보다 점검 기록 처음 화면">
-      <img src="./logo.svg" alt="더보다" />
+    <a class="logo logo-text" href="#/" aria-label="상어 건축사사무소 현장 점검 기록 처음 화면">
+      상어 건축사사무소
     </a>
   );
 }

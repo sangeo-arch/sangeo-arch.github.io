@@ -1,4 +1,4 @@
-/* 더보다 디자인 v2 「남색 잉크, 미색 종이」 — THEBODA-DESIGN-RULES.md §16 */
+/* 차분한 「미색 종이 · 남색 글자」 화면 (상어 건축사사무소 현장 점검 기록) */
 :root {
   --paper: #f6f4ef;
   --paper-2: #ece8df;
@@ -293,3 +293,4 @@ label.field > span, .group-label { font-size: 16px; }
 .pin { width: 36px; height: 36px; margin: -18px 0 0 -18px; font-size: 16px; }
 .cap { font-size: 14px; }
 .field-note { font-size: 15px; }
+.topbar .logo-text { line-height: 1.2; font-size: 17px; font-weight: 700; color: var(--navy); text-decoration: none; padding: 10px 0; }

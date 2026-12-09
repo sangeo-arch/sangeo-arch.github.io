@@ -294,8 +294,8 @@ export function buildHwpx(input: DocxInput): Uint8Array {
   const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   const contentHpf =
     `${XML_HEAD}<opf:package ${NS} version="" unique-identifier="" id=""><opf:metadata><opf:title>${x(input.title)}</opf:title><opf:language>ko</opf:language>` +
-    `<opf:meta name="creator" content="text">더보다 점검 기록</opf:meta><opf:meta name="subject" content="text"/><opf:meta name="description" content="text"/>` +
-    `<opf:meta name="lastsaveby" content="text">더보다 점검 기록</opf:meta><opf:meta name="CreatedDate" content="text">${now}</opf:meta><opf:meta name="ModifiedDate" content="text">${now}</opf:meta><opf:meta name="keyword" content="text"/></opf:metadata>` +
+    `<opf:meta name="creator" content="text">상어 건축사사무소 현장 점검 기록</opf:meta><opf:meta name="subject" content="text"/><opf:meta name="description" content="text"/>` +
+    `<opf:meta name="lastsaveby" content="text">상어 건축사사무소 현장 점검 기록</opf:meta><opf:meta name="CreatedDate" content="text">${now}</opf:meta><opf:meta name="ModifiedDate" content="text">${now}</opf:meta><opf:meta name="keyword" content="text"/></opf:metadata>` +
     `<opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/>` +
     bins.map((b) => `<opf:item id="${b.id}" href="${b.file}" media-type="${b.mime}" isEmbeded="1"/>`).join('') +
     `<opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/><opf:item id="settings" href="settings.xml" media-type="application/xml"/></opf:manifest>` +
