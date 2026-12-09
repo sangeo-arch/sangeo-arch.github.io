@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { App } from './app';
+import '@fontsource-variable/noto-sans-kr';
 import './styles.css';
 
 /**
@@ -34,6 +35,7 @@ function Root() {
         setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
       })
       .catch(() => {});
+    navigator.serviceWorker.ready.then(() => document.fonts.ready).then(keepUsedFonts, () => {});
   }, []);
   return (
     <App
@@ -44,6 +46,24 @@ function Root() {
       }}
     />
   );
+}
+
+/**
+ * 처음 열 때(서비스 워커가 맡기 전) 받은 글꼴 조각도 저장해 둔다 — 인터넷 없이 다시 열어도 글꼴이 나오게.
+ * 그다음부터 쓰는 글꼴 조각은 서비스 워커가 저장한다. 저장소 이름은 vite.config.ts 의 EXTRA_CACHE 와 같게.
+ */
+async function keepUsedFonts() {
+  try {
+    const urls = performance
+      .getEntriesByType('resource')
+      .map((e) => e.name)
+      .filter((u) => u.startsWith(location.origin) && u.endsWith('.woff2'));
+    if (!urls.length) return;
+    const cache = await caches.open('inspect-extra');
+    for (const u of urls) if (!(await cache.match(u))) await cache.add(u);
+  } catch {
+    /* 저장 못 해도 다음에 쓸 때 서비스 워커가 저장한다 */
+  }
 }
 
 render(<Root />, document.getElementById('app')!);

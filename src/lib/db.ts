@@ -2,7 +2,7 @@
  * 기기 안 저장소(IndexedDB). 서버 없이 이 브라우저 안에만 저장한다.
  * 저장할 때마다 점검(project)의 updatedAt 을 올려 "파일로 내보내지 않은 변경"을 알 수 있게 한다.
  */
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import type { AudioNote, ItemKind, Photo, Pin, Project, ProjectData, Sheet, Tombstone } from './types';
 
 interface InspectDB extends DBSchema {
@@ -82,10 +82,23 @@ export function newId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-async function touch(projectId: string, at = Date.now()): Promise<void> {
+type StoreName = 'projects' | 'sheets' | 'pins' | 'photos' | 'audios' | 'tombstones';
+type WriteTx = IDBPTransaction<InspectDB, StoreName[], 'readwrite'>;
+
+/** 여러 저장소를 한 거래로 쓴다(점검 시각 올리기까지 같이 — 기록만 저장되고 시각은 안 올라가는 일이 없게) */
+async function writeTx<T>(stores: StoreName[], fn: (tx: WriteTx) => Promise<T>): Promise<T> {
   const db = await getDb();
-  const p = await db.get('projects', projectId);
-  if (p) await db.put('projects', { ...p, updatedAt: Math.max(at, p.updatedAt + 1) });
+  const tx = db.transaction(Array.from(new Set<StoreName>([...stores, 'projects'])), 'readwrite');
+  const out = await fn(tx);
+  await tx.done;
+  return out;
+}
+
+/** 거래 안에서 점검 updatedAt 올리기 — 「서버가 받은 기록」·「PC로 보낼 파일」 판단의 기준 */
+async function touchIn(tx: WriteTx, projectId: string, at = Date.now()): Promise<void> {
+  const ps = tx.objectStore('projects');
+  const p = await ps.get(projectId);
+  if (p) await ps.put({ ...p, updatedAt: Math.max(at, p.updatedAt + 1) });
 }
 
 // ── 점검 ──────────────────────────────────────────────
@@ -101,7 +114,7 @@ export async function getProject(id: string): Promise<Project | undefined> {
 
 export async function createProject(name: string, date: string): Promise<Project> {
   const now = Date.now();
-  const p: Project = { id: newId(), name: name.trim(), date, createdAt: now, updatedAt: now };
+  const p: Project = { id: newId(), name: name.trim(), date, createdAt: now, updatedAt: now, metaUpdatedAt: now };
   await (await getDb()).put('projects', p);
   emitChange(p.id);
   return p;
@@ -109,9 +122,16 @@ export async function createProject(name: string, date: string): Promise<Project
 
 export async function updateProject(id: string, patch: Partial<Pick<Project, 'name' | 'date'>>): Promise<void> {
   const db = await getDb();
-  const p = await db.get('projects', id);
-  if (!p) return;
-  await db.put('projects', { ...p, ...patch, updatedAt: Date.now() });
+  const tx = db.transaction('projects', 'readwrite');
+  const p = await tx.store.get(id);
+  if (!p) {
+    await tx.done;
+    return;
+  }
+  const now = Date.now();
+  // 이름·점검일은 따로 metaUpdatedAt 으로(기록 하나만 고쳐도 updatedAt 은 올라가 옛 이름이 새 이름을 덮는 일 방지)
+  await tx.store.put({ ...p, ...patch, updatedAt: Math.max(now, p.updatedAt + 1), metaUpdatedAt: Math.max(now, (p.metaUpdatedAt ?? 0) + 1) });
+  await tx.done;
   emitChange(id);
 }
 
@@ -124,9 +144,18 @@ export async function markExported(id: string): Promise<void> {
 }
 
 /** 점검 하나와 그 안의 모든 기록을 이 기기에서 지운다. */
-export async function deleteProject(id: string): Promise<void> {
+/** 점검 지우기. ifUpdatedAt 을 주면 같은 거래 안에서 점검 updatedAt 이 그 값일 때만 지운다(아니면 false) */
+export async function deleteProject(id: string, opts: { ifUpdatedAt?: number } = {}): Promise<boolean> {
   const db = await getDb();
   const tx = db.transaction(['projects', 'sheets', 'pins', 'photos', 'audios', 'tombstones'], 'readwrite');
+  if (opts.ifUpdatedAt !== undefined) {
+    const cur = await tx.objectStore('projects').get(id);
+    if (!cur || cur.updatedAt !== opts.ifUpdatedAt) {
+      tx.abort();
+      await tx.done.catch(() => {});
+      return false;
+    }
+  }
   for (const store of ['sheets', 'pins', 'photos', 'audios', 'tombstones'] as const) {
     const keys = await tx.objectStore(store).index('projectId').getAllKeys(id);
     for (const k of keys) await tx.objectStore(store).delete(k);
@@ -134,6 +163,7 @@ export async function deleteProject(id: string): Promise<void> {
   await tx.objectStore('projects').delete(id);
   await tx.done;
   emitChange(id);
+  return true;
 }
 
 export async function loadProjectData(id: string): Promise<ProjectData | null> {
@@ -178,8 +208,10 @@ export async function summarizeProject(id: string): Promise<ProjectSummary> {
 
 // ── 도면 ──────────────────────────────────────────────
 export async function putSheet(sheet: Sheet): Promise<void> {
-  await (await getDb()).put('sheets', sheet);
-  await touch(sheet.projectId, sheet.updatedAt);
+  await writeTx(['sheets'], async (tx) => {
+    await tx.objectStore('sheets').put(sheet);
+    await touchIn(tx, sheet.projectId, sheet.updatedAt);
+  });
   emitChange(sheet.projectId);
 }
 
@@ -187,44 +219,51 @@ export async function renameSheet(id: string, name: string): Promise<void> {
   const db = await getDb();
   const s = await db.get('sheets', id);
   if (!s) return;
-  await putSheet({ ...s, name: name.trim() || s.name, updatedAt: Date.now() });
+  // 휴대폰 시계가 뒤로 맞춰져도 고친 것이 이기게(서버는 늦은 쪽을 고름)
+  await putSheet({ ...s, name: name.trim() || s.name, updatedAt: Math.max(Date.now(), s.updatedAt + 1) });
 }
 
 export async function reorderSheets(projectId: string, orderedIds: string[]): Promise<void> {
-  const db = await getDb();
   const now = Date.now();
-  const tx = db.transaction('sheets', 'readwrite');
-  for (let i = 0; i < orderedIds.length; i++) {
-    const s = await tx.store.get(orderedIds[i]);
-    if (s && s.order !== i) await tx.store.put({ ...s, order: i, updatedAt: now });
-  }
-  await tx.done;
-  await touch(projectId, now);
+  await writeTx(['sheets'], async (tx) => {
+    const store = tx.objectStore('sheets');
+    for (let i = 0; i < orderedIds.length; i++) {
+      const s = await store.get(orderedIds[i]);
+      if (s && s.order !== i) await store.put({ ...s, order: i, updatedAt: Math.max(now, s.updatedAt + 1) });
+    }
+    await touchIn(tx, projectId, now);
+  });
   emitChange(projectId);
 }
 
-async function addTombstone(projectId: string, kind: ItemKind, id: string, at: number): Promise<void> {
-  await (await getDb()).put('tombstones', { id, projectId, kind, deletedAt: at });
+async function addTombstoneIn(tx: WriteTx, projectId: string, kind: ItemKind, id: string, at: number): Promise<void> {
+  await tx.objectStore('tombstones').put({ id, projectId, kind, deletedAt: at });
 }
+
+const ALL_STORES: StoreName[] = ['sheets', 'pins', 'photos', 'audios', 'tombstones'];
 
 /** 도면과 그 위의 핀·사진·녹음을 지운다. */
 export async function deleteSheet(id: string): Promise<void> {
-  const db = await getDb();
-  const s = await db.get('sheets', id);
-  if (!s) return;
-  const now = Date.now();
-  const pins = await db.getAllFromIndex('pins', 'sheetId', id);
-  for (const p of pins) await deletePinInternal(p, now);
-  await db.delete('sheets', id);
-  await addTombstone(s.projectId, 'sheet', id, now);
-  await touch(s.projectId, now);
-  emitChange(s.projectId);
+  const projectId = await writeTx(ALL_STORES, async (tx) => {
+    const s = await tx.objectStore('sheets').get(id);
+    if (!s) return null;
+    const now = Date.now();
+    const pins = await tx.objectStore('pins').index('sheetId').getAll(id);
+    for (const p of pins) await deletePinIn(tx, p, now);
+    await tx.objectStore('sheets').delete(id);
+    await addTombstoneIn(tx, s.projectId, 'sheet', id, now);
+    await touchIn(tx, s.projectId, now);
+    return s.projectId;
+  });
+  if (projectId) emitChange(projectId);
 }
 
 // ── 핀 ───────────────────────────────────────────────
 export async function putPin(pin: Pin): Promise<void> {
-  await (await getDb()).put('pins', pin);
-  await touch(pin.projectId, pin.updatedAt);
+  await writeTx(['pins'], async (tx) => {
+    await tx.objectStore('pins').put(pin);
+    await touchIn(tx, pin.projectId, pin.updatedAt);
+  });
   emitChange(pin.projectId);
 }
 
@@ -233,104 +272,115 @@ export async function getPin(id: string): Promise<Pin | undefined> {
 }
 
 export async function updatePin(id: string, patch: Partial<Pick<Pin, 'location' | 'memo' | 'x' | 'y' | 'number' | 'place' | 'method' | 'reason' | 'measures'>>): Promise<Pin | undefined> {
-  const db = await getDb();
-  // 읽기와 쓰기를 한 거래 안에서 — 위치·메모가 동시에 저장돼도 서로 덮지 않게
-  const tx = db.transaction('pins', 'readwrite');
-  const p = await tx.store.get(id);
-  if (!p) {
-    await tx.done;
-    return undefined;
-  }
-  const next = { ...p, ...patch, updatedAt: Math.max(Date.now(), p.updatedAt + 1) };
-  await tx.store.put(next);
-  await tx.done;
-  await touch(next.projectId, next.updatedAt);
-  emitChange(next.projectId);
+  // 읽기와 쓰기를 한 거래 안에서 — 위치·메모가 동시에 저장돼도 서로 덮지 않게(점검 시각도 같은 거래)
+  const next = await writeTx(['pins'], async (tx) => {
+    const store = tx.objectStore('pins');
+    const p = await store.get(id);
+    if (!p) return undefined;
+    const n = { ...p, ...patch, updatedAt: Math.max(Date.now(), p.updatedAt + 1) };
+    await store.put(n);
+    await touchIn(tx, n.projectId, n.updatedAt);
+    return n;
+  });
+  if (next) emitChange(next.projectId);
   return next;
 }
 
-/** 사진의 작은 그림·촬영 시각만 나중에 바꾼다(원본은 그대로) */
+/** 사진의 작은 그림·촬영 시각만 나중에 바꾼다(원본은 그대로). 바뀐 촬영 시각도 서버로 가게 점검 시각을 올린다 */
 export async function updatePhoto(id: string, patch: Partial<Pick<Photo, 'thumb' | 'takenAt'>>): Promise<void> {
-  const db = await getDb();
-  const tx = db.transaction('photos', 'readwrite');
-  const ph = await tx.store.get(id);
-  if (ph) await tx.store.put({ ...ph, ...patch });
-  await tx.done;
+  const ph = await writeTx(['photos'], async (tx) => {
+    const store = tx.objectStore('photos');
+    const cur = await store.get(id);
+    if (!cur) return undefined;
+    const now = Date.now();
+    await store.put({ ...cur, ...patch, updatedAt: Math.max(now, (cur.updatedAt ?? cur.createdAt) + 1) });
+    await touchIn(tx, cur.projectId, now);
+    return cur;
+  });
   if (ph) emitChange(ph.projectId);
 }
 
-async function deletePinInternal(pin: Pin, at: number): Promise<void> {
-  const db = await getDb();
-  const photos = await db.getAllKeysFromIndex('photos', 'pinId', pin.id);
+async function deletePinIn(tx: WriteTx, pin: Pin, at: number): Promise<void> {
+  const photos = await tx.objectStore('photos').index('pinId').getAllKeys(pin.id);
   for (const k of photos) {
-    await db.delete('photos', k);
-    await addTombstone(pin.projectId, 'photo', k, at);
+    await tx.objectStore('photos').delete(k);
+    await addTombstoneIn(tx, pin.projectId, 'photo', k, at);
   }
-  const audios = await db.getAllKeysFromIndex('audios', 'pinId', pin.id);
+  const audios = await tx.objectStore('audios').index('pinId').getAllKeys(pin.id);
   for (const k of audios) {
-    await db.delete('audios', k);
-    await addTombstone(pin.projectId, 'audio', k, at);
+    await tx.objectStore('audios').delete(k);
+    await addTombstoneIn(tx, pin.projectId, 'audio', k, at);
   }
-  await db.delete('pins', pin.id);
-  await addTombstone(pin.projectId, 'pin', pin.id, at);
+  await tx.objectStore('pins').delete(pin.id);
+  await addTombstoneIn(tx, pin.projectId, 'pin', pin.id, at);
 }
 
 export async function deletePin(id: string): Promise<void> {
-  const db = await getDb();
-  const p = await db.get('pins', id);
-  if (!p) return;
-  const now = Date.now();
-  await deletePinInternal(p, now);
-  await touch(p.projectId, now);
-  emitChange(p.projectId);
+  const projectId = await writeTx(ALL_STORES, async (tx) => {
+    const p = await tx.objectStore('pins').get(id);
+    if (!p) return null;
+    const now = Date.now();
+    await deletePinIn(tx, p, now);
+    await touchIn(tx, p.projectId, now);
+    return p.projectId;
+  });
+  if (projectId) emitChange(projectId);
 }
 
 export async function applyNumbers(projectId: string, changes: Map<string, number>): Promise<void> {
-  const db = await getDb();
   const now = Date.now();
-  const tx = db.transaction('pins', 'readwrite');
-  for (const [id, number] of changes) {
-    const p = await tx.store.get(id);
-    if (p) await tx.store.put({ ...p, number, updatedAt: Math.max(now, p.updatedAt + 1) });
-  }
-  await tx.done;
-  await touch(projectId, now);
+  await writeTx(['pins'], async (tx) => {
+    const store = tx.objectStore('pins');
+    for (const [id, number] of changes) {
+      const p = await store.get(id);
+      if (p) await store.put({ ...p, number, updatedAt: Math.max(now, p.updatedAt + 1) });
+    }
+    await touchIn(tx, projectId, now);
+  });
   emitChange(projectId);
 }
 
 // ── 사진·녹음 ─────────────────────────────────────────
 export async function addPhoto(photo: Photo): Promise<void> {
-  await (await getDb()).put('photos', photo);
-  await touch(photo.projectId, photo.createdAt);
+  await writeTx(['photos'], async (tx) => {
+    await tx.objectStore('photos').put(photo);
+    await touchIn(tx, photo.projectId, photo.createdAt);
+  });
   emitChange(photo.projectId);
 }
 
 export async function deletePhoto(id: string): Promise<void> {
-  const db = await getDb();
-  const ph = await db.get('photos', id);
-  if (!ph) return;
-  const now = Date.now();
-  await db.delete('photos', id);
-  await addTombstone(ph.projectId, 'photo', id, now);
-  await touch(ph.projectId, now);
-  emitChange(ph.projectId);
+  const projectId = await writeTx(['photos', 'tombstones'], async (tx) => {
+    const ph = await tx.objectStore('photos').get(id);
+    if (!ph) return null;
+    const now = Date.now();
+    await tx.objectStore('photos').delete(id);
+    await addTombstoneIn(tx, ph.projectId, 'photo', id, now);
+    await touchIn(tx, ph.projectId, now);
+    return ph.projectId;
+  });
+  if (projectId) emitChange(projectId);
 }
 
 export async function addAudio(a: AudioNote): Promise<void> {
-  await (await getDb()).put('audios', a);
-  await touch(a.projectId, a.createdAt);
+  await writeTx(['audios'], async (tx) => {
+    await tx.objectStore('audios').put(a);
+    await touchIn(tx, a.projectId, a.createdAt);
+  });
   emitChange(a.projectId);
 }
 
 export async function deleteAudio(id: string): Promise<void> {
-  const db = await getDb();
-  const a = await db.get('audios', id);
-  if (!a) return;
-  const now = Date.now();
-  await db.delete('audios', id);
-  await addTombstone(a.projectId, 'audio', id, now);
-  await touch(a.projectId, now);
-  emitChange(a.projectId);
+  const projectId = await writeTx(['audios', 'tombstones'], async (tx) => {
+    const a = await tx.objectStore('audios').get(id);
+    if (!a) return null;
+    const now = Date.now();
+    await tx.objectStore('audios').delete(id);
+    await addTombstoneIn(tx, a.projectId, 'audio', id, now);
+    await touchIn(tx, a.projectId, now);
+    return a.projectId;
+  });
+  if (projectId) emitChange(projectId);
 }
 
 export async function listTombstones(projectId: string): Promise<Tombstone[]> {

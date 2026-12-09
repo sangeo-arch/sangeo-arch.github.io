@@ -6,15 +6,30 @@ import { Home } from './components/Home';
 import { OfficeView } from './components/OfficeView';
 import { SendView } from './components/SendView';
 import { SheetManager } from './components/SheetManager';
+import { DashList, DashProject } from './components/Dashboard';
+import { Login } from './components/Login';
 import { BusyHost, ConfirmHost, ToastHost, confirmDialog } from './components/ui';
+import { startSync } from './lib/sync/uploader';
 import { CAMERA_MARK } from './components/PinRecord';
 
 export function App(props: { updateReady: boolean; onUpdate(): void }) {
   const route = useRoute();
   useCameraRestartCheck();
+  // 서버 설정이 있으면 와이파이에서 저절로 올리기 시작(없으면 아무것도 안 함)
+  useEffect(() => startSync(), []);
   return (
     <>
-      {route.name === 'home' ? <Home updateReady={props.updateReady} onUpdate={props.onUpdate} /> : <ProjectRoute />}
+      {route.name === 'home' ? (
+        <Home updateReady={props.updateReady} onUpdate={props.onUpdate} />
+      ) : route.name === 'login' ? (
+        <Login back={route.params.get('back') ?? undefined} />
+      ) : route.name === 'dash' ? (
+        <DashList />
+      ) : route.name === 'dashProject' ? (
+        <DashProject pid={route.projectId!} />
+      ) : (
+        <ProjectRoute />
+      )}
       <ToastHost />
       <ConfirmHost />
       <BusyHost />

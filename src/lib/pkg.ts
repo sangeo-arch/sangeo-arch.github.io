@@ -26,6 +26,7 @@ function usesV2(sheets: Sheet[], pins: Pin[]): boolean {
   return sheets.some((s) => s.kind === 'noplan') || pins.some((p) => !!p.place || (!!p.method && p.method !== 'direct') || !!p.reason || !!p.measures?.length);
 }
 import { buildStoredZip, crc32OfBlob, readZip, type ZipEntryRef, type ZipInput } from './zip';
+import { AUDIO_MIMES, IMAGE_MIMES, SHEET_MIMES } from '../shared/sync-model';
 
 export const PACKAGE_FORMAT = 'theboda-inspection-package';
 /** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 1 도 그대로 읽는다. */
@@ -187,9 +188,7 @@ export interface ImportResult {
 }
 
 // ── 들어온 내용 확인(조작되거나 깨진 파일 막기) ───────────────────────────
-const IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif']);
-const SHEET_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
-const AUDIO_MIMES = new Set(['audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/wav', 'video/webm', 'video/mp4']);
+// 그림·소리 형식 목록은 서버와 같이 쓴다(src/shared/sync-model.ts)
 
 const str = (v: unknown, max = 5000): string => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -213,6 +212,7 @@ function normalize(m: PackageManifest): PackageManifest {
     createdAt: num(m.project.createdAt, Date.now()),
     updatedAt: num(m.project.updatedAt, Date.now()),
     lastExportedAt: m.project.lastExportedAt === undefined ? undefined : num(m.project.lastExportedAt),
+    metaUpdatedAt: m.project.metaUpdatedAt === undefined ? undefined : num(m.project.metaUpdatedAt),
   };
   const sheets = arr<Meta<Sheet>>(m.sheets).map((s) => {
     if (s?.kind === 'noplan') {
@@ -272,6 +272,7 @@ function normalize(m: PackageManifest): PackageManifest {
       size: num(p.size),
       takenAt: num(p.takenAt),
       createdAt: num(p.createdAt),
+      updatedAt: p.updatedAt === undefined ? undefined : num(p.updatedAt),
     };
   });
   const audios = arr<Meta<AudioNote>>(m.audios).map((a) => {
@@ -461,15 +462,23 @@ export async function importProjectPackage(
   // 단, 이 기기에 아직 파일로 만들지 않은 변경이 있었다면 그 표시는 그대로 남긴다.
   const incoming = manifest.project;
   const base = existingProject && existingProject.updatedAt >= incoming.updatedAt ? existingProject : incoming;
+  // 이름·점검일은 그것을 고친 시각(metaUpdatedAt, 없으면 만든 때)으로 — 기록만 고친 기기의 옛 이름이 새 이름을 덮지 않게.
+  // 시각이 같으면(둘 다 옛 판 점검) 예전 규칙(늦게 고친 쪽) 그대로.
+  const metaAt = (p: Project) => p.metaUpdatedAt ?? p.createdAt;
+  const metaFrom = existingProject && metaAt(existingProject) !== metaAt(incoming) ? (metaAt(existingProject) > metaAt(incoming) ? existingProject : incoming) : base;
+  const metaTimes = [existingProject?.metaUpdatedAt, incoming.metaUpdatedAt].filter((v): v is number => v !== undefined);
   const now = Date.now();
   const localPending = !!existingProject && existingProject.updatedAt > (existingProject.lastExportedAt ?? 0);
   await db.put('projects', {
     ...base,
+    name: metaFrom.name,
+    date: metaFrom.date,
+    metaUpdatedAt: metaTimes.length ? Math.max(...metaTimes) : undefined,
     createdAt: existingProject?.createdAt ?? incoming.createdAt,
     updatedAt: now,
     lastExportedAt: localPending ? existingProject!.lastExportedAt : now,
   });
   step();
   emitChange(projectId);
-  return { projectId, projectName: base.name, merged, added, renumbered, deleted, missingInPackage: manifest.missing?.length ?? 0 };
+  return { projectId, projectName: metaFrom.name, merged, added, renumbered, deleted, missingInPackage: manifest.missing?.length ?? 0 };
 }

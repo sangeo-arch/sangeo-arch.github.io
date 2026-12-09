@@ -1,0 +1,617 @@
+/**
+ * 사무실 PC 화면(같은 앱 주소, 들어가면 봄) — P1 점검 목록 · P2 사진에 세움터 항목 붙이기 · P3 세움터 순서로 받기 · P4 녹음 듣기.
+ * 서버에서 받은 사진·녹음은 메모리에만 둔다(받기 주소는 15분, 저장 안 함). 직접 받은 파일만 내려받기 폴더에 남는다.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { go } from '../hooks';
+import { copyTable } from '../lib/browser';
+import { formatDate, formatDuration, photoFileName } from '../lib/naming';
+import { recordText } from '../lib/record';
+import { groupBySeumteo, photoExt, seumteoCaption, seumteoFileName } from '../lib/seumteo';
+import { api, fetchFile } from '../lib/sync/api';
+import { isLoggedIn, logout, onAuthChange } from '../lib/sync/auth';
+import { SYNC } from '../lib/sync/config';
+import { AuthError, NetError } from '../lib/sync/http';
+import { SEUMTEO_GROUPS, TAGS_MAX, URLS_MAX, tagOf, type FileKind, type ProjectListItem, type ProjectView, type SeumteoItem, type ViewAudio, type ViewPhoto, type WirePin } from '../shared/sync-model';
+import { BottomSheet, Logo, confirmDialog, runBusy, toast } from './ui';
+import './dashboard.css';
+
+type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
+
+function loadError(e: unknown): string {
+  if (e instanceof AuthError) return '로그인이 풀렸어요. 다시 들어가 주세요.';
+  if (e instanceof NetError) return '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 「다시 불러오기」를 눌러 주세요.';
+  return '불러오지 못했어요. 「다시 불러오기」를 눌러 주세요.';
+}
+
+function useLoggedIn(): boolean {
+  const [v, setV] = useState(isLoggedIn);
+  useEffect(() => onAuthChange(setV), []);
+  return v;
+}
+
+/** 서버가 없거나 들어가지 않았을 때 */
+function Gate(props: { back: string }) {
+  return (
+    <div class="page dash">
+      <header class="topbar">
+        <Logo />
+      </header>
+      <h1>올라간 점검</h1>
+      {SYNC ? (
+        <>
+          <p class="lead">사무소 아이디로 들어가면 휴대폰에서 올린 점검을 볼 수 있어요.</p>
+          <button class="btn btn-primary btn-block" type="button" onClick={() => go(`/login?back=${encodeURIComponent(props.back)}`)}>
+            들어가기
+          </button>
+        </>
+      ) : (
+        <p class="lead">이 앱에는 서버가 설정되어 있지 않아요.</p>
+      )}
+      <button class="link" style="margin-top:16px" type="button" onClick={() => go('/')}>
+        처음 화면으로
+      </button>
+    </div>
+  );
+}
+
+function Retry(props: { message: string; onRetry(): void }) {
+  return (
+    <div class="box" style="margin:16px 0">
+      <p style="margin:0 0 12px">{props.message}</p>
+      <button class="btn btn-secondary" type="button" onClick={props.onRetry}>
+        다시 불러오기
+      </button>
+    </div>
+  );
+}
+
+const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, '').toLowerCase();
+
+// ── P1 점검 목록 ─────────────────────────────────────────
+export function DashList() {
+  const loggedIn = useLoggedIn();
+  const [load, setLoad] = useState<Load<ProjectListItem[]>>({ state: 'loading' });
+  const [q, setQ] = useState('');
+  const reload = useCallback(async () => {
+    setLoad({ state: 'loading' });
+    try {
+      setLoad({ state: 'ok', data: (await api.list()).projects });
+    } catch (e) {
+      setLoad({ state: 'error', message: loadError(e) });
+    }
+  }, []);
+  useEffect(() => {
+    if (loggedIn) reload();
+  }, [loggedIn, reload]);
+  if (!SYNC || !loggedIn) return <Gate back="/d" />;
+  const rows =
+    load.state === 'ok'
+      ? load.data.filter((p) => !q.trim() || norm(p.name).includes(norm(q))).sort((a, b) => b.date.localeCompare(a.date) || b.updatedAt - a.updatedAt)
+      : [];
+  const onLogout = async () => {
+    const ok = await confirmDialog({
+      title: '이 PC에서 로그아웃할까요?',
+      message: '이 PC에서만 나가요. 다른 PC와 휴대폰은 그대로 들어가 있어요.',
+      confirmLabel: '로그아웃',
+      cancelLabel: '그대로 두기',
+    });
+    if (!ok) return;
+    await logout();
+    toast('이 PC에서 로그아웃했어요.');
+    go('/');
+  };
+  return (
+    <div class="page wide dash">
+      <header class="topbar">
+        <Logo />
+      </header>
+      <h1>올라간 점검</h1>
+      <p class="lead">휴대폰에서 올린 점검이에요. 점검일 최근 순.</p>
+      <label class="field">
+        <span>건물 이름으로 찾기</span>
+        <input class="input" type="search" value={q} placeholder="예: 한빛" onInput={(e) => setQ(e.currentTarget.value)} />
+      </label>
+      {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
+      {load.state === 'error' && <Retry message={load.message} onRetry={reload} />}
+      {load.state === 'ok' && rows.length === 0 && <p class="empty">{q.trim() ? '그 이름의 건물이 없어요.' : '아직 올라간 점검이 없어요.'}</p>}
+      {rows.length > 0 && (
+        <ul class="list" style="margin-top:16px">
+          {rows.map((p) => (
+            <li key={p.id} data-testid="dash-row">
+              <button class="row-btn" type="button" onClick={() => go(`/d/${encodeURIComponent(p.id)}`)}>
+                <span class="main">
+                  <span class="name">{p.name || '(이름 없음)'}</span>
+                  <span class="sub num">
+                    {formatDate(p.date)} · 사진 {p.photosUp}/{p.photos}
+                  </span>
+                </span>
+                <span class="go">열기 ›</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div style="margin-top:32px;display:flex;gap:24px;flex-wrap:wrap">
+        <button class="link" type="button" onClick={() => go('/')}>
+          처음 화면으로
+        </button>
+        <button class="link" type="button" onClick={onLogout}>
+          로그아웃(이 PC만)
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── 받기 주소(15분) ───────────────────────────────────────
+type UrlMap = Map<string, string | null>;
+const ukey = (kind: FileKind, id: string) => `${kind}|${id}`;
+
+async function fetchUrls(pid: string, files: { kind: FileKind; id: string }[]): Promise<UrlMap> {
+  const out: UrlMap = new Map();
+  for (let i = 0; i < files.length; i += URLS_MAX) {
+    const r = await api.urls(pid, files.slice(i, i + URLS_MAX));
+    for (const u of r.urls) out.set(ukey(u.kind, u.id), u.url);
+  }
+  return out;
+}
+
+/** 화면에 보일 작은 그림(없으면 원본) */
+const thumbFile = (p: ViewPhoto): { kind: FileKind; id: string } | null => (p.thumb ? { kind: 'thumb', id: p.id } : p.uploaded ? { kind: 'photo', id: p.id } : null);
+
+/** 받은 파일을 내려받기 폴더로(메모리 주소는 곧 푼다) */
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+async function copyText(text: string) {
+  try {
+    await copyTable(`<span>${escapeHtml(text)}</span>`, text);
+    toast('설명을 복사했어요. 세움터에 붙여 넣으세요.');
+  } catch {
+    toast('복사하지 못했어요. 설명 글을 직접 골라 복사해 주세요.', true);
+  }
+}
+
+// ── 점검 하나 ────────────────────────────────────────────
+export function DashProject(props: { pid: string }) {
+  const loggedIn = useLoggedIn();
+  const { pid } = props;
+  const [load, setLoad] = useState<Load<ProjectView>>({ state: 'loading' });
+  const [urls, setUrls] = useState<UrlMap>(new Map());
+  const urlsRef = useRef<UrlMap>(new Map());
+  const urlsAt = useRef(0);
+  const [tab, setTab] = useState<'tag' | 'order'>('tag');
+
+  const refresh = useCallback(
+    async (opts: { quiet?: boolean; urls?: boolean } = {}) => {
+      if (!opts.quiet) setLoad({ state: 'loading' });
+      try {
+        const view = (await api.get(pid)).view;
+        setLoad({ state: 'ok', data: view });
+        // 받기 주소는 15분이라 10분이 지났으면 모두, 아니면 새로 생긴 사진 것만 새로 받는다
+        const need = view.photos.map(thumbFile).filter((f): f is { kind: FileKind; id: string } => !!f);
+        const full = opts.urls || Date.now() - urlsAt.current > 10 * 60_000;
+        const cur = urlsRef.current;
+        const want = full ? need : need.filter((f) => !cur.has(ukey(f.kind, f.id)));
+        if (want.length) {
+          const m = await fetchUrls(pid, want).catch(() => null);
+          if (m) {
+            const next = full ? m : new Map([...cur, ...m]);
+            if (full) urlsAt.current = Date.now();
+            urlsRef.current = next;
+            setUrls(next);
+          }
+        }
+      } catch (e) {
+        if (!opts.quiet) setLoad({ state: 'error', message: loadError(e) });
+        else toast(loadError(e), true);
+      }
+    },
+    [pid],
+  );
+  useEffect(() => {
+    if (loggedIn) refresh({ urls: true });
+  }, [loggedIn, refresh]);
+
+  if (!SYNC || !loggedIn) return <Gate back={`/d/${encodeURIComponent(pid)}`} />;
+  const view = load.state === 'ok' ? load.data : null;
+  return (
+    <div class="page wide dash">
+      <div class="topbar">
+        <button class="back" type="button" onClick={() => go('/d')}>
+          ‹ 점검 목록
+        </button>
+      </div>
+      {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
+      {load.state === 'error' && <Retry message={load.message} onRetry={() => refresh()} />}
+      {view && !view.project && <p class="empty">서버에 없는 점검이에요.</p>}
+      {view?.project && (
+        <>
+          <h1>{view.project.name || '(이름 없음)'}</h1>
+          <p class="dash-sub num">
+            {formatDate(view.project.date)} · 사진 {view.counts.photosUp}/{view.counts.photos}
+          </p>
+          <div class="tabs" role="tablist" style="padding-left:0;padding-right:0">
+            <button class="tab" role="tab" type="button" aria-selected={tab === 'tag'} onClick={() => setTab('tag')}>
+              사진에 항목 붙이기
+            </button>
+            <button
+              class="tab"
+              role="tab"
+              type="button"
+              aria-selected={tab === 'order'}
+              onClick={() => {
+                setTab('order');
+                refresh({ quiet: true });
+              }}
+            >
+              세움터 순서로 받기
+            </button>
+          </div>
+          {tab === 'tag' ? <TagTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} /> : <OrderTab pid={pid} view={view} urls={urls} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+interface Ctx {
+  sheetName: Map<string, string>;
+  pinOf: Map<string, WirePin>;
+  /** 그 기록 안에서 몇 번째 사진인지(1부터) */
+  indexInPin: Map<string, number>;
+}
+function useCtx(view: ProjectView): Ctx {
+  return useMemo(() => {
+    const sheetName = new Map(view.sheets.map((s) => [s.id, s.name]));
+    const pinOf = new Map(view.pins.map((p) => [p.id, p]));
+    const indexInPin = new Map<string, number>();
+    const seen = new Map<string, number>();
+    for (const ph of view.photos) {
+      const n = (seen.get(ph.pinId) ?? 0) + 1;
+      seen.set(ph.pinId, n);
+      indexInPin.set(ph.id, n);
+    }
+    return { sheetName, pinOf, indexInPin };
+  }, [view]);
+}
+
+/** 크게 볼 때·받을 때 이름: 1층_03_남자화장실천장_1.jpg (지금 앱의 사진 이름 규칙) */
+function plainName(ctx: Ctx, p: ViewPhoto): string {
+  const pin = ctx.pinOf.get(p.pinId);
+  return photoFileName(ctx.sheetName.get(pin?.sheetId ?? '') ?? '', pin?.number ?? 0, pin?.location ?? '', ctx.indexInPin.get(p.id) ?? 1, photoExt(p));
+}
+
+// ── P2 사진에 항목 붙이기 ────────────────────────────────
+function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged(): void }) {
+  const { pid, view, urls } = props;
+  const ctx = useCtx(view);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [onlyUntagged, setOnlyUntagged] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [viewing, setViewing] = useState<ViewPhoto | null>(null);
+  // 화면에서 사라진 사진은 고른 것에서도 뺀다
+  useEffect(() => {
+    const ids = new Set(view.photos.map((p) => p.id));
+    setSelected((s) => new Set([...s].filter((id) => ids.has(id))));
+  }, [view]);
+
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const patch = async (body: { add?: { photoId: string; tag: string }[]; remove?: { photoId: string; tag: string }[] }) => {
+    const list = [...(body.add ?? []).map((x) => ({ ...x, op: 'add' as const })), ...(body.remove ?? []).map((x) => ({ ...x, op: 'remove' as const }))];
+    for (let i = 0; i < list.length; i += TAGS_MAX) {
+      const part = list.slice(i, i + TAGS_MAX);
+      await api.tags(pid, {
+        add: part.filter((x) => x.op === 'add').map(({ photoId, tag }) => ({ photoId, tag })),
+        remove: part.filter((x) => x.op === 'remove').map(({ photoId, tag }) => ({ photoId, tag })),
+      });
+    }
+  };
+
+  const addItem = async (item: SeumteoItem) => {
+    const tag = tagOf(item);
+    const ids = [...selected];
+    setPicking(false);
+    const ok = await runBusy('항목 붙이는 중', async () => {
+      await patch({ add: ids.map((photoId) => ({ photoId, tag })) });
+      return true;
+    });
+    if (!ok) return;
+    toast(`사진 ${ids.length}장에 「${tag}」을 붙였어요.`);
+    setSelected(new Set());
+    props.onChanged();
+  };
+
+  const removeTag = async (p: ViewPhoto, tag: string) => {
+    const ok = await confirmDialog({ title: `이 사진에서 「${tag}」을 뺄까요?`, message: '사진은 그대로 있어요. 항목만 빠져요.', confirmLabel: '이 항목 빼기' });
+    if (!ok) return;
+    const done = await runBusy('항목 빼는 중', async () => {
+      await patch({ remove: [{ photoId: p.id, tag }] });
+      return true;
+    });
+    if (done) {
+      toast('항목을 뺐어요.');
+      props.onChanged();
+    }
+  };
+
+  const photosOf = (pinId: string) => view.photos.filter((p) => p.pinId === pinId && (!onlyUntagged || p.tags.length === 0));
+  const audiosOf = (pinId: string) => view.audios.filter((a) => a.pinId === pinId);
+  const sections = view.sheets
+    .map((s) => ({ sheet: s, pins: view.pins.filter((p) => p.sheetId === s.id && (photosOf(p.id).length > 0 || (!onlyUntagged && audiosOf(p.id).length > 0))) }))
+    .filter((x) => x.pins.length > 0);
+
+  return (
+    <>
+      <p class="lead" style="margin-top:12px">
+        사진을 눌러 고른 뒤 아래 「항목 붙이기」를 누르세요. 사진 아래 항목 이름을 누르면 뺄 수 있어요.
+      </p>
+      <label class="dash-filter">
+        <input type="checkbox" checked={onlyUntagged} onChange={(e) => setOnlyUntagged(e.currentTarget.checked)} />
+        항목 없는 사진만
+      </label>
+      {sections.length === 0 && <p class="empty">{onlyUntagged ? '항목 없는 사진이 없어요.' : '아직 올라온 기록이 없어요.'}</p>}
+      {sections.map(({ sheet, pins }) => (
+        <section key={sheet.id}>
+          <h2>{sheet.name}</h2>
+          {pins.map((pin) => {
+            const text = recordText(pin);
+            const auds = audiosOf(pin.id);
+            return (
+              <div class="dash-pin" key={pin.id} data-testid="dash-pin">
+                <h3>
+                  {pin.number}. {pin.location.trim() || '(위치 이름 없음)'}
+                </h3>
+                {text && <p class="dash-memo">{text}</p>}
+                {auds.length > 0 && (
+                  <div class="dash-audio">
+                    {auds.map((a, i) => (
+                      <AudioPlay key={a.id} pid={pid} audio={a} index={i + 1} />
+                    ))}
+                  </div>
+                )}
+                <div class="thumbs dash-thumbs">
+                  {photosOf(pin.id).map((p) => {
+                    const f = thumbFile(p);
+                    const src = f ? urls.get(ukey(f.kind, f.id)) : null;
+                    const sel = selected.has(p.id);
+                    return (
+                      <div class="dash-photo" key={p.id} data-testid="dash-photo">
+                        <button class="thumb" type="button" aria-pressed={sel} aria-label={`${pin.number}번 사진 ${ctx.indexInPin.get(p.id)} ${sel ? '고름' : '고르기'}`} onClick={() => toggle(p.id)}>
+                          {src ? <img src={src} alt="" loading="lazy" /> : <span class="cap">{p.uploaded ? '불러오는 중…' : '아직 안 올라옴'}</span>}
+                          <span class="n num">{ctx.indexInPin.get(p.id)}</span>
+                          {sel && <span class="dash-check">고름</span>}
+                        </button>
+                        {p.tags.length > 0 && (
+                          <div class="dash-tags">
+                            {p.tags.map((t) => (
+                              <button key={t} class="dash-tag" type="button" title="눌러서 이 항목 빼기" onClick={() => removeTag(p, t)}>
+                                {t}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <button class="link" type="button" disabled={!p.uploaded} onClick={() => setViewing(p)}>
+                          크게 보기
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      ))}
+      {selected.size > 0 && (
+        <div class="bottombar">
+          <div class="inner">
+            <span class="hint num">사진 {selected.size}장 골랐어요</span>
+            <button class="btn btn-secondary" type="button" onClick={() => setSelected(new Set())}>
+              고르기 취소
+            </button>
+            <button class="btn btn-primary" type="button" onClick={() => setPicking(true)}>
+              항목 붙이기
+            </button>
+          </div>
+        </div>
+      )}
+      {picking && (
+        <BottomSheet title={`항목 붙이기 — 사진 ${selected.size}장`} onClose={() => setPicking(false)} closeLabel="그만두기">
+          <div class="dash-groups">
+            {SEUMTEO_GROUPS.map((g) => (
+              <section key={g.code}>
+                <h3>
+                  {g.code} {g.name}
+                </h3>
+                <div class="dash-items">
+                  {g.items.map((it) => (
+                    <button key={it.code} class="btn btn-secondary" type="button" onClick={() => addItem(it)}>
+                      {it.code} {it.name}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </BottomSheet>
+      )}
+      {viewing && <BigPhoto pid={pid} photo={viewing} name={plainName(ctx, viewing)} onClose={() => setViewing(null)} />}
+    </>
+  );
+}
+
+/** 크게 보기(원본) — 여기서 이 사진 하나 받기 */
+function BigPhoto(props: { pid: string; photo: ViewPhoto; name: string; onClose(): void }) {
+  const [blob, setBlob] = useState<Blob | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    let made: string | null = null;
+    (async () => {
+      try {
+        const u = (await api.urls(props.pid, [{ kind: 'photo', id: props.photo.id }])).urls[0]?.url;
+        if (!u) throw new Error('none');
+        const b = await fetchFile(u);
+        if (!alive) return;
+        made = URL.createObjectURL(b);
+        setBlob(b);
+        setUrl(made);
+      } catch {
+        if (alive) setError('사진을 받지 못했어요. 닫고 다시 해 주세요.');
+      }
+    })();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
+    window.addEventListener('keydown', onKey);
+    return () => {
+      alive = false;
+      window.removeEventListener('keydown', onKey);
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [props.photo.id]);
+  return (
+    <div class="viewer" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+      <div class="vbar">
+        <span class="name">{props.name}</span>
+        <button type="button" disabled={!blob} onClick={() => blob && saveBlob(blob, props.name)}>
+          이 사진 받기
+        </button>
+        <button type="button" onClick={props.onClose}>
+          닫기
+        </button>
+      </div>
+      <div class="vimg">{url ? <img src={url} alt={props.name} /> : <p style="color:#f8f7f2">{error || '불러오는 중…'}</p>}</div>
+    </div>
+  );
+}
+
+// ── P4 녹음 듣기 ─────────────────────────────────────────
+function AudioPlay(props: { pid: string; audio: ViewAudio; index: number }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => () => void (src && URL.revokeObjectURL(src)), [src]);
+  const label = `녹음 ${props.index} 듣기${props.audio.durationMs ? ` (${formatDuration(props.audio.durationMs)})` : ''}`;
+  if (!props.audio.uploaded)
+    return (
+      <button class="btn btn-secondary btn-sm" type="button" disabled>
+        녹음 {props.index} — 아직 안 올라옴
+      </button>
+    );
+  if (src) return <audio controls autoPlay src={src} aria-label={`녹음 ${props.index}`} />;
+  return (
+    <button
+      class="btn btn-secondary btn-sm"
+      type="button"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const u = (await api.urls(props.pid, [{ kind: 'audio', id: props.audio.id }])).urls[0]?.url;
+          if (!u) throw new Error('none');
+          setSrc(URL.createObjectURL(await fetchFile(u)));
+        } catch {
+          toast('녹음을 받지 못했어요. 다시 눌러 주세요.', true);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? '받는 중…' : label}
+    </button>
+  );
+}
+
+// ── P3 세움터 순서로 받기 ─────────────────────────────────
+function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap }) {
+  const { pid, view, urls } = props;
+  const ctx = useCtx(view);
+  const groups = useMemo(() => groupBySeumteo(view.photos), [view]);
+  const caption = (p: ViewPhoto) => {
+    const pin = ctx.pinOf.get(p.pinId);
+    return pin ? seumteoCaption(pin, ctx.sheetName.get(pin.sheetId) ?? '') : '';
+  };
+
+  const download = async (code: string, photos: ViewPhoto[]) => {
+    const ready = photos.map((p, i) => ({ p, name: seumteoFileName(code, caption(p), i + 1, photoExt(p)) })).filter((x) => x.p.uploaded);
+    const res = await runBusy('사진 받는 중', async (progress) => {
+      const u = await fetchUrls(
+        pid,
+        ready.map((x) => ({ kind: 'photo' as const, id: x.p.id })),
+      );
+      let n = 0;
+      for (const x of ready) {
+        progress('사진 받는 중', n, ready.length);
+        const url = u.get(ukey('photo', x.p.id));
+        if (!url) continue;
+        saveBlob(await fetchFile(url), x.name);
+        n++;
+        // 브라우저가 한꺼번에 받기를 막지 않게 조금씩
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return n;
+    });
+    if (res === undefined) return;
+    const skipped = photos.length - res;
+    toast(skipped ? `사진 ${res}장을 받았어요. 아직 안 올라온 사진 ${skipped}장은 빠졌어요.` : `사진 ${res}장을 받았어요.`, skipped > 0);
+  };
+
+  if (groups.length === 0) return <p class="empty">아직 항목을 붙인 사진이 없어요. 「사진에 항목 붙이기」에서 붙여 주세요.</p>;
+  return (
+    <>
+      <p class="lead" style="margin-top:12px">
+        세움터 항목 순서예요. 설명을 복사해 세움터에 붙이고, 사진은 항목마다 받으세요.
+      </p>
+      {groups.map((g) => (
+        <section key={g.item.code} data-testid="order-item">
+          <div class="dash-item-head">
+            <h2>
+              {g.item.code} {g.item.name} <span class="cap num">사진 {g.photos.length}장</span>
+            </h2>
+            <button class="btn btn-secondary" type="button" onClick={() => download(g.item.code, g.photos)}>
+              사진 받기
+            </button>
+          </div>
+          <ol class="dash-order">
+            {g.photos.map((p, i) => {
+              const f = thumbFile(p);
+              const src = f ? urls.get(ukey(f.kind, f.id)) : null;
+              const text = caption(p);
+              return (
+                <li key={p.id}>
+                  {src ? <img src={src} alt="" loading="lazy" /> : <span class="noimg cap">{p.uploaded ? '' : '아직 안 올라옴'}</span>}
+                  <div style="min-width:0">
+                    <p class="dash-caption">{text}</p>
+                    <p class="dash-file">{seumteoFileName(g.item.code, text, i + 1, photoExt(p))}</p>
+                  </div>
+                  <button class="btn btn-secondary btn-sm" type="button" onClick={() => copyText(text)}>
+                    설명 복사
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      ))}
+    </>
+  );
+}

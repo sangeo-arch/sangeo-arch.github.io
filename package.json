@@ -6,12 +6,17 @@
   "description": "정기 점검 현장 기록 앱 — 도면 위 핀·사진·메모·녹음, 한글 보고서용 내려받기",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5180",
+    "dev:fake": "vite --host 127.0.0.1 --port 5180 --mode fake",
     "build": "tsc --noEmit && vite build",
+    "build:fake": "tsc --noEmit && vite build --mode fake --outDir test-output/dist-fake --emptyOutDir",
     "preview": "vite preview --host 127.0.0.1 --port 5181",
+    "preview:fake": "vite preview --host 127.0.0.1 --port 5181 --mode fake --outDir test-output/dist-fake",
+    "fake-server": "node server/run-fake.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-kr": "5.3.2",
     "fflate": "0.8.3",
     "idb": "8.0.4",
     "pdfjs-dist": "6.5.438",

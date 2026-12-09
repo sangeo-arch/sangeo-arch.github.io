@@ -52,8 +52,8 @@ export async function makeThumb(blob: Blob): Promise<Blob> {
   return (await resizeToJpeg(blob, 480, 0.8)).blob;
 }
 
-const PDFJS_VERSION = '6.5.438';
-const PDFJS_CDN = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}`;
+/** pdf.js 글꼴·cMap·wasm — 바깥 CDN 이 아니라 앱 안 pdfjs/ 폴더(vite.config.ts pdfjsAssets) */
+const pdfjsBase = () => new URL('./pdfjs/', document.baseURI).href;
 
 export interface RenderedPage {
   page: number;
@@ -71,13 +71,14 @@ export async function pdfToImages(file: Blob, onProgress?: (done: number, total:
   const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
   const data = new Uint8Array(await file.arrayBuffer());
+  const base = pdfjsBase();
   const task = pdfjs.getDocument({
     data,
-    cMapUrl: `${PDFJS_CDN}/cmaps/`,
+    cMapUrl: `${base}cmaps/`,
     cMapPacked: true,
-    standardFontDataUrl: `${PDFJS_CDN}/standard_fonts/`,
-    wasmUrl: `${PDFJS_CDN}/wasm/`,
-    iccUrl: `${PDFJS_CDN}/iccs/`,
+    standardFontDataUrl: `${base}standard_fonts/`,
+    wasmUrl: `${base}wasm/`,
+    iccUrl: `${base}iccs/`,
   });
   let doc;
   try {
