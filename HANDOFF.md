@@ -15,11 +15,11 @@
 
 **알아 둘 것**
 - SAM 은 한글 주석 때문에 `PYTHONUTF8=1` 이 있어야 배포된다. 시험 점검 「시험 점검(서버 확인용)」이 dev 서버에 남는다(서버는 못 지움 — dev 라 괜찮음).
-- 전역 규칙(`AI-GLOBAL-RULES.md`)은 「배포는 데스크톱에서만」 그대로다 — 이 앱 서버는 사장님이 노트북 배포를 정함(이 저장소 문서에만 반영).
+- 전역 규칙(`AI-GLOBAL-RULES.md`)도 같은 날 바뀜(사장님 「계속 PC가 켜져 있어야 하는 무거운 작업은 데스크톱에서 하지만 가벼운 작업은 노트북에서도 할거야」): 무거운 작업은 데스크톱, 가벼운 작업·AWS 배포(사장님 허락 시)는 노트북에서도, 같은 것을 두 PC에서 동시에 배포하지 않음.
 
 **다음(사장님 승인 목록)**
 1. **공개 앱을 dev 서버로 바꾸기** = 이 가지(`build: dev`)를 main 에 합쳐 push — 그 뒤 github.io 에서 남은 확인: 실제 브라우저 CORS·로그인·사진 올리기·CSP 오류 없음(확인 1·5의 브라우저 쪽). 저장소가 `sangeo-arch.github.io` 로 옮겨진 뒤라야 서버 기능이 켜진다(다른 주소에서는 꺼짐).
-2. 6단계 prod(`sangeo-inspection-prod`) + 실기기 — prod 전에 함수 동시 실행 상한·옛 판 정리 규칙 정하기(§8 7회 🟡).
+2. 6단계 prod(`sangeo-inspection-prod`) + 실기기(사장님 허락 시 노트북에서도, 두 PC 동시 배포 금지) — prod 전에 함수 동시 실행 상한·옛 판 정리 규칙 정하기(§8 7회 🟡).
 
 ## 2026-12-09 (저녁) — 3단계 서버·대시보드 **노트북 1~4단계 만듦** (가지 `claude/server-mvp-75e9a3`, 커밋만 — push·배포 안 함, AWS 안 건드림)
 
@@ -35,7 +35,7 @@
 - 노트북 시험은 다른 세션이 5180·5183 을 쓰고 있어 개발 서버 5181, 배포 빌드 미리보기 5186 에서 했다.
 
 **다음**
-1. **데스크톱 5단계 — dev 배포**(`server/README.md` 「데스크톱에서만」): 이 가지를 데스크톱에서 받아(push는 사장님 승인 후) `sam deploy --stack-name sangeo-inspection-dev …`(바뀌는 목록 먼저 보고 `sangeo-inspection-` 아닌 이름이 보이면 멈춤) → 출력값을 `sync.config.json` `profiles.dev` 에 적고 공용 아이디 만들기 → 「dev 에서 꼭 실제로 확인할 것」 5가지(github.io 주소 CORS, 서명 주소 PUT·다른 내용 거절, HeadObject SHA-256, ID 토큰 403, CSP 오류 없음) + `sam validate`(이번에 넣은 버킷 수명 규칙).
+1. ~~데스크톱 5단계 — dev 배포~~ → 2026-12-09 노트북에서 끝남(맨 위 항목). 옛 안내: 이 가지를 데스크톱에서 받아(push는 사장님 승인 후) `sam deploy --stack-name sangeo-inspection-dev …`(바뀌는 목록 먼저 보고 `sangeo-inspection-` 아닌 이름이 보이면 멈춤) → 출력값을 `sync.config.json` `profiles.dev` 에 적고 공용 아이디 만들기 → 「dev 에서 꼭 실제로 확인할 것」 5가지(github.io 주소 CORS, 서명 주소 PUT·다른 내용 거절, HeadObject SHA-256, ID 토큰 403, CSP 오류 없음) + `sam validate`(이번에 넣은 버킷 수명 규칙).
 2. 앱 주소는 사장님 답 A `https://sangeo-arch.github.io/`(이미 `sync.config.json` `appOrigin`). 저장소를 조직 `sangeo-arch` 로 옮겨 이름을 `sangeo-arch.github.io` 로 바꾸는 일은 상위 세션 담당 — 옮긴 뒤에야 `build` 를 dev/prod 로 바꾼다(그 전 주소에서는 앱이 서버 기능을 끈다).
 3. 6단계 prod + 실기기(사장님 안드로이드) — 사장님 승인 뒤.
 
