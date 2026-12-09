@@ -8,6 +8,8 @@ export interface Project {
   updatedAt: number;
   /** 마지막으로 「PC로 보낼 파일」을 만든 시각 */
   lastExportedAt?: number;
+  /** 이름·점검일을 마지막으로 고친 시각(없으면 만든 때로 본다) — 서버·가져오기에서 옛 이름이 새 이름을 덮지 않게 */
+  metaUpdatedAt?: number;
 }
 
 /** 층 하나의 도면 그림. */
@@ -99,6 +101,8 @@ export interface Photo {
   size: number;
   takenAt: number;
   createdAt: number;
+  /** 작은 그림·촬영 시각을 나중에 고친 시각(없으면 createdAt) */
+  updatedAt?: number;
 }
 
 export interface AudioNote {

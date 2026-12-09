@@ -21,5 +21,10 @@ const cached = await page.evaluate(async () => {
 await ctx.setOffline(true);
 await page.reload();
 const h1 = await page.locator('h1').first().textContent({ timeout: 10000 });
-console.log(JSON.stringify({ controlled, cachedFiles: cached, offlineTitle: h1 }));
+// 글꼴(앱 안에 둔 Noto Sans KR)도 인터넷 없이 나오는지 — 처음 열 때 쓴 글꼴 조각은 따로 저장해 둔다
+const fontsLoaded = await page.evaluate(async () => {
+  await document.fonts.ready;
+  return [...document.fonts].filter((f) => f.status === 'loaded' && /Noto Sans KR/.test(f.family)).length;
+});
+console.log(JSON.stringify({ controlled, cachedFiles: cached, offlineTitle: h1, fontsLoaded }));
 await browser.close();

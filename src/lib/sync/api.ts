@@ -1,0 +1,69 @@
+/** 서버 API 7개를 부르는 곳(요청마다 시간 제한: API 15초, 파일 한 장 2분) */
+import type { FieldRequest, FieldResponse, FileKind, ProjectListItem, ProjectView } from '../../shared/sync-model';
+import { accessToken } from './auth';
+import { SYNC } from './config';
+import { API_TIMEOUT_MS, AuthError, FILE_TIMEOUT_MS, NetError, StatusError, fetchBody, parseJson } from './http';
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  if (!SYNC) throw new AuthError('no-server');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = await accessToken(attempt > 0);
+    const r = await fetchBody(
+      `${SYNC.apiUrl}${path}`,
+      {
+        method,
+        headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: 'no-store',
+      },
+      API_TIMEOUT_MS,
+    );
+    // 사용 토큰이 막 끝났으면 한 번 새로 받아 다시
+    if (r.status === 401 && attempt === 0) continue;
+    if (r.status === 401) throw new AuthError('unauthorized');
+    const data = parseJson(r.text);
+    if (!r.ok) throw new StatusError(r.status, String(data.error ?? ''));
+    return data as T;
+  }
+  throw new AuthError('unauthorized');
+}
+
+const p = (pid: string) => `/p/${encodeURIComponent(pid)}`;
+
+export interface UploadTicket {
+  done: boolean;
+  url?: string;
+  headers?: Record<string, string>;
+}
+
+export const api = {
+  putField: (pid: string, body: Partial<FieldRequest> & { project: FieldRequest['project'] }) => call<FieldResponse>('PUT', `${p(pid)}/field`, body),
+  uploadUrl: (pid: string, f: { kind: FileKind; id: string; sha256: string; size: number; mime: string }) => call<UploadTicket>('POST', `${p(pid)}/files/upload-url`, f),
+  done: (pid: string, f: { kind: FileKind; id: string; sha256: string; size: number }) => call<{ verified: boolean }>('POST', `${p(pid)}/files/done`, f),
+  list: () => call<{ projects: ProjectListItem[] }>('GET', '/p'),
+  get: (pid: string) => call<{ view: ProjectView }>('GET', p(pid)),
+  urls: (pid: string, files: { kind: FileKind; id: string }[]) => call<{ urls: { kind: FileKind; id: string; url: string | null }[] }>('POST', `${p(pid)}/files/urls`, { files }),
+  tags: (pid: string, body: { add?: { photoId: string; tag: string }[]; remove?: { photoId: string; tag: string }[] }) => call<{ ok: boolean }>('PATCH', `${p(pid)}/tags`, body),
+};
+
+/** 미리 서명된 주소로 파일 하나 올리기(사진 한 장 2분 제한) */
+export async function putFile(url: string, headers: Record<string, string>, blob: Blob): Promise<void> {
+  const r = await fetchBody(url, { method: 'PUT', headers, body: blob, cache: 'no-store' }, FILE_TIMEOUT_MS);
+  if (!r.ok) throw new StatusError(r.status, (r.text.match(/<Code>([^<]+)<\/Code>/) ?? [])[1] ?? 's3');
+}
+
+/** 받기 주소에서 파일을 메모리로 받는다(디스크 캐시에 남기지 않게 no-store) */
+export async function fetchFile(url: string): Promise<Blob> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), FILE_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { cache: 'no-store', signal: ctl.signal });
+    if (!res.ok) throw new StatusError(res.status, 'download');
+    return await res.blob();
+  } catch (e) {
+    if (e instanceof StatusError) throw e;
+    throw new NetError('download');
+  } finally {
+    clearTimeout(timer);
+  }
+}

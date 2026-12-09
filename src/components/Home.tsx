@@ -4,6 +4,10 @@ import { inAppBrowserName, isIos, isPersisted, isStandalone, requestPersistentSt
 import { createProject, deleteProject, listProjects, onDbChange, summarizeProject, type ProjectSummary } from '../lib/db';
 import { formatBytes, formatDate, formatDateTime, todayIso } from '../lib/naming';
 import { importProjectPackage } from '../lib/pkg';
+import { isLoggedIn, onAuthChange } from '../lib/sync/auth';
+import { SYNC } from '../lib/sync/config';
+import { forgetProject } from '../lib/sync/localdb';
+import { deleteFromPhoneOnly, kick, onSyncChange, projectSyncSummary, summaryLine, type SyncSummary } from '../lib/sync/uploader';
 import type { Project } from '../lib/types';
 import { go } from '../hooks';
 import { BottomSheet, Logo, confirmDialog, runBusy, toast } from './ui';
@@ -11,6 +15,8 @@ import { BottomSheet, Logo, confirmDialog, runBusy, toast } from './ui';
 interface Row {
   project: Project;
   summary: ProjectSummary;
+  /** 서버에 올라간 수(서버 설정이 있을 때만) */
+  sync: SyncSummary | null;
 }
 
 export function Home(props: { updateReady: boolean; onUpdate(): void }) {
@@ -20,16 +26,18 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   // 저장 공간 보존(브라우저가 공간이 모자라도 지우지 않음) 결과 — 알 수 없으면 null
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [loggedIn, setLoggedIn] = useState(isLoggedIn);
 
   const load = async () => {
     const ps = await listProjects();
-    setRows(await Promise.all(ps.map(async (project) => ({ project, summary: await summarizeProject(project.id) }))));
+    setRows(await Promise.all(ps.map(async (project) => ({ project, summary: await summarizeProject(project.id), sync: SYNC ? await projectSyncSummary(project.id) : null }))));
     setUsage(await storageEstimate());
     setPersisted(await isPersisted());
   };
   useEffect(() => {
     load();
-    return onDbChange(() => load());
+    const offs = [onDbChange(() => load()), onSyncChange(() => load()), onAuthChange((v) => setLoggedIn(v))];
+    return () => offs.forEach((off) => off());
   }, []);
 
   const onImport = async (e: Event) => {
@@ -50,7 +58,9 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
 
   const ios = isIos() && !isStandalone();
   const inApp = inAppBrowserName();
-  const pending = rows?.filter((r) => r.summary.pins > 0 && r.project.updatedAt > (r.project.lastExportedAt ?? 0)) ?? [];
+  // 서버에 들어가 있으면 「PC로 보낼 파일」 대신 올라간 수가 알려 준다
+  const syncOn = !!SYNC && loggedIn;
+  const pending = syncOn ? [] : (rows?.filter((r) => r.summary.pins > 0 && r.project.updatedAt > (r.project.lastExportedAt ?? 0)) ?? []);
 
   return (
     <div class="page">
@@ -66,7 +76,9 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         </div>
       )}
       <h1>현장 점검 기록</h1>
-      <p class="lead">도면 위에 핀을 찍고 사진·메모·녹음을 남겨요. 기록은 이 기기 안에만 저장돼요.</p>
+      <p class="lead">
+        도면 위에 핀을 찍고 사진·메모·녹음을 남겨요. {syncOn ? '와이파이에 연결되면 사무소 서버로 저절로 올라가요.' : '기록은 이 기기 안에만 저장돼요.'}
+      </p>
       {inApp ? (
         <p class="notice" style="margin-bottom:16px">
           지금은 {inApp} 안의 브라우저예요. 여기서 남긴 기록은 크롬·사파리에서 보이지 않고 지워질 수 있어요. 오른쪽 위(또는 아래) 메뉴에서 「다른 브라우저로 열기」를 눌러 주세요.
@@ -90,20 +102,31 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
       {rows === null ? (
         <p class="empty">불러오는 중…</p>
       ) : rows.length === 0 ? (
-        <p class="empty">아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.</p>
+        <>
+          <p class="empty">아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.</p>
+          {SYNC && !loggedIn && (
+            <button class="btn btn-secondary btn-block" type="button" onClick={() => go('/login')}>
+              들어가기
+            </button>
+          )}
+        </>
       ) : (
         <ul class="list">
-          {rows.map(({ project, summary }) => {
-            const unsent = summary.pins > 0 && project.updatedAt > (project.lastExportedAt ?? 0);
+          {rows.map(({ project, summary, sync }) => {
+            const unsent = !syncOn && summary.pins > 0 && project.updatedAt > (project.lastExportedAt ?? 0);
             return (
-              <li key={project.id}>
+              <li key={project.id} data-testid="project-row">
                 <button class="row-btn" type="button" onClick={() => go(`/p/${project.id}`)}>
                   <span class="main">
                     <span class="name">{project.name}</span>
                     <span class="sub num">
                       {formatDate(project.date)} · 층 {summary.sheets} · 핀 {summary.pins} · 사진 {summary.photos}장 · {formatBytes(summary.bytes)}
                     </span>
-                    {unsent ? (
+                    {syncOn && sync ? (
+                      <span class={sync.allUp ? 'sub' : 'status'} data-testid="sync-line">
+                        {summaryLine(sync)}
+                      </span>
+                    ) : unsent ? (
                       <span class="status">PC로 보낼 파일을 아직 안 만든 기록 있음</span>
                     ) : project.lastExportedAt ? (
                       <span class="sub">PC로 보낼 파일 만든 때 {formatDateTime(project.lastExportedAt)}</span>
@@ -111,6 +134,20 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                   </span>
                   <span class="go">열기 ›</span>
                 </button>
+                {SYNC && !loggedIn && (
+                  <div style="padding:0 0 12px">
+                    <button class="btn btn-secondary btn-sm" type="button" onClick={() => go('/login')}>
+                      들어가기
+                    </button>
+                  </div>
+                )}
+                {syncOn && sync?.allUp && (
+                  <div style="padding:0 0 12px">
+                    <button class="btn btn-secondary btn-sm" type="button" onClick={() => phoneOnlyDelete(project, sync)}>
+                      이 휴대폰에서만 지우기
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -183,6 +220,7 @@ function ManageList({ rows }: { rows: Row[] }) {
                 });
                 if (ok) {
                   await deleteProject(project.id);
+                  await forgetProject(project.id);
                   toast('지웠어요');
                 }
               }}
@@ -197,6 +235,25 @@ function ManageList({ rows }: { rows: Row[] }) {
       </button>
     </div>
   );
+}
+
+/** H4: 서버에 다시 물어 빠진 파일이 0 일 때만 이 휴대폰에서 지운다(서버 자료는 그대로) */
+async function phoneOnlyDelete(project: Project, sync: SyncSummary) {
+  const ok = await confirmDialog({
+    title: `「${project.name}」 점검을 이 휴대폰에서만 지울까요?`,
+    message: `서버에 사진 ${sync.photos}장이 모두 있는지 다시 확인한 뒤 이 휴대폰에서만 지워요. 서버 자료는 그대로 남고, 사무실 PC에서 계속 볼 수 있어요.`,
+    confirmLabel: '이 휴대폰에서만 지우기',
+  });
+  if (!ok) return;
+  const r = await runBusy('서버에 확인하는 중', () => deleteFromPhoneOnly(project.id));
+  if (!r) return;
+  if (r.deleted) toast('이 휴대폰에서 지웠어요. 서버에는 그대로 있어요.');
+  else if (r.reason === 'missing') {
+    toast(`서버에 빠진 파일이 ${r.count}개 있어 지우지 않았어요. 그것부터 올릴게요. 「모두 올라갔어요」가 다시 뜨면 눌러 주세요.`, true);
+    kick(true);
+  } else if (r.reason === 'offline') toast('서버에 확인하지 못해 지우지 않았어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', true);
+  else if (r.reason === 'logged-out') toast('로그인이 풀려 지우지 않았어요. 「들어가기」를 눌러 다시 들어가 주세요.', true);
+  else toast('아직 올라가지 않은 기록이 있어 지우지 않았어요.', true);
 }
 
 function CreateSheet(props: { onClose(): void }) {

@@ -1,0 +1,60 @@
+/** 들어가기(H1): 공용 아이디·비밀번호 두 칸. 한 번 들어가면 1년 유지(휴대폰엔 로그아웃 단추 없음). */
+import { useState } from 'preact/hooks';
+import { go } from '../hooks';
+import { LoginError, login } from '../lib/sync/auth';
+import { Logo, toast } from './ui';
+
+export function Login(props: { back?: string }) {
+  const [id, setId] = useState('');
+  const [pw, setPw] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    if (!id.trim() || !pw) {
+      setError('아이디와 비밀번호를 적어 주세요.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await login(id, pw);
+      toast('들어갔어요. 와이파이에서 기록이 저절로 올라가요.');
+      go(props.back ?? '/');
+    } catch (err) {
+      setError(err instanceof LoginError ? err.message : '들어가지 못했어요. 잠시 뒤에 다시 해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="page">
+      <header class="topbar" style="padding-left:0;padding-right:0">
+        <Logo />
+      </header>
+      <h1>들어가기</h1>
+      <p class="lead">사무소에서 받은 아이디와 비밀번호를 적어 주세요. 한 번 들어가면 이 기기에서는 1년 동안 그대로예요.</p>
+      <form onSubmit={submit}>
+        <label class="field">
+          <span>아이디</span>
+          <input class="input" name="username" autoComplete="username" autoCapitalize="none" spellcheck={false} value={id} onInput={(e) => setId(e.currentTarget.value)} />
+        </label>
+        <label class="field">
+          <span>비밀번호</span>
+          <input class="input" name="password" type="password" autoComplete="current-password" value={pw} onInput={(e) => setPw(e.currentTarget.value)} />
+        </label>
+        {error && (
+          <p class="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button class="btn btn-primary btn-block" style="margin-top:24px" type="submit" disabled={busy}>
+          {busy ? '들어가는 중…' : '들어가기'}
+        </button>
+      </form>
+      <button class="link" style="margin-top:16px" type="button" onClick={() => go(props.back ?? '/')}>
+        처음 화면으로
+      </button>
+    </div>
+  );
+}
