@@ -36,14 +36,18 @@ sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-
 
 - 계정 번호가 들어가는 `samconfig.toml` 은 만들지 않는다(만들면 깃 제외).
 - 배포가 끝나면 출력(Outputs)의 `ApiUrl`·`AuthUrl`·`ClientId`·`FileOrigin` 을 `../sync.config.json` 의 `profiles.dev`(또는 `prod`)에 적고, `"build"` 를 그 이름으로 바꾼다(앱 빌드에 들어가고 CSP 도 같이 바뀜). 이 값들은 비밀이 아니다(앱 안에 그대로 보임). 계정 번호·아이디·비밀번호는 적지 않는다.
-- 공용 아이디 만들기(비밀번호는 12자 이상 + 숫자, `--permanent` 로 첫 로그인 「새 비밀번호」 화면을 없앰):
+- 공용 아이디 만들기(비밀번호는 12자 이상 + 숫자, `--permanent` 로 첫 로그인 「새 비밀번호」 화면을 없앰). 비밀번호는 명령에 직접 적지 않고 물어서 받는다(PowerShell 기록 파일에 남지 않게):
 
 ```powershell
 aws cognito-idp admin-create-user --user-pool-id <UserPoolId> --username <짐작하기 어려운 아이디> --message-action SUPPRESS
-aws cognito-idp admin-set-user-password --user-pool-id <UserPoolId> --username <아이디> --password <비밀번호> --permanent
+$pw = Read-Host "비밀번호" -AsSecureString
+aws cognito-idp admin-set-user-password --user-pool-id <UserPoolId> --username <아이디> --password ([Net.NetworkCredential]::new('', $pw).Password) --permanent
+Remove-Variable pw
 ```
 
-- 휴대폰을 잃었을 때: 비밀번호 바꾸기(위 두 번째 줄) + 모든 기기 로그아웃 `aws cognito-idp admin-user-global-sign-out --user-pool-id <UserPoolId> --username <아이디>` (30분 안에 끊김, 모두 다시 들어감).
+- 휴대폰을 잃었을 때: 비밀번호 바꾸기(위 `Read-Host` 두 줄) + 모든 기기 로그아웃 `aws cognito-idp admin-user-global-sign-out --user-pool-id <UserPoolId> --username <아이디>` (30분 안에 끊김, 모두 다시 들어감).
+- 공용 아이디가 지워졌을 때(로그인한 기기는 그 아이디를 스스로 지울 수 있다 — 공용 아이디의 한계, 설계 §4-4): 위 「만들기」를 같은 아이디로 다시 하면 된다. 서버 자료는 아이디에 묶여 있지 않아 그대로.
+- 기록이 잘못 덮였거나 숨겨졌을 때(아이디를 가진 사람은 기록을 덮을 수 있다 — 서버 파일은 못 지움): 표는 35일 되돌리기(PITR)로 그 전 시각의 **새 표**로 복구한 뒤 비교해 옮긴다(`aws dynamodb restore-table-to-point-in-time`). 원본 사진·녹음은 버킷에 그대로 있다.
 
 ## dev 에서 꼭 실제로 확인할 것(노트북 가짜 서버로는 못 보는 것)
 

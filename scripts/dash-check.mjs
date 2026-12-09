@@ -22,7 +22,7 @@ const check = (name, ok, detail = '') => {
   console.log(ok ? '  통과' : '  실패', name, detail === '' ? '' : `— ${detail}`);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const T = (path) => fetch(`${FAKE}/__test/${path}`, { method: 'POST' }).then((r) => r.json());
+const T = (path) => fetch(`${FAKE}/__test/${path}`, { method: 'POST', headers: { 'x-fake-test': '1' } }).then((r) => r.json());
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const seen = (loc, ms = 5000) => loc.first().waitFor({ state: 'visible', timeout: ms }).then(() => true, () => false);
 

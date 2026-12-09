@@ -2,7 +2,7 @@
  * 휴대폰이 가진 실제 파일 목록과 해시. 「남은 것」 = 이 목록 중 서버 확인 기록에 없는 것(따로 대기열 없음).
  * 사진·녹음은 원본이 안 바뀌므로 (종류, id) 로, 작은 그림은 크기로, 도면만 해시로(updatedAt 마다) 같은지 본다.
  */
-import { MAX_BYTES, type FileKind } from '../../shared/sync-model';
+import { MAX_BYTES, isId, type FileKind } from '../../shared/sync-model';
 import { isNoPlan, type ProjectData } from '../types';
 import { getHashes, putHash, type HashMemo, type VerifiedFile } from './localdb';
 
@@ -32,8 +32,8 @@ export function localFiles(d: ProjectData): LocalFile[] {
   return out;
 }
 
-/** 서버에 보낼 수 있는 크기인가(0 이거나 상한 넘으면 「남음」에 남는다 — 지우기도 막힘) */
-export const sendable = (f: Pick<LocalFile, 'kind' | 'size'>): boolean => f.size > 0 && f.size <= MAX_BYTES[f.kind];
+/** 서버에 보낼 수 있는가(0 이거나 상한 넘거나 id 가 서버 규칙에 안 맞으면 「남음」에 남는다 — 지우기도 막힘) */
+export const sendable = (f: Pick<LocalFile, 'kind' | 'size' | 'id'>): boolean => f.size > 0 && f.size <= MAX_BYTES[f.kind] && isId(f.id);
 
 export const hashKey = (pid: string, f: Pick<LocalFile, 'kind' | 'id'>) => `${pid}|${f.kind}|${f.id}`;
 

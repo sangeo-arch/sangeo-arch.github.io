@@ -83,5 +83,7 @@
 - PDF 도면의 글꼴·cMap·wasm 은 앱 안 `pdfjs/` 에서 받고 **처음 쓸 때 저장**한다(크기가 커서 미리 다 받지 않음) → 한 번도 PDF를 안 넣어 본 휴대폰은 첫 PDF를 인터넷이 될 때 넣는다(스캔 PDF는 대부분 괜찮음).
 - 바깥 CDN 은 쓰지 않는다(보안 규칙 CSP 가 막음). 글꼴은 `@fontsource-variable/noto-sans-kr`. 서비스 워커가 붙기 전에 받은 글꼴은 `main.tsx` `keepUsedFonts()` 가 저장(안 하면 처음 연 휴대폰이 오프라인에서 글꼴 없음).
 - 노트북 시험 포트(5180·5183)를 다른 세션이 쓰고 있으면 Vite 가 다음 번호로 뜬다 → 그 주소를 `sync.config.json` `fakeAllowedOrigins` 에 더하고 가짜 서버를 다시 켠다. `npm run fake-server` 를 멈춰도 안쪽 node 가 남을 수 있다 → `node server/run-fake.mjs` 로 직접 켜고, 남은 것은 `/__test/stats` 로 확인.
+- 가짜 서버의 시험 조종(`/__test/*`)은 머리말 `x-fake-test: 1` 이 있어야 받는다(브라우저 페이지가 몰래 부르지 못하게) — 시험 스크립트에서 부를 때 꼭 붙인다.
+- `sync.config.json` 에 적은 앱 주소(`appOrigin`, 가짜 서버면 `fakeAllowedOrigins`)가 아닌 곳에서 앱을 열면 서버 기능이 꺼진다(「서버가 설정되어 있지 않아요」) — 시험 주소가 바뀌면 거기에 더한다.
 - Playwright `isVisible({ timeout })` 은 기다리지 않는다 → `waitFor` 로 기다리는 도우미(`seen()`)를 쓴다.
 - pdf.js 6 에는 `isEvalSupported` 옵션이 없다(eval 을 안 씀).

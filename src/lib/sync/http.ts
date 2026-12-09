@@ -13,9 +13,20 @@ export class StatusError extends Error {
 }
 /** 로그인이 풀림(다시 들어가야 함) */
 export class AuthError extends Error {}
+/** 사진 저장소(S3)가 올리기를 받지 않음 — 느린 연결·주소 만료 등이 많아 「잠깐 오류」로 다룬다(점검을 건너뛰지 않음) */
+export class FileStoreError extends Error {
+  constructor(
+    public status: number,
+    public code = '',
+  ) {
+    super(`S3 ${status} ${code}`);
+  }
+}
 
 export const API_TIMEOUT_MS = 15_000;
 export const FILE_TIMEOUT_MS = 120_000;
+/** 파일 한 장 시간 제한: 2분 + 초당 100KB 로 보낼 시간(큰 도면·녹음이 느린 와이파이에서 영영 실패하지 않게) */
+export const fileTimeoutMs = (size: number): number => FILE_TIMEOUT_MS + Math.ceil(size / 100);
 
 /** 응답 본문까지 시간 안에 받는다 */
 export async function fetchBody(url: string, init: RequestInit, ms: number): Promise<{ status: number; ok: boolean; text: string; headers: Headers }> {

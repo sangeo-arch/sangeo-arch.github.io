@@ -12,6 +12,7 @@
  * 서버는 파일을 지우지 않는다(권한도 없음). 서버 기록(로그)에 메모·설명 글을 남기지 않는다.
  */
 import {
+  DEC_MAX,
   FILE_KINDS,
   InputError,
   MAX_BYTES,
@@ -211,7 +212,7 @@ async function refreshCounts(deps: Deps, pid: string): Promise<void> {
 // ── PUT /p/{pid}/field ─────────────────────────────────────
 async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldResponse> {
   const now = deps.now();
-  const { req, dropped } = parseFieldRequest(body, pid, now);
+  const { req, dropped, altered } = parseFieldRequest(body, pid, now);
   const { store } = deps;
   const pk = pkOf(pid);
   const bySk = new Map((await store.query(pk)).map((i) => [i.SK, i]));
@@ -233,7 +234,9 @@ async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldRe
   for (const t of req.tombstones) tasks.push(() => upsert(store, pk, `T#${t.id}`, bySk.get(`T#${t.id}`), t, mergeTomb));
   for (const f of req.files) {
     const dec = decEntry(f.size, f.mime);
-    if (!bySk.get(fileSk(f.kind, f.id))?.dec?.includes(dec))
+    const decs = bySk.get(fileSk(f.kind, f.id))?.dec ?? [];
+    // 알린 판은 파일마다 DEC_MAX 개까지(끝없이 늘려 저장 공간을 키우지 못하게)
+    if (!decs.includes(dec) && decs.length < DEC_MAX)
       tasks.push(async () => {
         await store.update(pk, fileSk(f.kind, f.id), { add: { dec: [dec] } });
       });
@@ -249,6 +252,12 @@ async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldRe
       const ok = bySk.get(sk)?.ok;
       // 도면은 같은 층이 그림을 바꿀 수 있어 해시까지 맞아야 한다
       let m = f.kind === 'sheet' && !f.sha256 ? null : okMatch(ok, f.size, f.sha256);
+      // 지우기 전 확인: 도면은 서버의 층 기록이 가리키는 그림이 바로 이 그림이어야 한다
+      if (m && req.verify && f.kind === 'sheet') {
+        const sd = (await store.get(pk, `S#${f.id}`))?.d;
+        const planSha = sd ? (JSON.parse(sd) as StoredSheet).plan?.sha256 : undefined;
+        if (planSha !== f.sha256) m = null;
+      }
       if (m && req.verify) {
         const h = await deps.files.head(fileKey(pid, f.kind, f.id, m.sha256));
         if (!h || h.size !== m.size || h.sha256b64 !== hexToBase64(m.sha256)) {
@@ -260,7 +269,7 @@ async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldRe
     }),
   );
   await refreshCounts(deps, pid);
-  return { missing, dropped, serverTime: now };
+  return { missing, dropped, altered, serverTime: now };
 }
 
 function fileArgs(body: unknown): { kind: FileKind; id: string; sha256: string; size: number; raw: Record<string, unknown> } {
@@ -275,6 +284,16 @@ function fileArgs(body: unknown): { kind: FileKind; id: string; sha256: string; 
   return { kind, id: b.id, sha256: b.sha256, size, raw: b };
 }
 
+/**
+ * 사진·녹음 원본은 바뀌지 않는다 → 한 번 확인된 뒤에는 다른 내용을 받지 않는다
+ * (아이디를 가진 사람이 같은 사진 자리에 다른 그림을 끼워 넣지 못하게). 도면·작은 그림은 바뀔 수 있어 그대로.
+ */
+function checkSameContent(kind: FileKind, ok: readonly string[] | undefined, sha256: string): void {
+  if (kind !== 'photo' && kind !== 'audio') return;
+  const shas = (ok ?? []).map((e) => parseOk(e)?.sha256).filter(Boolean);
+  if (shas.length && !shas.includes(sha256)) throw new HttpError(409, 'conflict');
+}
+
 // ── POST /p/{pid}/files/upload-url ─────────────────────────
 async function uploadUrl(deps: Deps, pid: string, body: unknown) {
   const { kind, id, sha256, size, raw } = fileArgs(body);
@@ -283,7 +302,15 @@ async function uploadUrl(deps: Deps, pid: string, body: unknown) {
   // 현장 기록으로 먼저 알린 파일만(모르는 파일을 마구 올려 비용이 나가지 않게)
   if (!it?.dec?.includes(decEntry(size, mime))) throw new HttpError(409, 'undeclared');
   if (it.ok?.includes(okEntry(sha256, size))) return { done: true };
-  const { url, headers } = await deps.files.presignPut(fileKey(pid, kind, id, sha256), { contentType: mime, sha256b64: hexToBase64(sha256), size });
+  checkSameContent(kind, it.ok, sha256);
+  // 이미 올라와 있으면(PUT 은 됐는데 확인이 끊긴 경우) 다시 올리지 않고 바로 확인 — 같은 판이 쌓이지 않게
+  const key = fileKey(pid, kind, id, sha256);
+  const h = await deps.files.head(key);
+  if (h && h.size === size && h.sha256b64 === hexToBase64(sha256)) {
+    await deps.store.update(pkOf(pid), fileSk(kind, id), { add: { ok: [okEntry(sha256, size)] } });
+    return { done: true };
+  }
+  const { url, headers } = await deps.files.presignPut(key, { contentType: mime, sha256b64: hexToBase64(sha256), size });
   return { done: false, url, headers, expiresIn: 900 };
 }
 
@@ -293,6 +320,7 @@ async function fileDone(deps: Deps, pid: string, body: unknown) {
   const sk = fileSk(kind, id);
   const it = await deps.store.get(pkOf(pid), sk);
   if (!it?.dec?.some((d) => d.startsWith(`${size}:`))) throw new HttpError(409, 'undeclared');
+  if (!it.ok?.includes(okEntry(sha256, size))) checkSameContent(kind, it.ok, sha256);
   const h = await deps.files.head(fileKey(pid, kind, id, sha256));
   if (!h) throw new HttpError(409, 'absent');
   if (h.size !== size || h.sha256b64 !== hexToBase64(sha256)) throw new HttpError(409, 'mismatch');

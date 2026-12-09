@@ -18,13 +18,26 @@ const cached = await page.evaluate(async () => {
   const c = await caches.open(keys.find((k) => k.startsWith('inspect-app-')));
   return (await c.keys()).length;
 });
+// 처음 열 때 받은 글꼴 조각이 저장될 때까지(main.tsx keepUsedFonts) — 바로 끊으면 저장 전이라 시험이 흔들린다
+const fontsCached = await page.evaluate(async () => {
+  await document.fonts.ready;
+  const want = performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.endsWith('.woff2'));
+  for (let i = 0; i < 50; i++) {
+    const c = await caches.open('inspect-extra');
+    const have = new Set((await c.keys()).map((r) => r.url));
+    if (want.every((u) => have.has(u))) return want.length;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return -1;
+});
 await ctx.setOffline(true);
 await page.reload();
 const h1 = await page.locator('h1').first().textContent({ timeout: 10000 });
 // 글꼴(앱 안에 둔 Noto Sans KR)도 인터넷 없이 나오는지 — 처음 열 때 쓴 글꼴 조각은 따로 저장해 둔다
 const fontsLoaded = await page.evaluate(async () => {
   await document.fonts.ready;
-  return [...document.fonts].filter((f) => f.status === 'loaded' && /Noto Sans KR/.test(f.family)).length;
+  const faces = [...document.fonts].filter((f) => /Noto Sans KR/.test(f.family));
+  return { loaded: faces.filter((f) => f.status === 'loaded').length, error: faces.filter((f) => f.status === 'error').length };
 });
-console.log(JSON.stringify({ controlled, cachedFiles: cached, offlineTitle: h1, fontsLoaded }));
+console.log(JSON.stringify({ controlled, cachedFiles: cached, fontsCached, offlineTitle: h1, fontsLoaded }));
 await browser.close();

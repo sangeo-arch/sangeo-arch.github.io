@@ -6,13 +6,13 @@
  * 따로 대기열은 없다: 남은 것 = 휴대폰의 실제 파일 중 확인 기록에 없는 것.
  */
 import { FIELD_BATCH, type FieldRequest, type FieldResponse, type FileKind, type WireFile, type WireProject } from '../../shared/sync-model';
-import { deleteProject, getProject, listProjects, listTombstones, loadProjectData, onDbChange } from '../db';
+import { deleteProject, listProjects, listTombstones, loadProjectData, onDbChange } from '../db';
 import type { ProjectData, Tombstone } from '../types';
 import { api, putFile, type UploadTicket } from './api';
 import { accessToken, isLoggedIn, onAuthChange } from './auth';
 import { SYNC, serverKey } from './config';
 import { getHashes, hashOf, isVerified, knownHash, localFiles, sendable, type LocalFile } from './files';
-import { AuthError, StatusError } from './http';
+import { AuthError, NetError, StatusError } from './http';
 import { forgetProject, getState, markVerified, setFieldSynced, unmarkVerified, verifiedFiles } from './localdb';
 
 /** 서버와 말하는 부분(시험에서 바꿔 끼움) */
@@ -43,6 +43,8 @@ function wireItems(d: ProjectData, tombs: Tombstone[], sheetSha: Map<string, str
   for (const s of d.sheets) {
     const kind = s.kind === 'noplan' ? 'noplan' : 'plan';
     const sha = sheetSha.get(s.id);
+    // 그림을 읽지 못해 해시가 없는 도면 기록은 보내지 않는다(서버의 「지금 도면」을 지우지 않게) — 「기록 남음」으로 남음
+    if (kind === 'plan' && !sha) continue;
     out.push(['sheets', { id: s.id, name: s.name, order: s.order, kind, mime: s.mime, width: s.width, height: s.height, ...(sha ? { sha256: sha } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt }]);
   }
   for (const p of d.pins)
@@ -83,7 +85,7 @@ export interface SyncResult {
   startedAt: number;
   /** 서버가 없다고 한 파일 수(이번에 올리기 전) */
   missing: number;
-  /** 서버가 모양이 틀려 받지 않은 항목 수 — 0 이 아니면 「모두 올라갔어요」가 안 뜬다 */
+  /** 서버가 받지 않았거나(모양 틀림) 잘라서 받은(글자 길이) 항목 수, 보내지 못한 도면 기록 수 — 0 이 아니면 「모두 올라갔어요」가 안 뜬다 */
   dropped: number;
   /** 휴대폰에 있지만 아직 확인 안 된 파일 수(이번에 올린 뒤) */
   left: number;
@@ -112,7 +114,8 @@ export async function syncProject(pid: string, client: SyncClient, opts: SyncOpt
   const state = await getState(server, pid);
   const unsendable = files.filter((f) => !sendable(f)).length;
   const notVerified = () => files.filter((f) => !isVerified(verified, memo, pid, f));
-  if (!opts.verify && (state?.fieldSyncedAt ?? -1) >= startedAt && notVerified().length === 0)
+  // 보낼 수 없는 파일 때문에 매번 기록 전체를 다시 보내지 않게, 건너뛰기 판단에서는 뺀다
+  if (!opts.verify && (state?.fieldSyncedAt ?? -1) >= startedAt && notVerified().filter(sendable).length === 0)
     return { startedAt, missing: 0, dropped: 0, left: 0, unsendable, uploaded: 0, skipped: true };
 
   // 1) 현장 기록 + 파일 목록. 평소엔 이미 확인된 파일은 목록에서 뺀다(서버는 지우지 않으므로). 확인할 땐 전부.
@@ -124,10 +127,10 @@ export async function syncProject(pid: string, client: SyncClient, opts: SyncOpt
   const tombs = await listTombstones(pid);
   const project = wireProject(d);
   const missing = new Set<string>();
-  let dropped = 0;
+  let dropped = d.sheets.filter((s) => s.kind !== 'noplan' && !sheetSha.has(s.id)).length;
   for (const req of batches(project, wireItems(d, tombs, sheetSha, wireFiles), !!opts.verify)) {
     const r = await client.putField(pid, req);
-    dropped += r.dropped;
+    dropped += r.dropped + (r.altered ?? 0);
     for (const m of r.missing) missing.add(fkey(m));
   }
   // 서버가 가졌다고 한 파일은 기억, 없다고 한 파일은 기억에서 뺀다(서버에서 사라진 것도 다시 올리게)
@@ -147,8 +150,11 @@ export async function syncProject(pid: string, client: SyncClient, opts: SyncOpt
   if (queue.length) {
     let next = 0;
     let failure: unknown = null;
+    // 한 장이 안 돼도 나머지는 계속 올린다. 로그인이 풀렸거나 연달아 3장 실패(연결 끊김 등)면 멈춘다
+    let streak = 0;
+    let stop = false;
     const worker = async () => {
-      while (failure === null && next < queue.length) {
+      while (!stop && next < queue.length) {
         if (opts.canUpload && !opts.canUpload()) return;
         const f = queue[next++];
         try {
@@ -156,8 +162,11 @@ export async function syncProject(pid: string, client: SyncClient, opts: SyncOpt
             uploaded++;
             opts.onProgress?.();
           }
+          streak = 0;
         } catch (e) {
           failure ??= e;
+          streak++;
+          if (e instanceof AuthError || streak >= 3) stop = true;
         }
       }
     };
@@ -251,10 +260,8 @@ export async function deleteFromPhoneOnly(pid: string, client: SyncClient = http
     if (!r) return { deleted: true };
     if (r.missing > 0) return { deleted: false, reason: 'missing', count: r.missing };
     if (r.dropped > 0 || r.unsendable > 0 || r.left > 0) return { deleted: false, reason: 'left' };
-    // 확인하는 사이에 새 기록·사진이 생겼으면 지우지 않는다
-    const now = await getProject(pid);
-    if (!now || now.updatedAt !== r.startedAt) return { deleted: false, reason: 'changed' };
-    await deleteProject(pid);
+    // 확인하는 사이에 새 기록·사진이 생겼으면 지우지 않는다(확인과 지우기를 한 거래로 — 다른 탭에서 고쳐도)
+    if (!(await deleteProject(pid, { ifUpdatedAt: r.startedAt }))) return { deleted: false, reason: 'changed' };
     await forgetProject(pid);
     return { deleted: true };
   });
@@ -279,8 +286,10 @@ let running = false;
 let again = false;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let failures = 0;
-/** 서버가 받지 않는 점검(4xx) — 그 점검이 바뀔 때까지 건너뛴다 */
+/** 서버가 받지 않는 점검(API 4xx) — 그 점검이 바뀌거나 연결·화면이 바뀔 때까지 건너뛴다 */
 const skipped = new Map<string, number>();
+/** 최근에 실패한 점검 → 다음엔 맨 뒤로(파일 하나가 막혀도 다른 점검은 올라가게) */
+const failedAt = new Map<string, number>();
 
 // 엔진과 「이 휴대폰에서만 지우기」가 같이 돌지 않게
 let chain: Promise<unknown> = Promise.resolve();
@@ -354,6 +363,7 @@ export function startSync(): void {
 export function kick(fresh: boolean): void {
   if (fresh) {
     failures = 0;
+    skipped.clear();
     clearTimeout(retryTimer);
     retryTimer = undefined;
   } else if (retryTimer) return;
@@ -391,24 +401,31 @@ async function runLoop() {
 }
 
 async function runAll() {
-  // 최근에 고친 점검부터
-  const ps = (await listProjects()).sort((a, b) => b.updatedAt - a.updatedAt);
+  // 최근에 고친 점검부터. 방금 실패한 점검은 뒤로
+  const ps = (await listProjects()).sort((a, b) => (failedAt.get(a.id) ?? 0) - (failedAt.get(b.id) ?? 0) || b.updatedAt - a.updatedAt);
+  let firstError: unknown = null;
   for (const p of ps) {
-    if (!canUpload()) return;
+    if (!canUpload()) break;
     if (skipped.get(p.id) === p.updatedAt) continue;
     try {
       await syncProject(p.id, httpClient, { canUpload, onUploading: holdScreen, onProgress: emitSoon });
       skipped.delete(p.id);
+      failedAt.delete(p.id);
     } catch (e) {
+      if (e instanceof AuthError) throw e;
       // 이 점검만 서버가 받지 않음(모양 틀림 등) → 바뀔 때까지 건너뛰고 다른 점검은 계속
       if (e instanceof StatusError && e.status >= 400 && e.status < 500 && ![401, 408, 409, 429].includes(e.status)) {
         skipped.set(p.id, p.updatedAt);
         continue;
       }
-      throw e;
+      // 그 밖의 오류도 다른 점검은 계속 올리고, 끝나고 잠시 뒤 다시(인터넷이 끊겼으면 바로 멈춤)
+      failedAt.set(p.id, Date.now());
+      firstError ??= e;
+      if (e instanceof NetError && typeof navigator !== 'undefined' && navigator.onLine === false) break;
     }
     emitSoon();
   }
+  if (firstError !== null) throw firstError;
 }
 
 /** 시험용: 엔진 상태 */

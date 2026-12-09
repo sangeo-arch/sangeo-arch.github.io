@@ -2,7 +2,7 @@
 import type { FieldRequest, FieldResponse, FileKind, ProjectListItem, ProjectView } from '../../shared/sync-model';
 import { accessToken } from './auth';
 import { SYNC } from './config';
-import { API_TIMEOUT_MS, AuthError, FILE_TIMEOUT_MS, NetError, StatusError, fetchBody, parseJson } from './http';
+import { API_TIMEOUT_MS, AuthError, FILE_TIMEOUT_MS, FileStoreError, NetError, StatusError, fetchBody, fileTimeoutMs, parseJson } from './http';
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (!SYNC) throw new AuthError('no-server');
@@ -46,10 +46,10 @@ export const api = {
   tags: (pid: string, body: { add?: { photoId: string; tag: string }[]; remove?: { photoId: string; tag: string }[] }) => call<{ ok: boolean }>('PATCH', `${p(pid)}/tags`, body),
 };
 
-/** 미리 서명된 주소로 파일 하나 올리기(사진 한 장 2분 제한) */
+/** 미리 서명된 주소로 파일 하나 올리기(사진 한 장 2분 + 크기만큼) */
 export async function putFile(url: string, headers: Record<string, string>, blob: Blob): Promise<void> {
-  const r = await fetchBody(url, { method: 'PUT', headers, body: blob, cache: 'no-store' }, FILE_TIMEOUT_MS);
-  if (!r.ok) throw new StatusError(r.status, (r.text.match(/<Code>([^<]+)<\/Code>/) ?? [])[1] ?? 's3');
+  const r = await fetchBody(url, { method: 'PUT', headers, body: blob, cache: 'no-store' }, fileTimeoutMs(blob.size));
+  if (!r.ok) throw new FileStoreError(r.status, (r.text.match(/<Code>([^<]+)<\/Code>/) ?? [])[1] ?? 's3');
 }
 
 /** 받기 주소에서 파일을 메모리로 받는다(디스크 캐시에 남기지 않게 no-store) */

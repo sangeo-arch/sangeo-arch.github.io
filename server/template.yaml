@@ -41,6 +41,15 @@ Resources:
               SSEAlgorithm: AES256
       VersioningConfiguration:
         Status: Enabled
+      # 같은 자리(해시 경로)에 같은 내용을 다시 올려 생긴 옛 판만 30일 뒤 정리한다.
+      # 가장 최근 옛 판 1개는 늘 남긴다 → 누가 지워도(지움 표시) 원본은 남음.
+      LifecycleConfiguration:
+        Rules:
+          - Id: drop-duplicate-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+              NewerNoncurrentVersions: 1
       CorsConfiguration:
         CorsRules:
           - AllowedOrigins: !Ref AllowedOrigins

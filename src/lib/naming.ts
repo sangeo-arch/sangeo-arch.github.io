@@ -66,12 +66,15 @@ const AUDIO_EXT: Record<string, string> = {
   'video/mp4': 'm4a',
 };
 
+/** 형식을 모를 때 원래 파일 이름에서 가져와도 되는 확장자(그림·소리만 — 실행 파일 이름이 되지 않게) */
+const SAFE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif', 'm4a', 'mp4', 'aac', 'webm', 'ogg', 'oga', 'mp3', 'wav']);
+
 export function extFromMime(mime: string, fallbackName = ''): string {
   const base = (mime || '').split(';')[0].trim().toLowerCase();
   if (IMAGE_EXT[base]) return IMAGE_EXT[base];
   if (AUDIO_EXT[base]) return AUDIO_EXT[base];
   const m = fallbackName.match(/\.([a-z0-9]{1,5})$/i);
-  if (m) return m[1].toLowerCase();
+  if (m && SAFE_EXT.has(m[1].toLowerCase())) return m[1].toLowerCase();
   if (base.startsWith('audio/')) return 'webm';
   return 'jpg';
 }

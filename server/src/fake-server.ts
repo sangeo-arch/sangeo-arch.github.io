@@ -80,10 +80,10 @@ function send(res: ServerResponse, status: number, body: unknown, headers: Recor
   res.writeHead(status, { 'content-type': isBuf ? 'application/octet-stream' : 'application/json', ...headers });
   res.end(isBuf ? body : JSON.stringify(body));
 }
-function cors(req: IncomingMessage, res: ServerResponse, any = false) {
+/** 노트북 시험 주소(fakeAllowedOrigins)에서 연 페이지만 — 다른 사이트가 시험 자료를 읽지 못하게 */
+function cors(req: IncomingMessage, res: ServerResponse) {
   const origin = req.headers.origin;
-  if (any) res.setHeader('access-control-allow-origin', '*');
-  else if (origin && ORIGINS.has(origin)) {
+  if (origin && ORIGINS.has(origin)) {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('vary', 'Origin');
   }
@@ -231,7 +231,9 @@ createServer(async (req, res) => {
     const path = u.pathname;
     const isAuth = path === AUTH_PATH || path === AUTH_PATH.replace(/\/$/, '');
     const isTest = path.startsWith('/__test/');
-    cors(req, res, isAuth || isTest);
+    // 시험 조종은 시험 스크립트(node)만: 브라우저 페이지는 보낼 수 없는 머리말을 요구한다
+    if (isTest && req.headers['x-fake-test'] !== '1') return send(res, 403, { message: 'test header required' });
+    cors(req, res);
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
       return res.end();

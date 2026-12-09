@@ -29,6 +29,13 @@ export const FILE_KINDS: readonly FileKind[] = ['photo', 'thumb', 'audio', 'shee
 const MB = 1024 * 1024;
 /** 파일 크기 상한 — 넘는 파일은 올리지 않고 「남음」 수에 남는다(「PC로 보낼 파일」로 옮김) */
 export const MAX_BYTES: Record<FileKind, number> = { photo: 50 * MB, thumb: 50 * MB, audio: 50 * MB, sheet: 100 * MB };
+/**
+ * 글자 길이 상한(서버가 자른다). 넉넉하게 두어 실제 입력은 넘지 않고, 넘으면 응답 altered 로 알려
+ * 휴대폰은 「기록 남음」으로 남긴다(잘린 채로 휴대폰 원본을 지우지 않게 — 2026-12-09 검토).
+ */
+export const TEXT_MAX = { projectName: 200, sheetName: 200, location: 500, memo: 20000, place: 50, reason: 2000, measures: 50, measureName: 50, measureValue: 50, measureUnit: 20, origName: 300 } as const;
+/** 파일 하나에 휴대폰이 알릴 수 있는 판(크기·형식) 수 — 끝없이 늘지 않게 */
+export const DEC_MAX = 20;
 
 /** 그림·소리 형식 — 「PC로 보낼 파일」(pkg.ts)과 서버가 같이 쓴다. 목록에 없으면 application/octet-stream */
 export const IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif']);
@@ -180,6 +187,8 @@ export interface FieldResponse {
   missing: { kind: FileKind; id: string }[];
   /** 모양이 틀려 받지 않은 항목 수 */
   dropped: number;
+  /** 받았지만 글자가 길어 잘렸거나 값이 틀려 바뀐 항목 수 — 0 이 아니면 휴대폰은 「기록 남음」(지우기 막힘) */
+  altered: number;
   serverTime: number;
 }
 
@@ -206,11 +215,18 @@ export function clampTime(v: unknown, now: number): number {
  * PUT /p/{pid}/field 본문 검사. 점검 id 가 틀리면 요청 전체를 거절하고,
  * 항목 하나의 모양이 틀리면 그것만 빼고(dropped) 나머지는 받는다 — 한 장 때문에 영영 못 올리는 일이 없게.
  */
-export function parseFieldRequest(body: unknown, pid: string, now: number): { req: FieldRequest; dropped: number } {
+export function parseFieldRequest(body: unknown, pid: string, now: number): { req: FieldRequest; dropped: number; altered: number } {
   if (!isObj(body) || !isObj(body.project)) throw new InputError('project');
   const p = body.project;
   if (p.id !== pid || !isId(pid)) throw new InputError('project.id');
   let dropped = 0;
+  let altered = 0;
+  /** 사람이 적은 글: 길면 자르고 「바뀜」으로 센다 */
+  const txt = (v: unknown, max: number): string => {
+    if (typeof v !== 'string') return '';
+    if (v.length > max) altered += 1;
+    return v.slice(0, max);
+  };
   const list = <T>(v: unknown, f: (x: Record<string, unknown>) => T | null): T[] => {
     if (v === undefined) return [];
     if (!Array.isArray(v)) throw new InputError('list');
@@ -228,8 +244,8 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
   const createdAt = t(p.createdAt);
   const project: WireProject = {
     id: pid,
-    name: str(p.name, 200),
-    date: /^\d{4}-\d{2}-\d{2}$/.test(str(p.date, 10)) ? (p.date as string) : '',
+    name: txt(p.name, TEXT_MAX.projectName),
+    date: typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : (p.date ? (altered++, '') : ''),
     createdAt,
     updatedAt: t(p.updatedAt),
     metaUpdatedAt: p.metaUpdatedAt === undefined ? createdAt : t(p.metaUpdatedAt),
@@ -239,7 +255,7 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
     const noplan = s.kind === 'noplan';
     return {
       id: s.id,
-      name: str(s.name, 40),
+      name: txt(s.name, TEXT_MAX.sheetName),
       order: Math.round(num(s.order)),
       kind: noplan ? 'noplan' : 'plan',
       mime: noplan ? '' : fileMime('sheet', s.mime),
@@ -258,16 +274,24 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
       number: Math.max(1, Math.round(num(x.number, 1))),
       x: clamp01(num(x.x, 0.5)),
       y: clamp01(num(x.y, 0.5)),
-      location: str(x.location, 200),
-      memo: str(x.memo, 5000),
+      location: txt(x.location, TEXT_MAX.location),
+      memo: txt(x.memo, TEXT_MAX.memo),
       createdAt: t(x.createdAt),
       updatedAt: t(x.updatedAt),
     };
-    if (typeof x.place === 'string') pin.place = str(x.place, 20);
+    if (typeof x.place === 'string') pin.place = txt(x.place, TEXT_MAX.place);
     if (METHOD_VALUES.has(x.method as CheckMethod)) pin.method = x.method as CheckMethod;
-    if (typeof x.reason === 'string') pin.reason = str(x.reason, 500);
-    if (Array.isArray(x.measures))
-      pin.measures = x.measures.slice(0, 30).map((m) => (isObj(m) ? { name: str(m.name, 30), value: str(m.value, 30), unit: str(m.unit, 10) } : { name: '', value: '', unit: '' }));
+    if (typeof x.reason === 'string') pin.reason = txt(x.reason, TEXT_MAX.reason);
+    if (Array.isArray(x.measures)) {
+      if (x.measures.length > TEXT_MAX.measures) altered += 1;
+      pin.measures = x.measures.slice(0, TEXT_MAX.measures).map((m) => {
+        if (!isObj(m)) {
+          altered += 1;
+          return { name: '', value: '', unit: '' };
+        }
+        return { name: txt(m.name, TEXT_MAX.measureName), value: txt(m.value, TEXT_MAX.measureValue), unit: txt(m.unit, TEXT_MAX.measureUnit) };
+      });
+    }
     return pin;
   });
   const photos = list<WirePhoto>(body.photos, (x) => {
@@ -277,7 +301,7 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
       id: x.id,
       pinId: x.pinId,
       mime: fileMime('photo', x.mime),
-      origName: str(x.origName, 200),
+      origName: str(x.origName, TEXT_MAX.origName),
       size: Math.max(0, Math.round(num(x.size))),
       takenAt: t(x.takenAt),
       createdAt: created,
@@ -300,7 +324,7 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
     if (!Number.isInteger(size) || size <= 0 || size > MAX_BYTES[kind]) return null;
     return { kind, id: x.id, size, mime: fileMime(kind, x.mime), ...(isSha(x.sha256) ? { sha256: x.sha256 } : {}) };
   });
-  return { req: { project, sheets, pins, photos, audios, tombstones, files, verify: body.verify === true }, dropped };
+  return { req: { project, sheets, pins, photos, audios, tombstones, files, verify: body.verify === true }, dropped, altered };
 }
 
 // ── 서버에 저장하는 모양 ───────────────────────────────────
@@ -350,6 +374,12 @@ function later<T>(a: T | undefined, b: T, at: (x: T) => number): T {
   return cmp(stable(b), stable(a)) > 0 ? b : a;
 }
 const minPos = (a: number, b: number) => (a > 0 && b > 0 ? Math.min(a, b) : Math.max(a, b));
+/** 도면 그림: 늦은 쪽, 같은 시각이면 해시가 있는 쪽(해시 없는 기록이 해시를 지우지 못하게) */
+function laterPlan(a: PlanPart, b: PlanPart): PlanPart {
+  if (a.at !== b.at) return a.at > b.at ? a : b;
+  if (!!a.sha256 !== !!b.sha256) return a.sha256 ? a : b;
+  return later(a, b, (x) => x.at);
+}
 
 export function mergeProject(a: StoredProject | undefined, b: StoredProject): StoredProject {
   if (!a) return b;
@@ -367,7 +397,7 @@ export function mergeProject(a: StoredProject | undefined, b: StoredProject): St
 export function mergeSheet(a: StoredSheet | undefined, b: StoredSheet): StoredSheet {
   if (!a) return b;
   const meta = later(a, b, (x) => x.updatedAt);
-  const plan = a.plan && b.plan ? later(a.plan, b.plan, (x) => x.at) : (a.plan ?? b.plan);
+  const plan = a.plan && b.plan ? laterPlan(a.plan, b.plan) : (a.plan ?? b.plan);
   const out: StoredSheet = { id: b.id, name: meta.name, order: meta.order, createdAt: minPos(a.createdAt, b.createdAt), updatedAt: meta.updatedAt };
   if (plan) out.plan = plan;
   return out;

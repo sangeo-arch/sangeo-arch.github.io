@@ -305,6 +305,65 @@ describe('서버 1단계', () => {
     expect((await field({ pins: tooMany })).status).toBe(400);
   });
 
+  // ── 4단계 적대적 검토(2026-12-09)에서 고친 것 ──
+  it('글자가 길어 잘렸으면 altered 로 알리고, 점검일은 검사한 10자만 저장한다', async () => {
+    const r = await field({
+      project: project({ date: '2026-12-09' + 'x'.repeat(50) }),
+      sheets: [sheet({ name: '층'.repeat(250) })],
+      pins: [pin('pin-long-0001', { memo: '메'.repeat(20001), place: '지'.repeat(60) }), pin('pin-ok-00002')],
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.dropped).toBe(0);
+    expect(r.body.altered).toBe(4);
+    const v = await view();
+    expect(v.project?.date).toBe('');
+    expect(v.sheets[0].name).toHaveLength(200);
+    const ok = await field({ sheets: [sheet()], pins: [pin('pin-ok-00002', { memo: '보통 메모' })] });
+    expect(ok.body.altered).toBe(0);
+  });
+
+  it('같은 시각이면 해시 없는 도면 기록이 해시를 지우지 못하고, 지우기 전 확인은 층 기록의 그림과 같아야 한다', async () => {
+    const v1 = bytes('도면 그림 1');
+    const sha = await shaHex(v1);
+    const withSha = { kind: 'plan', mime: 'image/png', width: 10, height: 10, sha256: sha, updatedAt: T0 - 500 };
+    const noSha = { kind: 'plan', mime: 'image/png', width: 10, height: 10, updatedAt: T0 - 500 };
+    const file = { kind: 'sheet', id: SHEET, size: v1.length, mime: 'image/png', sha256: sha };
+    await field({ sheets: [sheet(withSha)], files: [file] });
+    await upload('sheet', SHEET, v1, 'image/png');
+    await field({ sheets: [sheet(noSha)] });
+    expect((await view()).sheets[0].uploaded).toBe(true);
+    expect((await field({ files: [file], verify: true })).body.missing).toEqual([]);
+    // 더 늦은 해시 없는 기록이 들어오면(그림을 못 읽은 휴대폰) 확인은 「없음」 → 지우기 막힘
+    await field({ sheets: [sheet({ ...noSha, updatedAt: T0 - 100 })] });
+    expect((await field({ files: [file], verify: true })).body.missing).toEqual([{ kind: 'sheet', id: SHEET }]);
+  });
+
+  it('한 번 확인된 사진 자리에는 다른 내용을 받지 않고, 알린 판 수에는 상한이 있다', async () => {
+    const a = bytes('진짜 사진');
+    const fake = bytes('바꿔치기 사진!');
+    await field({ files: [{ kind: 'photo', id: 'photo-x-00001', size: a.length, mime: 'image/jpeg' }] });
+    expect((await upload('photo', 'photo-x-00001', a)).body).toEqual({ verified: true });
+    await field({ files: [{ kind: 'photo', id: 'photo-x-00001', size: fake.length, mime: 'image/jpeg' }] });
+    const r = await upload('photo', 'photo-x-00001', fake);
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe('conflict');
+    const many = Array.from({ length: 30 }, (_, i) => ({ kind: 'thumb', id: 'photo-x-00001', size: 100 + i, mime: 'image/jpeg' }));
+    for (let i = 0; i < many.length; i += 10) await field({ files: many.slice(i, i + 10) });
+    const it = (await store.query(`P#${PID}`)).find((x) => x.SK === 'F#thumb#photo-x-00001');
+    expect(it?.dec?.length).toBe(20);
+  });
+
+  it('PUT 은 됐는데 확인이 끊겼으면, 다시 물을 때 올리지 않고 바로 확인한다(같은 판이 쌓이지 않게)', async () => {
+    const a = bytes('끊긴 사진');
+    const sha256 = await shaHex(a);
+    await field({ files: [{ kind: 'photo', id: 'photo-y-00001', size: a.length, mime: 'image/jpeg' }] });
+    const u = await call('POST /p/{pid}/files/upload-url', PID, { kind: 'photo', id: 'photo-y-00001', sha256, size: a.length, mime: 'image/jpeg' });
+    expect((await files.put(u.body.url, u.body.headers, a)).status).toBe(200);
+    const again = await call('POST /p/{pid}/files/upload-url', PID, { kind: 'photo', id: 'photo-y-00001', sha256, size: a.length, mime: 'image/jpeg' });
+    expect(again.body).toEqual({ done: true });
+    expect((await field({ files: [{ kind: 'photo', id: 'photo-y-00001', size: a.length, mime: 'image/jpeg' }] })).body.missing).toEqual([]);
+  });
+
   it('16진수 해시를 S3 base64 로 바르게 바꾼다', () => {
     const hex = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
     const bin = String.fromCharCode(...hex.match(/../g)!.map((h) => parseInt(h, 16)));

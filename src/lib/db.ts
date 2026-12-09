@@ -144,9 +144,18 @@ export async function markExported(id: string): Promise<void> {
 }
 
 /** 점검 하나와 그 안의 모든 기록을 이 기기에서 지운다. */
-export async function deleteProject(id: string): Promise<void> {
+/** 점검 지우기. ifUpdatedAt 을 주면 같은 거래 안에서 점검 updatedAt 이 그 값일 때만 지운다(아니면 false) */
+export async function deleteProject(id: string, opts: { ifUpdatedAt?: number } = {}): Promise<boolean> {
   const db = await getDb();
   const tx = db.transaction(['projects', 'sheets', 'pins', 'photos', 'audios', 'tombstones'], 'readwrite');
+  if (opts.ifUpdatedAt !== undefined) {
+    const cur = await tx.objectStore('projects').get(id);
+    if (!cur || cur.updatedAt !== opts.ifUpdatedAt) {
+      tx.abort();
+      await tx.done.catch(() => {});
+      return false;
+    }
+  }
   for (const store of ['sheets', 'pins', 'photos', 'audios', 'tombstones'] as const) {
     const keys = await tx.objectStore(store).index('projectId').getAllKeys(id);
     for (const k of keys) await tx.objectStore(store).delete(k);
@@ -154,6 +163,7 @@ export async function deleteProject(id: string): Promise<void> {
   await tx.objectStore('projects').delete(id);
   await tx.done;
   emitChange(id);
+  return true;
 }
 
 export async function loadProjectData(id: string): Promise<ProjectData | null> {
@@ -209,7 +219,8 @@ export async function renameSheet(id: string, name: string): Promise<void> {
   const db = await getDb();
   const s = await db.get('sheets', id);
   if (!s) return;
-  await putSheet({ ...s, name: name.trim() || s.name, updatedAt: Date.now() });
+  // 휴대폰 시계가 뒤로 맞춰져도 고친 것이 이기게(서버는 늦은 쪽을 고름)
+  await putSheet({ ...s, name: name.trim() || s.name, updatedAt: Math.max(Date.now(), s.updatedAt + 1) });
 }
 
 export async function reorderSheets(projectId: string, orderedIds: string[]): Promise<void> {
@@ -218,7 +229,7 @@ export async function reorderSheets(projectId: string, orderedIds: string[]): Pr
     const store = tx.objectStore('sheets');
     for (let i = 0; i < orderedIds.length; i++) {
       const s = await store.get(orderedIds[i]);
-      if (s && s.order !== i) await store.put({ ...s, order: i, updatedAt: now });
+      if (s && s.order !== i) await store.put({ ...s, order: i, updatedAt: Math.max(now, s.updatedAt + 1) });
     }
     await touchIn(tx, projectId, now);
   });

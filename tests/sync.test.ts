@@ -232,6 +232,44 @@ describe('이 휴대폰에서만 지우기', () => {
     expect(await db.getProject(p.id)).toBeTruthy();
   });
 
+  // ── 4단계 적대적 검토(2026-12-09)에서 고친 것 ──
+  it('서버가 글자를 잘라 받으면 「기록 남음」으로 남고 지우지 않는다', async () => {
+    const { p, pin } = await seed(2);
+    await db.putPin({ ...pin, memo: '길'.repeat(20001), updatedAt: Date.now() + 1 });
+    const r = (await syncProject(p.id, makeClient()))!;
+    expect(r.dropped).toBe(1);
+    const s = (await projectSyncSummary(p.id))!;
+    expect(s.allUp).toBe(false);
+    expect(summaryLine(s)).toBe('사진 2장 중 2장 올라감 · 기록 남음');
+    expect(await deleteFromPhoneOnly(p.id, makeClient())).toEqual({ deleted: false, reason: 'left' });
+    expect(await db.getProject(p.id)).toBeTruthy();
+  });
+
+  it('사진 한 장이 계속 안 올라가도 나머지는 올라간다', async () => {
+    const { p, photos } = await seed(6);
+    const c = makeClient();
+    const bad = await photos[1].blob.arrayBuffer();
+    const put = c.putFile.bind(c);
+    c.putFile = async (url, headers, blob) => {
+      const b = await blob.arrayBuffer();
+      if (b.byteLength === bad.byteLength) throw new Error('이 사진만 계속 실패');
+      return put(url, headers, blob);
+    };
+    await expect(syncProject(p.id, c)).rejects.toThrow('이 사진만 계속 실패');
+    const s = (await projectSyncSummary(p.id))!;
+    expect(s.photosUp).toBe(5);
+    expect(serverBytes(p.id, 'photo', photos[5].id)).toBeTruthy();
+  });
+
+  it('지우기는 「그사이 바뀌지 않았는지」를 같은 거래 안에서 본다', async () => {
+    const { p } = await seed(1);
+    const cur = (await db.getProject(p.id))!;
+    expect(await db.deleteProject(p.id, { ifUpdatedAt: cur.updatedAt - 1 })).toBe(false);
+    expect(await db.getProject(p.id)).toBeTruthy();
+    expect(await db.deleteProject(p.id, { ifUpdatedAt: cur.updatedAt })).toBe(true);
+    expect(await db.getProject(p.id)).toBeUndefined();
+  });
+
   it('서버에 물어보지 못하면 지우지 않는다', async () => {
     const { p } = await seed(1);
     await syncProject(p.id, makeClient());

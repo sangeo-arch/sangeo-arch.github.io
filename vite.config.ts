@@ -21,6 +21,8 @@ interface SyncProfile {
   authUrl: string;
   clientId: string;
   fileOrigin: string;
+  /** 이 앱이 열려도 되는 주소(그 밖이면 앱이 서버 기능을 끈다 — 로그인 정보를 다른 주소에 두지 않게) */
+  origins: string[];
 }
 /** `--mode fake` 면 가짜 서버, 아니면 sync.config.json 의 build 값(none = 서버 기능 끔) */
 function syncProfile(mode: string): SyncProfile | null {
@@ -29,7 +31,9 @@ function syncProfile(mode: string): SyncProfile | null {
   if (!name || name === 'none' || mode === 'test') return null;
   const p = cfg.profiles?.[name];
   if (!p?.apiUrl || !p.authUrl || !p.clientId || !p.fileOrigin) throw new Error(`sync.config.json 의 profiles.${name} 값이 비어 있어요(apiUrl·authUrl·clientId·fileOrigin).`);
-  return { name, apiUrl: p.apiUrl.replace(/\/$/, ''), authUrl: p.authUrl, clientId: p.clientId, fileOrigin: p.fileOrigin.replace(/\/$/, '') };
+  const origins: string[] = (name === 'fake' ? cfg.fakeAllowedOrigins : [cfg.appOrigin]) ?? [];
+  if (!origins.length) throw new Error('sync.config.json 의 appOrigin(가짜 서버면 fakeAllowedOrigins)이 비어 있어요.');
+  return { name, apiUrl: p.apiUrl.replace(/\/$/, ''), authUrl: p.authUrl, clientId: p.clientId, fileOrigin: p.fileOrigin.replace(/\/$/, ''), origins };
 }
 
 /**

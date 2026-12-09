@@ -22,7 +22,7 @@ const check = (name, ok, detail = '') => {
   console.log(ok ? '  통과' : '  실패', name, detail === '' ? '' : `— ${detail}`);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const T = (path) => fetch(`${FAKE}/__test/${path}`, { method: 'POST' }).then((r) => r.json());
+const T = (path) => fetch(`${FAKE}/__test/${path}`, { method: 'POST', headers: { 'x-fake-test': '1' } }).then((r) => r.json());
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 
 async function nodeToken() {
@@ -42,7 +42,7 @@ async function serverHashes(pid, kind) {
   const objs = await T('objects');
   const mine = objs.filter((o) => o.key.startsWith(`p/${pid}/${kind}/`));
   const out = [];
-  for (const o of mine) out.push(sha(Buffer.from(await (await fetch(`${FAKE}/__test/object?key=${encodeURIComponent(o.key)}`)).arrayBuffer())));
+  for (const o of mine) out.push(sha(Buffer.from(await (await fetch(`${FAKE}/__test/object?key=${encodeURIComponent(o.key)}`, { headers: { 'x-fake-test': '1' } })).arrayBuffer())));
   return out;
 }
 
