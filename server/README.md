@@ -46,8 +46,8 @@ sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-
 - 계정 번호가 들어가는 `samconfig.toml` 은 만들지 않는다(만들면 깃 제외). 매번 위 명령을 그대로 쓴다.
 - Git Bash 에서 `/aws/lambda/…` 같은 인자는 윈도우 경로로 바뀐다 → `MSYS_NO_PATHCONV=1` 을 붙이거나 PowerShell 에서.
 - 배포가 끝나면 출력(Outputs)의 `ApiUrl`·`AuthUrl`·`ClientId`·`FileOrigin` 을 `../sync.config.json` 의 `profiles.dev`(또는 `prod`)에 적고, `"build"` 를 그 이름으로 바꾼다(앱 빌드에 들어가고 CSP 도 같이 바뀜). 이 값들은 비밀이 아니다(앱 안에 그대로 보임). 계정 번호·아이디·비밀번호는 적지 않는다. **`build` 를 바꾼 판을 main 에 합쳐 push 하면 공개 앱이 그 서버를 쓴다 → 사장님 승인 뒤에만.**
-- **dev 지금 상태(2026-12-09 밤)**: 스택 `sangeo-inspection-dev` UPDATE_COMPLETE(건물 정보·휴지통 경로 4개 더함 — 같은 절차: 바뀌는 목록 → 검토 → 실행. 고칠 때는 `wait stack-update-complete`), 출력값은 `sync.config.json` `profiles.dev`, 공용 아이디는 사장님이 만듦(아래 도구).
-- **서버를 예전 판으로 되돌리지 않는다**(2026-12-09 진행 상태부터, 건물 정보도 같음): 예전 함수의 `mergeProject` 는 새 칸(`stage`·`stageAt`)을 몰라, 되돌린 뒤 휴대폰 기록이 오는 점검마다 그 칸이 지워진다(진행 상태가 「점검 중」으로 돌아감). 문제가 생기면 고친 판을 다시 올린다. 지워졌으면 위 「35일 되돌리기」로 찾는다.
+- **dev 지금 상태(2026-12-10 아침)**: 스택 `sangeo-inspection-dev` UPDATE_COMPLETE(12-09 밤 건물 정보·휴지통 경로 4개, 12-10 아침 진행 상태 경로 1개 더함 — 같은 절차: 바뀌는 목록 → 검토 → 실행. 고칠 때는 `wait stack-update-complete`), 출력값은 `sync.config.json` `profiles.dev`, 공용 아이디는 사장님이 만듦(아래 도구).
+- **서버를 예전 판으로 되돌리지 않는다**(2026-12-09 진행 상태부터, 건물 정보도 같음): 예전 함수의 `mergeProject` 는 새 칸(`stage`·`stageAt`)을 몰라, 되돌린 뒤 휴대폰 기록이 오는 점검마다 그 칸이 지워진다(진행 상태가 「점검 중」으로 돌아감). 예전 함수는 목록 색인의 `stage`·`use` 칸도 고치지 않아, 그 뒤 새 판을 다시 올리면 목록과 점검 화면의 상태가 그 점검이 다시 저장될 때까지 다르게 보일 수 있다. 문제가 생기면 고친 판을 다시 올린다. 지워졌으면 위 「35일 되돌리기」로 찾는다.
 
 ### 공용 아이디 만들기·비밀번호 바꾸기 — `tools/new-shared-user.ps1`
 
