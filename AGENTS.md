@@ -28,7 +28,14 @@
 | `src/lib/images.ts` | 작은 그림, PDF → PNG(긴 변 4,000px, pdf.js 지연 로드), 핀 평면도 그리기 |
 | `src/lib/audio.ts` | 녹음(MediaRecorder), 말로 입력(Web Speech) |
 | `src/components/PlanViewer.tsx` | 확대·축소·끌기·톡(포인터 이벤트 직접 처리) |
-| `vite.config.ts` | 오프라인 서비스 워커 생성(`serviceWorker()`), 개발 전용 저장 창구(`devSaveEndpoint`, `npm run dev` 에서만) |
+| `vite.config.ts` | 오프라인 서비스 워커 생성(`serviceWorker()`), 개발 전용 저장 창구(`devSaveEndpoint`, `npm run dev` 에서만), 보안 규칙 메타 태그(`contentSecurityPolicy`), pdf.js 부품을 앱 안 `pdfjs/` 로(`pdfjsAssets`), `sync.config.json` 을 `__SYNC_CONFIG__` 로 |
+| `sync.config.json` | **서버 주소 설정 한 곳**: 앱 주소(`appOrigin`, 서버가 허용할 출처)·배포 빌드에 넣을 서버(`build`, `none` = 서버 기능 끔)·서버별 API·로그인 주소(`profiles`). 비밀값·계정 번호·아이디는 넣지 않는다 |
+| `src/shared/sync-model.ts` | 앱·서버 공용: 들어온 값 검사(id·시각 자르기·형식), 순서 무관 합치기, 읽을 때 보일지 계산, 세움터 47개 항목(`src/data/seumteo-items.v1.json`) |
+| `src/lib/sync/` | 서버 올리기(휴대폰 H1~H4): `config` 설정 · `auth` 로그인(갱신 토큰 localStorage, 사용 토큰 메모리) · `http` 시간 제한 요청 · `api` API 7개 · `localdb` 「서버가 확인한 파일」(따로 DB `inspection-sync`, 서버 주소별·점검별) · `files` 보낼 파일·해시 · `uploader` 올리기 엔진·숫자 줄·「이 휴대폰에서만 지우기」 |
+| `src/components/Login.tsx` | 「들어가기」 화면(`#/login`) |
+| `src/components/Dashboard.tsx` | 사무실 PC 화면(`#/d` 목록, `#/d/{점검}` 항목 붙이기·세움터 순서로 받기·녹음 듣기). 꾸밈은 `dashboard.css`(대시보드 전용) |
+| `src/lib/seumteo.ts` | 세움터 설명 한 줄·받을 파일 이름·항목 순서로 묶기 |
+| `server/` | AWS SAM 서버(`server/README.md`) + 노트북 가짜 서버(`npm run fake-server`, 배포 안 함) |
 
 ## 꼭 지킬 것 (깨면 현장 기록이 사라질 수 있음)
 
@@ -55,6 +62,7 @@
 3. `test-output/` 의 zip은 파이썬 `zipfile.testzip()`·윈도우 `Expand-Archive` 로, docx는 한컴오피스 2022로 열어 본다.
    - **사진대지(.hwpx)**: 개발 서버를 켠 채 `node scripts/hwpx-check.mjs` (휴대폰 → PC 흐름으로 시험 점검을 만들고 `test-output/hwpx-check/` 에 .hwpx·전부 받기 zip 저장) → 그 .hwpx 를 두 번 눌러 **한글 2022**로 열고 창 제목 끝이 「- 한글」인지(한워드 아님), 표·사진·평면도·쪽 넘김(사진 많은 칸)을 본다.
 4. `npm run build && npm run preview` 후 `node scripts/offline-check.mjs` — 실제 Edge로 인터넷 끊고 다시 열기.
+5. **서버 올리기·PC 화면**(가짜 서버): `npm run fake-server`(`127.0.0.1:5190`) + `npm run dev:fake` 를 켜고 `node scripts/sync-check.mjs <앱 주소>`(휴대폰 H1~H4, Edge 29개) · `node scripts/dash-check.mjs <앱 주소>`(PC P1~P4, 1366·375px, 두 PC 동시, 26개). 배포 빌드도 볼 땐 `npm run build:fake` → `npm run preview:fake`. 결과는 `test-output/sync-check/`·`test-output/dash-check/`. 실제 AWS 확인은 데스크톱 dev 배포 뒤(`server/README.md` 「dev 에서 꼭 실제로 확인할 것」).
 
 ## 알게 된 함정
 
@@ -72,4 +80,8 @@
 - `sed` 로 두 번 빠르게 고치면 Vite 개발 서버가 두 번째 변경을 놓칠 수 있다 → `touch` 로 다시 알림.
 - 안드로이드 크롬의 공유(Web Share)는 .zip 을 받지 않는다 → 「다른 앱으로 보내기」는 아이폰에서만 보이고, 안드로이드는 「파일로 저장하기」 뒤 내 파일에서 공유.
 - CSV 칸이 `= + - @` 로 시작하면 엑셀이 수식으로 읽는다 → 앞에 빈칸 하나.
-- PDF 도면의 글꼴·cMap·wasm 은 CDN에서 받으므로 PDF 넣기는 인터넷이 될 때 한다(스캔 PDF는 대부분 괜찮음).
+- PDF 도면의 글꼴·cMap·wasm 은 앱 안 `pdfjs/` 에서 받고 **처음 쓸 때 저장**한다(크기가 커서 미리 다 받지 않음) → 한 번도 PDF를 안 넣어 본 휴대폰은 첫 PDF를 인터넷이 될 때 넣는다(스캔 PDF는 대부분 괜찮음).
+- 바깥 CDN 은 쓰지 않는다(보안 규칙 CSP 가 막음). 글꼴은 `@fontsource-variable/noto-sans-kr`. 서비스 워커가 붙기 전에 받은 글꼴은 `main.tsx` `keepUsedFonts()` 가 저장(안 하면 처음 연 휴대폰이 오프라인에서 글꼴 없음).
+- 노트북 시험 포트(5180·5183)를 다른 세션이 쓰고 있으면 Vite 가 다음 번호로 뜬다 → 그 주소를 `sync.config.json` `fakeAllowedOrigins` 에 더하고 가짜 서버를 다시 켠다. `npm run fake-server` 를 멈춰도 안쪽 node 가 남을 수 있다 → `node server/run-fake.mjs` 로 직접 켜고, 남은 것은 `/__test/stats` 로 확인.
+- Playwright `isVisible({ timeout })` 은 기다리지 않는다 → `waitFor` 로 기다리는 도우미(`seen()`)를 쓴다.
+- pdf.js 6 에는 `isEvalSupported` 옵션이 없다(eval 을 안 씀).
