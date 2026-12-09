@@ -2,6 +2,12 @@
 
 > 다음 세션은 이 파일 맨 위부터. 규칙은 `AGENTS.md`, 설계·결정은 `docs/설계안.md`.
 
+## 2026-12-09 (밤 늦게) — **공개 앱을 dev 서버에 연결함**(main 10617fc, push·배포 성공)
+- 사장님 승인 「연결해」 → 가지 `claude/server-dev-deploy-e892b6`(서버 1~4단계 + 5단계 dev)를 main 에 합침. 충돌난 `HANDOFF.md`·설계 문서는 두 쪽 기록을 모두 살림. 합친 뒤 `npm test` 101개·`tsc` 앱·서버·`npm run build` 통과.
+- 확인: GitHub Pages 배포 성공, 공개 앱 CSP `connect-src` 에 dev API·Cognito·dev 버킷 주소가 들어감, Chrome 에서 첫 화면에 「들어가기」 버튼·`#/login` 화면이 뜨고 콘솔 오류(CSP 등) 없음.
+- **남은 확인(사장님)**: 실제 로그인·사진 올리기·PC `#/d` 화면 — 비밀번호는 사장님이 직접 넣는다. **dev 서버이므로 실제 고객 점검 자료는 6단계 prod 뒤에** 올린다.
+- 알아 둘 것: 이 폴더에서 `npm ci` 는 쓰지 말 것 — 다른 세션의 개발 서버가 `esbuild.exe` 를 잡고 있으면 `node_modules` 를 지우다 멈춘다(이번에 한 번 그랬고 `npm install` 로 되살림).
+
 ## 2026-12-09 (밤) — 3단계 서버·대시보드 **5단계 dev 배포함** (가지 `claude/server-dev-deploy-e892b6`, 노트북에서 — 사장님 「데스크톱이 아니라 여기서 그냥 이어서」, 커밋만 — push·main 합치기·prod 안 함)
 
 **한 일** (자세한 것: `docs/설계-서버·대시보드.md` §8 7회·§9 「5단계」, 절차: `server/README.md` 「배포」)
