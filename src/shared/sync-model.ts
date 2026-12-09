@@ -1,0 +1,505 @@
+/**
+ * 앱(휴대폰·PC)과 서버가 **같이 쓰는** 「올리기 자료」 코드 — 모양, 들어온 값 검사, 합치기, 「읽을 때 보일지 계산」.
+ * 화면·IndexedDB·AWS 를 모르는 순수 함수만 둔다(서버 함수가 이 파일을 그대로 묶어 간다).
+ *
+ * 원칙(docs/설계-서버·대시보드.md §4-1)
+ * - 서버는 받은 것을 다 저장하고, 보일지 말지는 읽을 때 계산한다 → 도착 순서와 상관없이 같은 결과.
+ * - 합치기는 모두 「더 큰 쪽 고르기」라서 순서를 바꿔도·두 번 받아도 같다(같은 시각이면 내용 글자 순서로 정함).
+ * - 들어온 시각은 서버 시각 + 5분까지로 자른다(휴대폰 시계가 틀려도 영영 이기지 않게).
+ * - 지운 id·모르는 파일 형식도 거절하지 않는다(저장하고 숨김 / application/octet-stream).
+ */
+import { CHECK_METHODS, type CheckMethod, type ItemKind, type Measure } from '../lib/types';
+import itemsV1 from '../data/seumteo-items.v1.json';
+
+// ── 공용 상수 ─────────────────────────────────────────────
+export const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+export const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+export const FUTURE_SKEW_MS = 5 * 60 * 1000;
+/** PUT /field 한 번에 보내는 항목 수(기록 + 파일 목록) */
+export const FIELD_BATCH = 200;
+/** 서버가 받는 한 번의 최대 항목 수(조금 여유) */
+export const FIELD_MAX_ITEMS = 250;
+/** 받기 주소 한 번에 최대 */
+export const URLS_MAX = 200;
+/** 항목 붙이기·빼기 한 번에 최대 */
+export const TAGS_MAX = 400;
+
+export type FileKind = 'photo' | 'thumb' | 'audio' | 'sheet';
+export const FILE_KINDS: readonly FileKind[] = ['photo', 'thumb', 'audio', 'sheet'];
+const MB = 1024 * 1024;
+/** 파일 크기 상한 — 넘는 파일은 올리지 않고 「남음」 수에 남는다(「PC로 보낼 파일」로 옮김) */
+export const MAX_BYTES: Record<FileKind, number> = { photo: 50 * MB, thumb: 50 * MB, audio: 50 * MB, sheet: 100 * MB };
+
+/** 그림·소리 형식 — 「PC로 보낼 파일」(pkg.ts)과 서버가 같이 쓴다. 목록에 없으면 application/octet-stream */
+export const IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif']);
+export const SHEET_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+export const AUDIO_MIMES = new Set(['audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/wav', 'video/webm', 'video/mp4']);
+export const OCTET = 'application/octet-stream';
+
+export const baseMime = (m: unknown): string => (typeof m === 'string' ? m.slice(0, 100) : '').split(';')[0].trim().toLowerCase();
+
+/** 파일 종류에 맞는 형식만 그대로, 나머지는 application/octet-stream(거절하지 않음) */
+export function fileMime(kind: FileKind, raw: unknown): string {
+  const m = baseMime(raw);
+  if (kind === 'audio') return AUDIO_MIMES.has(m) ? m : OCTET;
+  if (kind === 'sheet') return SHEET_MIMES.has(m) ? m : OCTET;
+  return IMAGE_MIMES.has(m) ? m : OCTET;
+}
+
+/** S3 안 경로: p/{점검}/{종류}/{id}/{sha256} — 해시가 경로에 있어 그 자리엔 같은 내용만 들어간다 */
+export function fileKey(pid: string, kind: FileKind, id: string, sha256: string): string {
+  return `p/${pid}/${kind}/${id}/${sha256}`;
+}
+
+// ── 16진수 ↔ base64(S3 x-amz-checksum-sha256 은 base64) ──────────────
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+export function hexToBase64(hex: string): string {
+  const bytes: number[] = [];
+  for (let i = 0; i < hex.length; i += 2) bytes.push(parseInt(hex.slice(i, i + 2), 16));
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < bytes.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < bytes.length ? B64[n & 63] : '=');
+  }
+  return out;
+}
+
+// ── 세움터 항목 ─────────────────────────────────────────────
+export interface SeumteoItem {
+  code: string;
+  name: string;
+  group: string;
+}
+export const SEUMTEO_VERSION = itemsV1.version;
+export const SEUMTEO_GROUPS: { code: string; name: string; items: SeumteoItem[] }[] = itemsV1.groups.map((g) => ({
+  code: g.code,
+  name: g.name,
+  items: g.items.map((i) => ({ code: i.code, name: i.name, group: g.name })),
+}));
+export const SEUMTEO_ITEMS: SeumteoItem[] = SEUMTEO_GROUPS.flatMap((g) => g.items);
+/** 사진에 붙이는 꼬리표 글자: 「3.2.1 급수성능」(번호 + 이름 — 서식이 바뀌어도 그때 이름이 남게) */
+export const tagOf = (i: Pick<SeumteoItem, 'code' | 'name'>): string => `${i.code} ${i.name}`;
+const TAG_SET = new Set(SEUMTEO_ITEMS.map(tagOf));
+export const isCurrentTag = (t: unknown): t is string => typeof t === 'string' && TAG_SET.has(t);
+/** 예전 판 꼬리표도 뺄 수는 있게 — 「번호 이름」 모양만 확인 */
+export const isTagLike = (t: unknown): t is string => typeof t === 'string' && t.length <= 60 && /^\d+\.\d+\.\d+ \S/.test(t);
+/** 꼬리표의 번호 부분 */
+export const tagCode = (t: string): string => t.split(' ')[0];
+/** 세움터 순서(3.1.1 → 3.5.10)로 비교 */
+export function compareCode(a: string, b: string): number {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+// ── 오가는 자료 모양 ───────────────────────────────────────
+export interface WireProject {
+  id: string;
+  name: string;
+  date: string;
+  createdAt: number;
+  updatedAt: number;
+  /** 이름·점검일을 마지막으로 고친 때(없던 옛 점검은 만든 때) */
+  metaUpdatedAt: number;
+}
+export interface WireSheet {
+  id: string;
+  name: string;
+  order: number;
+  kind: 'plan' | 'noplan';
+  mime: string;
+  width: number;
+  height: number;
+  /** 지금 도면 그림의 해시(도면 있는 층, 휴대폰이 읽을 수 있을 때) */
+  sha256?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface WirePin {
+  id: string;
+  sheetId: string;
+  number: number;
+  x: number;
+  y: number;
+  location: string;
+  memo: string;
+  place?: string;
+  method?: CheckMethod;
+  reason?: string;
+  measures?: Measure[];
+  createdAt: number;
+  updatedAt: number;
+}
+export interface WirePhoto {
+  id: string;
+  pinId: string;
+  mime: string;
+  origName: string;
+  size: number;
+  takenAt: number;
+  createdAt: number;
+  updatedAt: number;
+}
+export interface WireAudio {
+  id: string;
+  pinId: string;
+  mime: string;
+  durationMs: number;
+  createdAt: number;
+}
+export interface WireTomb {
+  id: string;
+  kind: ItemKind;
+  deletedAt: number;
+}
+/** 휴대폰이 가진 파일 하나(크기·형식, 알면 해시) */
+export interface WireFile {
+  kind: FileKind;
+  id: string;
+  size: number;
+  mime: string;
+  sha256?: string;
+}
+export interface FieldRequest {
+  project: WireProject;
+  sheets: WireSheet[];
+  pins: WirePin[];
+  photos: WirePhoto[];
+  audios: WireAudio[];
+  tombstones: WireTomb[];
+  files: WireFile[];
+  /** 「이 휴대폰에서만 지우기」 전 확인: 서버가 파일을 실제로 다시 열어 본다 */
+  verify?: boolean;
+}
+export interface FieldResponse {
+  /** 이 요청의 파일 중 서버에 없는(확인 안 된) 것 */
+  missing: { kind: FileKind; id: string }[];
+  /** 모양이 틀려 받지 않은 항목 수 */
+  dropped: number;
+  serverTime: number;
+}
+
+// ── 들어온 값 검사(서버) ─────────────────────────────────────
+export class InputError extends Error {}
+
+const METHOD_VALUES = new Set<CheckMethod>(CHECK_METHODS.map((m) => m.value));
+const ITEM_KINDS: ItemKind[] = ['sheet', 'pin', 'photo', 'audio'];
+const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.slice(0, max) : '');
+const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+export const isId = (v: unknown): v is string => typeof v === 'string' && ID_RE.test(v);
+export const isSha = (v: unknown): v is string => typeof v === 'string' && SHA256_HEX_RE.test(v);
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** 시각: 음수·이상한 값은 0, 서버 시각 + 5분보다 미래면 거기까지 */
+export function clampTime(v: unknown, now: number): number {
+  const t = num(v);
+  if (t < 0) return 0;
+  return Math.min(t, now + FUTURE_SKEW_MS);
+}
+
+/**
+ * PUT /p/{pid}/field 본문 검사. 점검 id 가 틀리면 요청 전체를 거절하고,
+ * 항목 하나의 모양이 틀리면 그것만 빼고(dropped) 나머지는 받는다 — 한 장 때문에 영영 못 올리는 일이 없게.
+ */
+export function parseFieldRequest(body: unknown, pid: string, now: number): { req: FieldRequest; dropped: number } {
+  if (!isObj(body) || !isObj(body.project)) throw new InputError('project');
+  const p = body.project;
+  if (p.id !== pid || !isId(pid)) throw new InputError('project.id');
+  let dropped = 0;
+  const list = <T>(v: unknown, f: (x: Record<string, unknown>) => T | null): T[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v)) throw new InputError('list');
+    const out: T[] = [];
+    for (const x of v) {
+      const r = isObj(x) ? f(x) : null;
+      if (r) out.push(r);
+      else dropped += 1;
+    }
+    return out;
+  };
+  const total = ['sheets', 'pins', 'photos', 'audios', 'tombstones', 'files'].reduce((s, k) => s + (Array.isArray(body[k]) ? (body[k] as unknown[]).length : 0), 0);
+  if (total > FIELD_MAX_ITEMS) throw new InputError('too many');
+  const t = (v: unknown) => clampTime(v, now);
+  const createdAt = t(p.createdAt);
+  const project: WireProject = {
+    id: pid,
+    name: str(p.name, 200),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(str(p.date, 10)) ? (p.date as string) : '',
+    createdAt,
+    updatedAt: t(p.updatedAt),
+    metaUpdatedAt: p.metaUpdatedAt === undefined ? createdAt : t(p.metaUpdatedAt),
+  };
+  const sheets = list<WireSheet>(body.sheets, (s) => {
+    if (!isId(s.id)) return null;
+    const noplan = s.kind === 'noplan';
+    return {
+      id: s.id,
+      name: str(s.name, 40),
+      order: Math.round(num(s.order)),
+      kind: noplan ? 'noplan' : 'plan',
+      mime: noplan ? '' : fileMime('sheet', s.mime),
+      width: noplan ? 0 : Math.max(0, Math.round(num(s.width))),
+      height: noplan ? 0 : Math.max(0, Math.round(num(s.height))),
+      ...(!noplan && isSha(s.sha256) ? { sha256: s.sha256 } : {}),
+      createdAt: t(s.createdAt),
+      updatedAt: t(s.updatedAt),
+    };
+  });
+  const pins = list<WirePin>(body.pins, (x) => {
+    if (!isId(x.id) || !isId(x.sheetId)) return null;
+    const pin: WirePin = {
+      id: x.id,
+      sheetId: x.sheetId,
+      number: Math.max(1, Math.round(num(x.number, 1))),
+      x: clamp01(num(x.x, 0.5)),
+      y: clamp01(num(x.y, 0.5)),
+      location: str(x.location, 200),
+      memo: str(x.memo, 5000),
+      createdAt: t(x.createdAt),
+      updatedAt: t(x.updatedAt),
+    };
+    if (typeof x.place === 'string') pin.place = str(x.place, 20);
+    if (METHOD_VALUES.has(x.method as CheckMethod)) pin.method = x.method as CheckMethod;
+    if (typeof x.reason === 'string') pin.reason = str(x.reason, 500);
+    if (Array.isArray(x.measures))
+      pin.measures = x.measures.slice(0, 30).map((m) => (isObj(m) ? { name: str(m.name, 30), value: str(m.value, 30), unit: str(m.unit, 10) } : { name: '', value: '', unit: '' }));
+    return pin;
+  });
+  const photos = list<WirePhoto>(body.photos, (x) => {
+    if (!isId(x.id) || !isId(x.pinId)) return null;
+    const created = t(x.createdAt);
+    return {
+      id: x.id,
+      pinId: x.pinId,
+      mime: fileMime('photo', x.mime),
+      origName: str(x.origName, 200),
+      size: Math.max(0, Math.round(num(x.size))),
+      takenAt: t(x.takenAt),
+      createdAt: created,
+      updatedAt: x.updatedAt === undefined ? created : t(x.updatedAt),
+    };
+  });
+  const audios = list<WireAudio>(body.audios, (x) => {
+    if (!isId(x.id) || !isId(x.pinId)) return null;
+    return { id: x.id, pinId: x.pinId, mime: fileMime('audio', x.mime), durationMs: Math.max(0, num(x.durationMs)), createdAt: t(x.createdAt) };
+  });
+  const tombstones = list<WireTomb>(body.tombstones, (x) => {
+    if (!isId(x.id) || !ITEM_KINDS.includes(x.kind as ItemKind)) return null;
+    return { id: x.id, kind: x.kind as ItemKind, deletedAt: t(x.deletedAt) };
+  });
+  const files = list<WireFile>(body.files, (x) => {
+    const kind = x.kind as FileKind;
+    if (!FILE_KINDS.includes(kind) || !isId(x.id)) return null;
+    const size = num(x.size, -1);
+    // 크기 0·상한 넘음은 받지 않는다(휴대폰도 올리지 않고 「남음」에 남김)
+    if (!Number.isInteger(size) || size <= 0 || size > MAX_BYTES[kind]) return null;
+    return { kind, id: x.id, size, mime: fileMime(kind, x.mime), ...(isSha(x.sha256) ? { sha256: x.sha256 } : {}) };
+  });
+  return { req: { project, sheets, pins, photos, audios, tombstones, files, verify: body.verify === true }, dropped };
+}
+
+// ── 서버에 저장하는 모양 ───────────────────────────────────
+export interface StoredProject extends WireProject {}
+export interface PlanPart {
+  mime: string;
+  width: number;
+  height: number;
+  sha256?: string;
+  /** 이 그림이 들어온 층 기록의 updatedAt */
+  at: number;
+}
+export interface StoredSheet {
+  id: string;
+  name: string;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+  /** 도면 그림(한 번이라도 그림이 있었으면 남는다 — 그림 있는 층을 도면 없는 곳으로 되돌리지 않음) */
+  plan?: PlanPart;
+}
+
+export function storedSheetOf(w: WireSheet): StoredSheet {
+  const s: StoredSheet = { id: w.id, name: w.name, order: w.order, createdAt: w.createdAt, updatedAt: w.updatedAt };
+  if (w.kind === 'plan') s.plan = { mime: w.mime, width: w.width, height: w.height, ...(w.sha256 ? { sha256: w.sha256 } : {}), at: w.updatedAt };
+  return s;
+}
+
+// ── 합치기(순서 무관: 모두 「더 큰 쪽」) ───────────────────────
+/** 칸 순서와 상관없는 글자로 — 같은 시각일 때 정하는 기준 */
+export function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (isObj(v))
+    return `{${Object.keys(v)
+      .filter((k) => v[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stable(v[k])}`)
+      .join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** 시각이 늦은 쪽, 같으면 글자 순서가 뒤인 쪽 */
+function later<T>(a: T | undefined, b: T, at: (x: T) => number): T {
+  if (a === undefined) return b;
+  const d = at(b) - at(a);
+  if (d !== 0) return d > 0 ? b : a;
+  return cmp(stable(b), stable(a)) > 0 ? b : a;
+}
+const minPos = (a: number, b: number) => (a > 0 && b > 0 ? Math.min(a, b) : Math.max(a, b));
+
+export function mergeProject(a: StoredProject | undefined, b: StoredProject): StoredProject {
+  if (!a) return b;
+  const meta = later(a, b, (x) => x.metaUpdatedAt);
+  return {
+    id: b.id,
+    name: meta.name,
+    date: meta.date,
+    metaUpdatedAt: Math.max(a.metaUpdatedAt, b.metaUpdatedAt),
+    createdAt: minPos(a.createdAt, b.createdAt),
+    updatedAt: Math.max(a.updatedAt, b.updatedAt),
+  };
+}
+
+export function mergeSheet(a: StoredSheet | undefined, b: StoredSheet): StoredSheet {
+  if (!a) return b;
+  const meta = later(a, b, (x) => x.updatedAt);
+  const plan = a.plan && b.plan ? later(a.plan, b.plan, (x) => x.at) : (a.plan ?? b.plan);
+  const out: StoredSheet = { id: b.id, name: meta.name, order: meta.order, createdAt: minPos(a.createdAt, b.createdAt), updatedAt: meta.updatedAt };
+  if (plan) out.plan = plan;
+  return out;
+}
+
+export const mergePin = (a: WirePin | undefined, b: WirePin): WirePin => later(a, b, (x) => x.updatedAt);
+export const mergePhoto = (a: WirePhoto | undefined, b: WirePhoto): WirePhoto => later(a, b, (x) => x.updatedAt);
+export const mergeAudio = (a: WireAudio | undefined, b: WireAudio): WireAudio => later(a, b, (x) => x.createdAt);
+export const mergeTomb = (a: WireTomb | undefined, b: WireTomb): WireTomb => later(a, b, (x) => x.deletedAt);
+
+// ── 파일 확인 기록 ────────────────────────────────────────────
+/** 서버가 확인한 파일 한 판: 「{sha256}:{크기}」 */
+export const okEntry = (sha256: string, size: number): string => `${sha256}:${size}`;
+export function parseOk(e: string): { sha256: string; size: number } | null {
+  const [sha256, size] = e.split(':');
+  return isSha(sha256) && /^\d+$/.test(size ?? '') ? { sha256, size: Number(size) } : null;
+}
+/** 확인 기록에 그 파일이 있는지(해시를 모르면 크기만으로 — 원본은 바뀌지 않으므로) */
+export function okMatch(ok: readonly string[] | undefined, size: number, sha256?: string): { sha256: string; size: number } | null {
+  for (const e of ok ?? []) {
+    const p = parseOk(e);
+    if (p && p.size === size && (!sha256 || p.sha256 === sha256)) return p;
+  }
+  return null;
+}
+/** 휴대폰이 알린 파일 한 판: 「{크기}:{형식}」 */
+export const decEntry = (size: number, mime: string): string => `${size}:${mime}`;
+
+// ── 읽을 때 보일지 계산 ───────────────────────────────────────
+export interface ServerState {
+  project?: StoredProject;
+  sheets: StoredSheet[];
+  pins: WirePin[];
+  photos: WirePhoto[];
+  audios: WireAudio[];
+  tombs: WireTomb[];
+  /** 파일마다 서버가 확인한 판(「sha:크기」)과 휴대폰이 알린 판(「크기:형식」) */
+  files: { kind: FileKind; id: string; ok: string[]; dec: string[] }[];
+  tags: { photoId: string; tags: string[] }[];
+}
+
+export interface ViewSheet {
+  id: string;
+  name: string;
+  order: number;
+  kind: 'plan' | 'noplan';
+  uploaded: boolean;
+}
+export interface ViewPhoto extends WirePhoto {
+  uploaded: boolean;
+  /** 작은 그림이 따로 올라와 있음(없으면 원본으로 보여 줌) */
+  thumb: boolean;
+  tags: string[];
+}
+export interface ViewAudio extends WireAudio {
+  uploaded: boolean;
+}
+export interface ViewCounts {
+  photos: number;
+  photosUp: number;
+  files: number;
+  filesUp: number;
+}
+export interface ProjectView {
+  project: StoredProject | null;
+  sheets: ViewSheet[];
+  pins: WirePin[];
+  photos: ViewPhoto[];
+  audios: ViewAudio[];
+  counts: ViewCounts;
+}
+
+/**
+ * 보일 것만 계산한다(앱 pkg.ts 가져오기와 같은 규칙).
+ * - 기록·사진·녹음: 지운 기록이 마지막 고침보다 늦거나 같으면 숨김(지운 뒤에 고쳤으면 보임)
+ * - 층: 지운 기록이 마지막 고침보다 늦고, 보이는 기록이 하나도 없을 때만 숨김
+ * - 사진·녹음은 그 기록이 보일 때만
+ */
+export function computeView(s: ServerState): ProjectView {
+  const tomb = new Map<string, number>();
+  for (const t of s.tombs) tomb.set(t.id, Math.max(tomb.get(t.id) ?? -Infinity, t.deletedAt));
+  const gone = (id: string, at: number) => tomb.has(id) && tomb.get(id)! >= at;
+  const files = new Map(s.files.map((f) => [`${f.kind}#${f.id}`, f]));
+  const fileOf = (kind: FileKind, id: string) => files.get(`${kind}#${id}`);
+  // 원본은 바뀌지 않으므로 「확인된 판이 하나라도」, 작은 그림은 알린 크기 중 하나가 확인되면
+  const uploadedAny = (kind: FileKind, id: string) => (fileOf(kind, id)?.ok.length ?? 0) > 0;
+  const declared = (kind: FileKind, id: string) => (fileOf(kind, id)?.dec.length ?? 0) > 0;
+
+  const pins = s.pins.filter((p) => !gone(p.id, p.updatedAt));
+  const livePinSheets = new Set(pins.map((p) => p.sheetId));
+  const pinIds = new Set(pins.map((p) => p.id));
+  const sheets: ViewSheet[] = s.sheets
+    .filter((sh) => !(gone(sh.id, sh.updatedAt) && !livePinSheets.has(sh.id)))
+    .map((sh) => ({
+      id: sh.id,
+      name: sh.name,
+      order: sh.order,
+      kind: sh.plan ? 'plan' : 'noplan',
+      uploaded: !sh.plan || (!!sh.plan.sha256 && (fileOf('sheet', sh.id)?.ok ?? []).some((e) => parseOk(e)?.sha256 === sh.plan!.sha256)),
+    }));
+  const tags = new Map(s.tags.map((t) => [t.photoId, [...t.tags].sort((a, b) => compareCode(tagCode(a), tagCode(b)) || cmp(a, b))]));
+  const photos: ViewPhoto[] = s.photos
+    .filter((p) => pinIds.has(p.pinId) && !gone(p.id, p.updatedAt))
+    .map((p) => ({ ...p, uploaded: uploadedAny('photo', p.id), thumb: uploadedAny('thumb', p.id), tags: tags.get(p.id) ?? [] }));
+  const audios: ViewAudio[] = s.audios.filter((a) => pinIds.has(a.pinId) && !gone(a.id, a.createdAt)).map((a) => ({ ...a, uploaded: uploadedAny('audio', a.id) }));
+
+  sheets.sort((a, b) => a.order - b.order || cmp(a.id, b.id));
+  pins.sort((a, b) => a.number - b.number || a.createdAt - b.createdAt || cmp(a.id, b.id));
+  const byTaken = (a: { takenAt?: number; createdAt: number; id: string }, b: typeof a) => (a.takenAt ?? a.createdAt) - (b.takenAt ?? b.createdAt) || a.createdAt - b.createdAt || cmp(a.id, b.id);
+  photos.sort(byTaken);
+  audios.sort((a, b) => a.createdAt - b.createdAt || cmp(a.id, b.id));
+
+  // 수: 사진 원본, (알려 온) 작은 그림, 녹음, 그림 있는 층
+  const planSheets = sheets.filter((x) => x.kind === 'plan');
+  const thumbs = photos.filter((p) => declared('thumb', p.id));
+  const counts: ViewCounts = {
+    photos: photos.length,
+    photosUp: photos.filter((p) => p.uploaded).length,
+    files: photos.length + thumbs.length + audios.length + planSheets.length,
+    filesUp: photos.filter((p) => p.uploaded).length + thumbs.filter((p) => p.thumb).length + audios.filter((a) => a.uploaded).length + planSheets.filter((x) => x.uploaded).length,
+  };
+  return { project: s.project ?? null, sheets, pins, photos, audios, counts };
+}
+
+// ── 점검 목록 한 줄 ──────────────────────────────────────────
+export interface ProjectListItem {
+  id: string;
+  name: string;
+  date: string;
+  photos: number;
+  photosUp: number;
+  files: number;
+  filesUp: number;
+  updatedAt: number;
+}

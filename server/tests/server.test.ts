@@ -1,0 +1,313 @@
+/**
+ * 1단계 서버 자동 시험(가짜 S3·가짜 표) — docs/설계-서버·대시보드.md §6 1단계 확인 항목:
+ * 같은 사진 두 번 → 1개, 도착 순서를 바꿔도 같은 결과, 지운 기록 뒤 옛 고침 숨김, 미래 시각 자름,
+ * 옛 이름이 새 이름 안 덮음, 지운 id·모르는 형식 받음, ID 토큰·큰 파일 거절.
+ */
+import { beforeEach, describe, expect, it } from 'vitest';
+import { handle, type Deps } from '../src/app';
+import { MemoryFiles, MemoryStore } from '../src/memory';
+import { FUTURE_SKEW_MS, hexToBase64, SEUMTEO_ITEMS, tagOf, type FieldRequest, type ProjectView } from '../../src/shared/sync-model';
+
+const CLIENT = 'test-client-id';
+const ACCESS = { token_use: 'access', client_id: CLIENT };
+const PID = 'proj-0001-aaaa';
+const SHEET = 'sheet-0001-aaaa';
+const T0 = 1_800_000_000_000;
+
+let clock = T0;
+let store: MemoryStore;
+let files: MemoryFiles;
+let deps: Deps;
+
+function fresh() {
+  clock = T0;
+  store = new MemoryStore();
+  files = new MemoryFiles('http://fake-s3', () => clock);
+  deps = { store, files, now: () => clock, clientId: CLIENT };
+}
+
+async function call(routeKey: string, pid?: string, body?: unknown, claims: Record<string, unknown> = ACCESS) {
+  const res = await handle(
+    { routeKey, pathParameters: pid ? { pid } : {}, body: body === undefined ? null : JSON.stringify(body), requestContext: { authorizer: { jwt: { claims } } } },
+    deps,
+  );
+  return { status: res.statusCode, body: JSON.parse(res.body), headers: res.headers };
+}
+
+const bytes = (s: string) => new TextEncoder().encode(s);
+async function shaHex(b: Uint8Array): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>)), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+const project = (o: Partial<FieldRequest['project']> = {}) => ({ id: PID, name: '한빛빌딩', date: '2026-12-09', createdAt: T0 - 1000, updatedAt: T0 - 1000, metaUpdatedAt: T0 - 1000, ...o });
+const sheet = (o: Record<string, unknown> = {}) => ({ id: SHEET, name: '1층', order: 0, kind: 'noplan', mime: '', width: 0, height: 0, createdAt: T0 - 900, updatedAt: T0 - 900, ...o });
+const pin = (id: string, o: Record<string, unknown> = {}) => ({ id, sheetId: SHEET, number: 1, x: 0.5, y: 0.5, location: '로비', memo: '', createdAt: T0 - 800, updatedAt: T0 - 800, ...o });
+const photo = (id: string, pinId: string, o: Record<string, unknown> = {}) => ({ id, pinId, mime: 'image/jpeg', origName: 'a.jpg', size: 10, takenAt: T0 - 700, createdAt: T0 - 700, updatedAt: T0 - 700, ...o });
+
+async function field(body: Record<string, unknown>) {
+  return call('PUT /p/{pid}/field', PID, { project: project(), ...body });
+}
+
+async function view(): Promise<ProjectView> {
+  const r = await call('GET /p/{pid}', PID);
+  expect(r.status).toBe(200);
+  return r.body.view;
+}
+
+/** 휴대폰처럼: upload-url → (필요하면) PUT → done */
+async function upload(kind: string, id: string, data: Uint8Array, mime = 'image/jpeg') {
+  const sha256 = await shaHex(data);
+  const u = await call('POST /p/{pid}/files/upload-url', PID, { kind, id, sha256, size: data.length, mime });
+  if (u.status !== 200) return { step: 'upload-url', ...u };
+  if (u.body.done) return { step: 'already', ...u };
+  const put = await files.put(u.body.url, u.body.headers, data);
+  if (put.status !== 200) return { step: 'put', status: put.status, body: put };
+  const d = await call('POST /p/{pid}/files/done', PID, { kind, id, sha256, size: data.length });
+  return { step: 'done', ...d };
+}
+
+describe('서버 1단계', () => {
+  beforeEach(fresh);
+
+  it('같은 사진을 두 번 올려도 1개만 남고, 같은 현장 기록을 다시 보내도 표가 안 바뀐다', async () => {
+    const data = bytes('사진 원본 바이트');
+    const body = { sheets: [sheet()], pins: [pin('pin-0001-aaaa')], photos: [photo('photo-0001-aaaa', 'pin-0001-aaaa', { size: data.length })], files: [{ kind: 'photo', id: 'photo-0001-aaaa', size: data.length, mime: 'image/jpeg' }] };
+    const r1 = await field(body);
+    expect(r1.status).toBe(200);
+    expect(r1.body.missing).toEqual([{ kind: 'photo', id: 'photo-0001-aaaa' }]);
+    expect((await upload('photo', 'photo-0001-aaaa', data)).body).toEqual({ verified: true });
+    const again = await upload('photo', 'photo-0001-aaaa', data);
+    expect(again.step).toBe('already');
+    expect(files.objects.size).toBe(1);
+    const r2 = await field(body); // 올라간 수를 맞춘다(META 한 번 씀)
+    expect(r2.body.missing).toEqual([]);
+    const writes = store.writes;
+    await field(body);
+    // 기록·파일 알림·수가 같으면 다시 쓰지 않는다
+    expect(store.writes).toBe(writes);
+    const v = await view();
+    expect(v.photos).toHaveLength(1);
+    expect(v.counts).toMatchObject({ photos: 1, photosUp: 1 });
+  });
+
+  it('도착 순서를 바꿔도 같은 결과', async () => {
+    const reqs: Record<string, unknown>[] = [
+      { project: project({ name: '옛 이름', metaUpdatedAt: T0 - 1000, updatedAt: T0 - 500 }), sheets: [sheet()], pins: [pin('pin-a-000001', { memo: 'v1', updatedAt: T0 - 600 })] },
+      { project: project({ name: '새 이름', metaUpdatedAt: T0 - 400, updatedAt: T0 - 400 }), pins: [pin('pin-a-000001', { memo: 'v2', updatedAt: T0 - 300 }), pin('pin-b-000001', { number: 2, updatedAt: T0 - 300 })] },
+      { sheets: [sheet({ name: '1층 고침', kind: 'plan', mime: 'image/png', width: 100, height: 50, sha256: 'a'.repeat(64), updatedAt: T0 - 200 })], tombstones: [{ id: 'pin-b-000001', kind: 'pin', deletedAt: T0 - 250 }] },
+      { pins: [pin('pin-c-000001', { number: 3, memo: '같은 시각 ㄱ', updatedAt: T0 - 100 })], photos: [photo('photo-c-00001', 'pin-c-000001')] },
+      { pins: [pin('pin-c-000001', { number: 3, memo: '같은 시각 ㄴ', updatedAt: T0 - 100 })], tombstones: [{ id: 'photo-zz-0001', kind: 'photo', deletedAt: T0 }] },
+      { project: project({ name: '옛 이름', metaUpdatedAt: T0 - 1000, updatedAt: T0 - 50 }), sheets: [sheet({ name: '1층', updatedAt: T0 - 900 })] },
+    ];
+    const orders = [
+      [0, 1, 2, 3, 4, 5],
+      [5, 4, 3, 2, 1, 0],
+      [3, 0, 5, 1, 4, 2],
+      [2, 5, 1, 3, 0, 4],
+    ];
+    const results: string[] = [];
+    for (const order of orders) {
+      fresh();
+      for (const i of order) expect((await call('PUT /p/{pid}/field', PID, { project: project(), ...reqs[i] })).status).toBe(200);
+      // 같은 것을 한 번 더 보내도 같아야 한다
+      for (const i of order.slice(0, 2)) await call('PUT /p/{pid}/field', PID, { project: project(), ...reqs[i] });
+      results.push(JSON.stringify(await view()));
+    }
+    expect(new Set(results).size).toBe(1);
+    const v = JSON.parse(results[0]) as ProjectView;
+    expect(v.project?.name).toBe('새 이름');
+    expect(v.pins.map((p) => [p.id, p.memo])).toEqual([
+      ['pin-a-000001', 'v2'],
+      ['pin-c-000001', '같은 시각 ㄴ'],
+    ]);
+    // 도면 있는 층으로 바뀐 것은 옛 「도면 없는 곳」 기록이 늦게 와도 되돌아가지 않는다
+    expect(v.sheets).toEqual([{ id: SHEET, name: '1층 고침', order: 0, kind: 'plan', uploaded: false }]);
+  });
+
+  it('지운 기록 뒤의 옛 고침은 숨기고, 지운 뒤에 고친 것은 보인다', async () => {
+    await field({ sheets: [sheet()], pins: [pin('pin-x-000001', { updatedAt: T0 - 500 }), pin('pin-y-000001', { number: 2, updatedAt: T0 - 500 })], photos: [photo('photo-x-00001', 'pin-x-000001')] });
+    await field({ tombstones: [{ id: 'pin-x-000001', kind: 'pin', deletedAt: T0 - 400 }, { id: 'pin-y-000001', kind: 'pin', deletedAt: T0 - 400 }] });
+    // 늦게 도착한 옛 고침(지우기 전 시각) → 계속 숨김
+    await field({ pins: [pin('pin-x-000001', { memo: '옛 고침', updatedAt: T0 - 450 })] });
+    // 다른 기기에서 지운 뒤에 고침 → 보임
+    await field({ pins: [pin('pin-y-000001', { number: 2, memo: '지운 뒤 고침', updatedAt: T0 - 300 })] });
+    let v = await view();
+    expect(v.pins.map((p) => p.id)).toEqual(['pin-y-000001']);
+    expect(v.photos).toEqual([]); // 숨긴 기록의 사진도 숨김
+    // 층: 지운 기록이 있어도 보이는 기록이 있으면 남는다
+    await field({ tombstones: [{ id: SHEET, kind: 'sheet', deletedAt: T0 - 200 }] });
+    v = await view();
+    expect(v.sheets.map((s) => s.id)).toEqual([SHEET]);
+    await field({ tombstones: [{ id: 'pin-y-000001', kind: 'pin', deletedAt: T0 - 100 }] });
+    v = await view();
+    expect(v.sheets).toEqual([]);
+    expect(v.pins).toEqual([]);
+  });
+
+  it('미래 시각은 서버 시각 + 5분까지로 잘라, 틀린 시계가 영영 이기지 못한다', async () => {
+    await field({ sheets: [sheet()], pins: [pin('pin-f-000001', { memo: '시계가 하루 빠른 휴대폰', updatedAt: T0 + 24 * 3600_000 })] });
+    const stored = JSON.parse(store.dump().find((i) => i.SK === 'R#pin-f-000001')!.d!);
+    expect(stored.updatedAt).toBe(T0 + FUTURE_SKEW_MS);
+    clock = T0 + 10 * 60_000;
+    await field({ pins: [pin('pin-f-000001', { memo: '10분 뒤 바른 시계', updatedAt: clock })] });
+    expect((await view()).pins[0].memo).toBe('10분 뒤 바른 시계');
+  });
+
+  it('옛 이름이 새 이름을 덮지 않는다(점검 updatedAt 이 더 늦어도)', async () => {
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      fresh();
+      const reqs = [
+        { project: project({ name: '새 이름', metaUpdatedAt: T0 - 100, updatedAt: T0 - 100 }) },
+        // 이름을 고치기 전 휴대폰이 기록만 고쳐 점검 updatedAt 은 더 늦음
+        { project: project({ name: '옛 이름', date: '2026-12-01', metaUpdatedAt: T0 - 900, updatedAt: T0 - 10 }) },
+      ];
+      for (const i of order) await call('PUT /p/{pid}/field', PID, reqs[i]);
+      const v = await view();
+      expect(v.project).toMatchObject({ name: '새 이름', date: '2026-12-09', updatedAt: T0 - 10 });
+      const list = await call('GET /p');
+      expect(list.body.projects).toEqual([expect.objectContaining({ id: PID, name: '새 이름', date: '2026-12-09' })]);
+    }
+  });
+
+  it('지운 id·모르는 파일 형식도 받고, 올리면 「남음」이 줄어든다', async () => {
+    const data = bytes('알 수 없는 형식의 그림');
+    await field({
+      sheets: [sheet()],
+      pins: [pin('pin-u-000001')],
+      photos: [photo('photo-u-00001', 'pin-u-000001', { mime: 'image/x-weird', size: data.length })],
+      tombstones: [{ id: 'photo-gone-001', kind: 'photo', deletedAt: T0 - 10 }],
+      files: [
+        { kind: 'photo', id: 'photo-u-00001', size: data.length, mime: 'image/x-weird' },
+        { kind: 'photo', id: 'photo-gone-001', size: data.length, mime: 'image/jpeg' },
+      ],
+    });
+    const u = await call('POST /p/{pid}/files/upload-url', PID, { kind: 'photo', id: 'photo-u-00001', sha256: await shaHex(data), size: data.length, mime: 'image/x-weird' });
+    expect(u.status).toBe(200);
+    expect(u.body.headers['content-type']).toBe('application/octet-stream');
+    expect((await upload('photo', 'photo-u-00001', data, 'image/x-weird')).body).toEqual({ verified: true });
+    // 이미 지운 사진의 파일도 받는다(휴대폰의 「N장 남음」이 영영 안 줄어드는 일 방지)
+    expect((await upload('photo', 'photo-gone-001', data, 'image/jpeg')).body).toEqual({ verified: true });
+    const r = await field({ files: [{ kind: 'photo', id: 'photo-u-00001', size: data.length, mime: 'image/x-weird' }, { kind: 'photo', id: 'photo-gone-001', size: data.length, mime: 'image/jpeg' }] });
+    expect(r.body.missing).toEqual([]);
+    const v = await view();
+    expect(v.photos).toEqual([expect.objectContaining({ id: 'photo-u-00001', mime: 'application/octet-stream', uploaded: true })]);
+    expect(v.counts).toMatchObject({ photos: 1, photosUp: 1 });
+  });
+
+  it('ID 토큰·다른 앱 토큰·큰 파일은 거절한다', async () => {
+    expect((await call('GET /p', undefined, undefined, { token_use: 'id', aud: CLIENT, client_id: CLIENT })).status).toBe(403);
+    expect((await call('GET /p', undefined, undefined, { token_use: 'access', client_id: 'other-app' })).status).toBe(403);
+    expect((await call('GET /p', undefined, undefined, {})).status).toBe(403);
+    const sha256 = 'b'.repeat(64);
+    expect((await call('POST /p/{pid}/files/upload-url', PID, { kind: 'photo', id: 'photo-big-001', sha256, size: 50 * 1024 * 1024 + 1, mime: 'image/jpeg' })).status).toBe(413);
+    expect((await call('POST /p/{pid}/files/upload-url', PID, { kind: 'sheet', id: 'sheet-big-001', sha256, size: 100 * 1024 * 1024 + 1, mime: 'image/png' })).status).toBe(413);
+    // 도면 100MB 까지는 된다(알린 뒤)
+    await field({ files: [{ kind: 'sheet', id: 'sheet-big-001', size: 100 * 1024 * 1024, mime: 'image/png', sha256 }, { kind: 'photo', id: 'photo-big-001', size: 60 * 1024 * 1024, mime: 'image/jpeg' }] });
+    expect((await call('POST /p/{pid}/files/upload-url', PID, { kind: 'sheet', id: 'sheet-big-001', sha256, size: 100 * 1024 * 1024, mime: 'image/png' })).status).toBe(200);
+    // 상한을 넘는 파일은 알려도 받지 않으므로 올리기 주소도 없다
+    expect((await call('POST /p/{pid}/files/upload-url', PID, { kind: 'photo', id: 'photo-big-001', sha256, size: 50 * 1024 * 1024, mime: 'image/jpeg' })).status).toBe(409);
+    // 잘못된 점검 id
+    expect((await call('GET /p/{pid}', 'x', undefined)).status).toBe(400);
+  });
+
+  it('알리지 않은 파일은 올리기 주소를 주지 않고, 내용이 다르면 S3 가 거절해 확인되지 않는다', async () => {
+    const data = bytes('원본');
+    const sha256 = await shaHex(data);
+    expect((await call('POST /p/{pid}/files/upload-url', PID, { kind: 'photo', id: 'photo-n-00001', sha256, size: data.length, mime: 'image/jpeg' })).body).toEqual({ error: 'undeclared' });
+    await field({ files: [{ kind: 'photo', id: 'photo-n-00001', size: data.length, mime: 'image/jpeg' }] });
+    const u = await call('POST /p/{pid}/files/upload-url', PID, { kind: 'photo', id: 'photo-n-00001', sha256, size: data.length, mime: 'image/jpeg' });
+    const evil = bytes('다른');
+    expect(evil.length).toBe(data.length);
+    expect((await files.put(u.body.url, u.body.headers, evil)).code).toBe('BadDigest');
+    expect((await files.put(u.body.url, { ...u.body.headers, 'content-type': 'text/html' }, data)).code).toBe('SignatureDoesNotMatch');
+    const d = await call('POST /p/{pid}/files/done', PID, { kind: 'photo', id: 'photo-n-00001', sha256, size: data.length });
+    expect(d).toMatchObject({ status: 409, body: { error: 'absent' } });
+    // 15분이 지난 주소는 못 쓴다
+    clock += 16 * 60_000;
+    expect((await files.put(u.body.url, u.body.headers, data)).status).toBe(403);
+  });
+
+  it('「이 휴대폰에서만 지우기」 확인: 서버에서 빠진 파일은 다시 열어 보고 「없음」으로 돌려준다', async () => {
+    const a = bytes('사진 A');
+    const b = bytes('사진 B');
+    const list = [
+      { kind: 'photo', id: 'photo-a-00001', size: a.length, mime: 'image/jpeg', sha256: await shaHex(a) },
+      { kind: 'photo', id: 'photo-b-00001', size: b.length, mime: 'image/jpeg', sha256: await shaHex(b) },
+    ];
+    await field({ files: list });
+    await upload('photo', 'photo-a-00001', a);
+    await upload('photo', 'photo-b-00001', b);
+    expect((await field({ files: list, verify: true })).body.missing).toEqual([]);
+    files.objects.delete(`p/${PID}/photo/photo-b-00001/${list[1].sha256}`);
+    // 확인 없이 물으면 표만 보고 「있음」
+    expect((await field({ files: list })).body.missing).toEqual([]);
+    // 지우기 전 확인은 S3 를 다시 열어 봄 → 빠진 것을 알려 주고 확인 기록도 지운다
+    expect((await field({ files: list, verify: true })).body.missing).toEqual([{ kind: 'photo', id: 'photo-b-00001' }]);
+    expect((await field({ files: list })).body.missing).toEqual([{ kind: 'photo', id: 'photo-b-00001' }]);
+    expect((await upload('photo', 'photo-b-00001', b)).body).toEqual({ verified: true });
+    expect((await field({ files: list, verify: true })).body.missing).toEqual([]);
+  });
+
+  it('도면은 그림을 바꾸면 새 해시가 올라가야 「올라감」', async () => {
+    const v1 = bytes('도면 그림 1');
+    const v2 = bytes('도면 그림 2!');
+    const s1 = { kind: 'plan', mime: 'image/png', width: 10, height: 10, sha256: await shaHex(v1), updatedAt: T0 - 500 };
+    await field({ sheets: [sheet(s1)], files: [{ kind: 'sheet', id: SHEET, size: v1.length, mime: 'image/png', sha256: s1.sha256 }] });
+    await upload('sheet', SHEET, v1, 'image/png');
+    expect((await view()).sheets[0].uploaded).toBe(true);
+    const s2 = { ...s1, sha256: await shaHex(v2), updatedAt: T0 - 100 };
+    const r = await field({ sheets: [sheet(s2)], files: [{ kind: 'sheet', id: SHEET, size: v2.length, mime: 'image/png', sha256: s2.sha256 }] });
+    expect(r.body.missing).toEqual([{ kind: 'sheet', id: SHEET }]);
+    expect((await view()).sheets[0].uploaded).toBe(false);
+    await upload('sheet', SHEET, v2, 'image/png');
+    expect((await view()).sheets[0].uploaded).toBe(true);
+  });
+
+  it('두 PC 가 같은 사진에 다른 항목을 동시에 붙여도 둘 다 남고, 빼기도 된다', async () => {
+    const [t1, t2] = [tagOf(SEUMTEO_ITEMS[0]), tagOf(SEUMTEO_ITEMS[20])];
+    await field({ sheets: [sheet()], pins: [pin('pin-t-000001')], photos: [photo('photo-t-00001', 'pin-t-000001')] });
+    const [r1, r2] = await Promise.all([
+      call('PATCH /p/{pid}/tags', PID, { add: [{ photoId: 'photo-t-00001', tag: t1 }] }),
+      call('PATCH /p/{pid}/tags', PID, { add: [{ photoId: 'photo-t-00001', tag: t2 }] }),
+    ]);
+    expect([r1.status, r2.status]).toEqual([200, 200]);
+    expect((await view()).photos[0].tags).toEqual([t1, t2]);
+    await call('PATCH /p/{pid}/tags', PID, { remove: [{ photoId: 'photo-t-00001', tag: t1 }] });
+    expect((await view()).photos[0].tags).toEqual([t2]);
+    expect((await call('PATCH /p/{pid}/tags', PID, { add: [{ photoId: 'photo-t-00001', tag: '9.9.9 없는 항목' }] })).status).toBe(400);
+    expect(SEUMTEO_ITEMS).toHaveLength(47);
+  });
+
+  it('받기 주소: 확인된 파일만, 200개까지, 받으면 원본과 바이트까지 같다', async () => {
+    const data = bytes('받을 원본');
+    await field({ sheets: [sheet()], pins: [pin('pin-g-000001')], photos: [photo('photo-g-00001', 'pin-g-000001', { size: data.length })], files: [{ kind: 'photo', id: 'photo-g-00001', size: data.length, mime: 'image/jpeg' }] });
+    let r = await call('POST /p/{pid}/files/urls', PID, { files: [{ kind: 'photo', id: 'photo-g-00001' }, { kind: 'thumb', id: 'photo-g-00001' }] });
+    expect(r.body.urls.map((u: { url: string | null }) => u.url)).toEqual([null, null]);
+    await upload('photo', 'photo-g-00001', data);
+    r = await call('POST /p/{pid}/files/urls', PID, { files: [{ kind: 'photo', id: 'photo-g-00001' }] });
+    expect(r.headers['cache-control']).toBe('no-store');
+    const got = await files.get(r.body.urls[0].url);
+    expect(got.status).toBe(200);
+    expect(Array.from(got.object!.bytes)).toEqual(Array.from(data));
+    const many = Array.from({ length: 201 }, () => ({ kind: 'photo', id: 'photo-g-00001' }));
+    expect((await call('POST /p/{pid}/files/urls', PID, { files: many })).status).toBe(400);
+  });
+
+  it('모양이 틀린 항목 하나는 빼고 나머지는 받는다, 점검 id 가 다르면 전체 거절', async () => {
+    const r = await field({ sheets: [sheet()], pins: [pin('pin-ok-00001'), { id: 'x', sheetId: SHEET }, 'nope'] });
+    expect(r.body.dropped).toBe(2);
+    expect((await view()).pins.map((p) => p.id)).toEqual(['pin-ok-00001']);
+    expect((await call('PUT /p/{pid}/field', PID, { project: project({ id: 'other-project-1' }) })).status).toBe(400);
+    const tooMany = Array.from({ length: 251 }, (_, i) => pin(`pin-many-${String(i).padStart(4, '0')}`));
+    expect((await field({ pins: tooMany })).status).toBe(400);
+  });
+
+  it('16진수 해시를 S3 base64 로 바르게 바꾼다', () => {
+    const hex = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+    const bin = String.fromCharCode(...hex.match(/../g)!.map((h) => parseInt(h, 16)));
+    expect(hexToBase64(hex)).toBe(btoa(bin));
+  });
+});

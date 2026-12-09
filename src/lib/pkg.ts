@@ -26,6 +26,7 @@ function usesV2(sheets: Sheet[], pins: Pin[]): boolean {
   return sheets.some((s) => s.kind === 'noplan') || pins.some((p) => !!p.place || (!!p.method && p.method !== 'direct') || !!p.reason || !!p.measures?.length);
 }
 import { buildStoredZip, crc32OfBlob, readZip, type ZipEntryRef, type ZipInput } from './zip';
+import { AUDIO_MIMES, IMAGE_MIMES, SHEET_MIMES } from '../shared/sync-model';
 
 export const PACKAGE_FORMAT = 'theboda-inspection-package';
 /** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 1 도 그대로 읽는다. */
@@ -187,9 +188,7 @@ export interface ImportResult {
 }
 
 // ── 들어온 내용 확인(조작되거나 깨진 파일 막기) ───────────────────────────
-const IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/gif']);
-const SHEET_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
-const AUDIO_MIMES = new Set(['audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/wav', 'video/webm', 'video/mp4']);
+// 그림·소리 형식 목록은 서버와 같이 쓴다(src/shared/sync-model.ts)
 
 const str = (v: unknown, max = 5000): string => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);

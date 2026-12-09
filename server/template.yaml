@@ -1,0 +1,246 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  sangeo-inspection - 현장 점검 기록 사진 이어 올리기 + PC 대시보드 서버(사용 사무소용).
+  보고서 시스템과 묶음·버킷·로그인·권한이 모두 따로다. 스택 이름은 sangeo-inspection-dev / sangeo-inspection-prod.
+  지우기 보호: 버킷·표·로그인은 스택을 지워도 남는다(Retain). 서버 함수에는 S3 지우기 권한이 없다.
+
+Parameters:
+  Stage:
+    Type: String
+    AllowedValues: [dev, prod]
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Description: 앱 주소(출처). 저장소 맨 위 sync.config.json 의 appOrigin 과 같은 값(여러 개면 쉼표).
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    MemorySize: 512
+    Timeout: 25
+
+Resources:
+  # ── 사진·녹음·도면 저장소(공개 금지, 버전 보관, https 만) ─────────────
+  FilesBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: !Ref AllowedOrigins
+            AllowedMethods: [GET, PUT, HEAD]
+            AllowedHeaders: [content-type, x-amz-checksum-sha256, x-amz-sdk-checksum-algorithm]
+            ExposedHeaders: [ETag]
+            MaxAge: 3000
+      Tags:
+        - { Key: project, Value: sangeo-inspection }
+        - { Key: stage, Value: !Ref Stage }
+
+  FilesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FilesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: HttpsOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt FilesBucket.Arn
+              - !Sub '${FilesBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  # ── 기록 정보 표 1개(지우기 보호 + 35일 되돌리기) ─────────────────
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+        - { AttributeName: GPK, AttributeType: S }
+        - { AttributeName: GSK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      GlobalSecondaryIndexes:
+        - IndexName: PLIST
+          KeySchema:
+            - { AttributeName: GPK, KeyType: HASH }
+            - { AttributeName: GSK, KeyType: RANGE }
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      DeletionProtectionEnabled: true
+      Tags:
+        - { Key: project, Value: sangeo-inspection }
+        - { Key: stage, Value: !Ref Stage }
+
+  # ── 로그인(공용 아이디 1개, 스스로 가입 막음) ─────────────────────
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub 'sangeo-inspection-${Stage}'
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireNumbers: true
+          RequireLowercase: false
+          RequireUppercase: false
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 1
+      UsernameConfiguration:
+        CaseSensitive: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - { Name: admin_only, Priority: 1 }
+      MfaConfiguration: 'OFF'
+      DeletionProtection: ACTIVE
+      UserPoolTags:
+        project: sangeo-inspection
+        stage: !Ref Stage
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: !Sub 'sangeo-inspection-${Stage}-app'
+      GenerateSecret: false
+      # 아이디·비밀번호 로그인 + 갱신. 갱신 토큰 회전은 기본값(끔)
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 30
+      IdTokenValidity: 30
+      RefreshTokenValidity: 365
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      AuthSessionValidity: 3
+
+  # ── API(경로는 메서드마다 따로 — OPTIONS 사전 확인이 로그인 검사에 걸리지 않게) ──
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: !Ref AllowedOrigins
+        AllowHeaders: [authorization, content-type]
+        AllowMethods: [GET, POST, PUT, PATCH, OPTIONS]
+        MaxAge: 600
+      Auth:
+        DefaultAuthorizer: CognitoJwt
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}'
+              audience:
+                - !Ref UserPoolClient
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 50
+      Tags:
+        project: sangeo-inspection
+        stage: !Ref Stage
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      # npm run build(server 폴더) 가 만든 묶음
+      CodeUri: dist/
+      Handler: handler.handler
+      Environment:
+        Variables:
+          TABLE: !Ref Table
+          BUCKET: !Ref FilesBucket
+          CLIENT_ID: !Ref UserPoolClient
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            # 표: 읽기·고치기만(지우기 없음)
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:UpdateItem]
+              Resource:
+                - !GetAtt Table.Arn
+                - !Sub '${Table.Arn}/index/PLIST'
+            # 사진 저장소: p/* 읽기·쓰기만(지우기 권한 없음 — 아이디가 새도 사진은 못 지움)
+            - Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub '${FilesBucket.Arn}/p/*'
+      Events:
+        PutField:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PUT, Path: '/p/{pid}/field' }
+        UploadUrl:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: POST, Path: '/p/{pid}/files/upload-url' }
+        FileDone:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: POST, Path: '/p/{pid}/files/done' }
+        ListProjects:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/p' }
+        GetProject:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/p/{pid}' }
+        FileUrls:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: POST, Path: '/p/{pid}/files/urls' }
+        PatchTags:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/tags' }
+      Tags:
+        project: sangeo-inspection
+        stage: !Ref Stage
+
+  # 서버 기록 30일(메모·설명 글은 남기지 않음)
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ApiFunction}'
+      RetentionInDays: 30
+
+Outputs:
+  ApiUrl:
+    Description: sync.config.json 의 apiUrl
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  AuthUrl:
+    Description: sync.config.json 의 authUrl
+    Value: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/'
+  UserPoolId:
+    Description: 아이디 만들기·비밀번호 바꾸기 때 쓰는 값(데스크톱 절차서)
+    Value: !Ref UserPool
+  ClientId:
+    Description: sync.config.json 의 clientId
+    Value: !Ref UserPoolClient
+  FileOrigin:
+    Description: sync.config.json 의 fileOrigin(CSP 에 들어감)
+    Value: !Sub 'https://${FilesBucket}.s3.${AWS::Region}.amazonaws.com'

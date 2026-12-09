@@ -1,0 +1,23 @@
+{
+  "name": "sangeo-inspection-server",
+  "private": true,
+  "version": "0.1.0",
+  "description": "현장 점검 기록 앱의 서버(사진 이어 올리기 + PC 대시보드). AWS SAM, Node 22 arm64, 함수 1개.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "fake": "node run-fake.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1187.0",
+    "@aws-sdk/client-s3": "3.1187.0",
+    "@aws-sdk/lib-dynamodb": "3.1187.0",
+    "@aws-sdk/s3-request-presigner": "3.1187.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}
