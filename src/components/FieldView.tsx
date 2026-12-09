@@ -209,7 +209,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           </button>
         ) : mode.kind === 'place' || mode.kind === 'move' ? (
           <>
-            <span class="hint" style="flex:1;font-weight:600;color:var(--navy)">
+            <span class="hint" style="flex:1;font-weight:600;color:var(--brand)">
               {mode.kind === 'place' ? '도면에서 위치를 누르세요' : '새 위치를 누르세요'}
             </span>
             <button class="btn btn-secondary" type="button" onClick={() => setMode({ kind: 'view' })}>

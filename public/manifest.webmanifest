@@ -1,13 +1,13 @@
 {
-  "name": "현장 점검 기록 · 상어 건축사사무소",
+  "name": "현장 점검 기록 · 상어건축사사무소",
   "short_name": "현장 점검",
   "description": "도면 위에 핀을 찍고 사진·메모·녹음을 남기는 정기 점검 기록 앱",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f4ef",
-  "theme_color": "#f6f4ef",
+  "background_color": "#f8f7f2",
+  "theme_color": "#f8f7f2",
   "icons": [
     { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" },

@@ -8,6 +8,7 @@ import { basename, resolve } from 'node:path';
 // public/ 폴더에서 그대로 복사되는 파일 — 오프라인 저장 목록에 같이 넣는다.
 const PUBLIC_FILES = [
   'manifest.webmanifest',
+  'sangeo-mark.png',
   'icon-192.png',
   'icon-512.png',
   'apple-touch-icon.png',
@@ -78,7 +79,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(caches.match(req, { ignoreSearch: true, ignoreVary: true }).then((hit) => hit || fetch(req)));
     return;
   }
-  if (url.hostname === 'cdn.jsdelivr.net') {
+  if (url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
     event.respondWith((async () => {
       const cache = await caches.open(CDN_CACHE);
       const hit = await cache.match(req);

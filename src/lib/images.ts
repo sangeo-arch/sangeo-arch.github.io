@@ -144,14 +144,14 @@ export function drawPins(ctx: CanvasRenderingContext2D, w: number, h: number, pi
     const cy = p.y * h;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#1a3669';
+    ctx.fillStyle = '#006f95';
     ctx.fill();
     ctx.lineWidth = Math.max(2, r * 0.18);
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
     const label = String(p.number);
     const size = label.length >= 3 ? r * 0.85 : label.length === 2 ? r * 1.0 : r * 1.15;
-    ctx.font = `700 ${Math.round(size)}px "Pretendard Variable", Pretendard, "Malgun Gothic", sans-serif`;
+    ctx.font = `700 ${Math.round(size)}px "Noto Sans KR", "Malgun Gothic", sans-serif`;
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

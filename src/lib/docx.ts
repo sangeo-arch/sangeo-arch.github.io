@@ -128,7 +128,7 @@ export function buildDocx(input: DocxInput): Uint8Array {
     .map((m) => `<Relationship Id="${m.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${m.name}"/>`)
     .join('')}</Relationships>`;
 
-  const core = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${x(input.title)}</dc:title><dc:creator>상어 건축사사무소 현장 점검 기록</dc:creator></cp:coreProperties>`;
+  const core = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${x(input.title)}</dc:title><dc:creator>상어건축사사무소 현장 점검 기록</dc:creator></cp:coreProperties>`;
 
   const files: Record<string, Uint8Array | [Uint8Array, { level: 0 }]> = {
     '[Content_Types].xml': strToU8(contentTypes),

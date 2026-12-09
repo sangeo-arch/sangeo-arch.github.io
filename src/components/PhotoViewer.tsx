@@ -48,7 +48,7 @@ export function PhotoViewer(props: { items: ViewerItem[]; start: number; onClose
           <button type="button" disabled={i === 0} onClick={() => setI(i - 1)}>
             이전 사진
           </button>
-          <span style="color:#f6f4ef;align-self:center" class="num">
+          <span style="color:#f8f7f2;align-self:center" class="num">
             {i + 1} / {props.items.length}
           </span>
           <button type="button" disabled={i >= props.items.length - 1} onClick={() => setI(i + 1)}>
