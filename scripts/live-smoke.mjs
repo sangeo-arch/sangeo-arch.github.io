@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const url = process.argv[2] ?? 'https://nuguliguli-sketch.github.io/inspection-app/';
+const url = process.argv[2] ?? 'https://sangeo-arch.github.io/';
 const out = resolve('test-output/live');
 mkdirSync(out, { recursive: true });
 const plan = resolve('test-fixtures/check_F1.png');
