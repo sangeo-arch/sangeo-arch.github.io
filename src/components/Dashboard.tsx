@@ -31,7 +31,7 @@ import {
   type ViewPhoto,
   type WirePin,
 } from '../shared/sync-model';
-import { BottomSheet, Logo, confirmDialog, runBusy, toast } from './ui';
+import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, isTouchOnly, runBusy, toast } from './ui';
 import { BuildingPanel } from './DashBuilding';
 import { ListTrash, ProjectTrash, trashPhoto, trashPin } from './DashTrash';
 import './dashboard.css';
@@ -54,8 +54,11 @@ function useLoggedIn(): boolean {
 function Gate(props: { back: string }) {
   return (
     <div class="page dash">
-      <header class="topbar">
+      <header class="topbar topbar-nav">
         <Logo />
+        <TopNav>
+          <SwitchButton to="field" onClick={() => go('/')} />
+        </TopNav>
       </header>
       <h1>올라간 점검</h1>
       {SYNC ? (
@@ -68,9 +71,6 @@ function Gate(props: { back: string }) {
       ) : (
         <p class="lead">이 앱에는 서버가 설정되어 있지 않아요.</p>
       )}
-      <button class="link" style="margin-top:16px" type="button" onClick={() => go('/')}>
-        처음 화면으로
-      </button>
     </div>
   );
 }
@@ -107,6 +107,7 @@ export function DashList(props: { query: string }) {
   const [load, setLoad] = useState<Load<ProjectListItem[]>>({ state: 'loading' });
   const [f, setF] = useState<DashFilter>(() => parseFilter(new URLSearchParams(props.query)));
   const [showTrash, setShowTrash] = useState(false);
+  const touchOnly = useMemo(isTouchOnly, []);
   // 뒤로 가기 등으로 주소의 거르기 값이 바뀌면 따라간다
   useEffect(() => {
     const next = parseFilter(new URLSearchParams(props.query));
@@ -150,11 +151,28 @@ export function DashList(props: { query: string }) {
   };
   return (
     <div class="page wide dash">
-      <header class="topbar">
+      <header class="topbar topbar-nav">
         <Logo />
+        <TopNav>
+          <button class="link" type="button" aria-expanded={showTrash} aria-controls="list-trash" onClick={() => setShowTrash(!showTrash)}>
+            {showTrash ? '휴지통 닫기' : '휴지통'}
+          </button>
+          {/* 휴대폰에는 로그아웃 없음(현장 앱과 같은 로그인 — 나가면 사진 올리기도 멈춤) */}
+          {!touchOnly && (
+            <button class="link" type="button" onClick={onLogout}>
+              로그아웃(이 PC만)
+            </button>
+          )}
+          <SwitchButton to="field" onClick={() => go('/')} />
+        </TopNav>
       </header>
       <h1>올라간 점검</h1>
       <p class="lead">휴대폰에서 올린 점검이에요. 점검일 최근 순.</p>
+      {showTrash && (
+        <div id="list-trash">
+          <ListTrash onChanged={reload} />
+        </div>
+      )}
       <label class="field">
         <span>건물 이름·주소로 찾기</span>
         <input class="input" type="search" value={f.q} placeholder="예: 한빛, 세종대로" onInput={(e) => setFilter({ q: e.currentTarget.value })} />
@@ -192,18 +210,6 @@ export function DashList(props: { query: string }) {
           ))}
         </ul>
       )}
-      <div style="margin-top:32px;display:flex;gap:24px;flex-wrap:wrap">
-        <button class="link" type="button" onClick={() => go('/')}>
-          처음 화면으로
-        </button>
-        <button class="link" type="button" onClick={() => setShowTrash(!showTrash)}>
-          {showTrash ? '휴지통 닫기' : '휴지통'}
-        </button>
-        <button class="link" type="button" onClick={onLogout}>
-          로그아웃(이 PC만)
-        </button>
-      </div>
-      {showTrash && <ListTrash onChanged={reload} />}
     </div>
   );
 }
@@ -370,10 +376,13 @@ export function DashProject(props: { pid: string }) {
   const view = load.state === 'ok' ? load.data : null;
   return (
     <div class="page wide dash">
-      <div class="topbar">
+      <div class="topbar topbar-nav">
         <button class="back" type="button" onClick={() => go(listPath())}>
           ‹ 점검 목록
         </button>
+        <TopNav>
+          <SwitchButton to="field" onClick={() => go('/')} />
+        </TopNav>
       </div>
       {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
       {load.state === 'error' && <Retry message={load.message} onRetry={() => refresh()} />}

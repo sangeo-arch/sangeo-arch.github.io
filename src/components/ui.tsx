@@ -196,3 +196,36 @@ export function Logo() {
     </a>
   );
 }
+
+/**
+ * 머리 오른쪽 위 줄(2026-12-10 사장님 「앱 ⇄ 대시보드 가는 키를 로그아웃 옆에」): 현장 앱 ⇄ 사무실 화면 바꾸기 단추는
+ * 두 화면 모두 같은 자리(맨 오른쪽)·같은 모양. 사무실 화면은 그 왼쪽에 휴지통·로그아웃 글자 단추.
+ */
+export function TopNav(props: { children: ComponentChildren }) {
+  return (
+    <nav class="topnav" aria-label="화면 바꾸기">
+      {props.children}
+    </nav>
+  );
+}
+
+/** 현장 앱 ⇄ 사무실 화면 바꾸기 단추 */
+export function SwitchButton(props: { to: 'field' | 'office'; onClick(): void }) {
+  return (
+    <button class="btn btn-secondary btn-sm topnav-switch" type="button" data-testid="mode-switch" onClick={props.onClick}>
+      {props.to === 'office' ? '사무실 화면 ›' : '현장 앱 ›'}
+    </button>
+  );
+}
+
+/**
+ * 휴대폰·태블릿처럼 손가락으로만 쓰는 기기. 이런 기기에는 로그아웃 단추를 두지 않는다 — 현장 앱과 로그인을 같이 써서
+ * 사무실 화면에서 나가면 안 올라간 사진도 멈춘다(현장 앱은 1년 유지, `auth.ts`).
+ */
+export const isTouchOnly = (): boolean => {
+  try {
+    return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+};

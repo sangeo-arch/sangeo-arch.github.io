@@ -61,7 +61,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
     if (!ok) return;
     const done = await runBusy('지우는 중', () => api.trash(pid, true));
     if (!done) return;
-    toast('휴지통으로 옮겼어요. 점검 목록 아래 「휴지통」에서 되살릴 수 있어요.');
+    toast('휴지통으로 옮겼어요. 점검 목록 위 「휴지통」에서 되살릴 수 있어요.');
     go(listPath());
   };
 
@@ -113,7 +113,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
   );
 }
 
-/** 점검 목록 아래: 휴지통에 있는 점검 */
+/** 점검 목록 위(머리 「휴지통」을 누르면): 휴지통에 있는 점검 */
 export function ListTrash(props: { onChanged(): void }) {
   const [rows, setRows] = useState<ProjectListItem[] | null>(null);
   const load = async () => {

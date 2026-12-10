@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { inAppBrowserName, isIos, isPersisted, isStandalone, requestPersistentStorage, storageEstimate } from '../lib/browser';
 import { createProject, deleteProject, listProjects, onDbChange, summarizeProject, type ProjectSummary } from '../lib/db';
 import { formatBytes, formatDate, formatDateTime, todayIso } from '../lib/naming';
+import { listPath } from '../lib/classify';
 import { importProjectPackage } from '../lib/pkg';
 import { isLoggedIn, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
@@ -10,7 +11,7 @@ import { forgetProject } from '../lib/sync/localdb';
 import { deleteFromPhoneOnly, kick, onSyncChange, projectSyncSummary, summaryLine, type SyncSummary } from '../lib/sync/uploader';
 import type { Project } from '../lib/types';
 import { go, useRoute } from '../hooks';
-import { BottomSheet, Logo, confirmDialog, runBusy, toast } from './ui';
+import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, runBusy, toast } from './ui';
 
 interface Row {
   project: Project;
@@ -66,8 +67,13 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
 
   return (
     <div class="page">
-      <header class="topbar" style="padding-left:0;padding-right:0">
+      <header class="topbar topbar-nav" style="padding-left:0;padding-right:0">
         <Logo />
+        {syncOn && (
+          <TopNav>
+            <SwitchButton to="office" onClick={() => go(listPath())} />
+          </TopNav>
+        )}
       </header>
       {props.updateReady && (
         <div class="update-bar" role="status">
@@ -160,11 +166,6 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         <button class="btn btn-secondary" type="button" onClick={() => fileRef.current?.click()}>
           점검 파일 열기
         </button>
-        {syncOn && (
-          <button class="btn btn-secondary" type="button" onClick={() => go('/d')}>
-            올라간 점검 보기
-          </button>
-        )}
       </div>
       <p class="field-note">휴대폰에서 「PC로 보내기」로 만든 zip 파일을 고르면 이 기기에서 기록을 보고 내려받을 수 있어요.</p>
       <input ref={fileRef} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={onImport} data-testid="import-input" />

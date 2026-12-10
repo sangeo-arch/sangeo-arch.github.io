@@ -326,3 +326,10 @@ label.field > span, .group-label { font-size: 16px; }
 .cam-fail-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .cam-fail-btns .btn { flex: 1 1 140px; }
 .cam-hint { margin: 0; padding: 4px 20px calc(12px + var(--safe-b)); text-align: center; font-size: 14px; color: #c9d2d6; }
+
+/* 머리 오른쪽 위 줄: 현장 앱 ⇄ 사무실 화면 바꾸기(맨 오른쪽)·휴지통·로그아웃 (2026-12-10 사장님) — 이 줄이 있는 머리만.
+   좁으면 바꾸기 단추가 로고 옆 첫 줄, 나머지는 그 아래 줄(wrap-reverse). 더 좁으면 줄 전체가 로고 아래로. */
+.topbar-nav { flex-wrap: wrap; align-items: flex-start; }
+.topbar-nav .logo-text { flex: none; white-space: nowrap; }
+.topnav { flex: 1 1 0; min-width: min-content; display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: center; gap: 4px 20px; }
+.topnav .link { min-height: 48px; padding: 0; white-space: nowrap; }
