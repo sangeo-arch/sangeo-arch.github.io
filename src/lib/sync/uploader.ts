@@ -14,6 +14,7 @@ import { SYNC, serverKey } from './config';
 import { getHashes, hashOf, isVerified, knownHash, localFiles, sendable, type LocalFile } from './files';
 import { AuthError, NetError, StatusError } from './http';
 import { forgetProject, getState, markVerified, setFieldSynced, unmarkVerified, verifiedFiles } from './localdb';
+import { refreshPrior } from './prior';
 
 /** 서버와 말하는 부분(시험에서 바꿔 끼움) */
 export interface SyncClient {
@@ -48,7 +49,7 @@ function wireItems(d: ProjectData, tombs: Tombstone[], sheetSha: Map<string, str
     out.push(['sheets', { id: s.id, name: s.name, order: s.order, kind, mime: s.mime, width: s.width, height: s.height, ...(sha ? { sha256: sha } : {}), createdAt: s.createdAt, updatedAt: s.updatedAt }]);
   }
   for (const p of d.pins)
-    out.push(['pins', { id: p.id, sheetId: p.sheetId, number: p.number, x: p.x, y: p.y, location: p.location, memo: p.memo, parts: p.parts, place: p.place, method: p.method, reason: p.reason, measures: p.measures, createdAt: p.createdAt, updatedAt: p.updatedAt }]);
+    out.push(['pins', { id: p.id, sheetId: p.sheetId, number: p.number, x: p.x, y: p.y, location: p.location, memo: p.memo, parts: p.parts, place: p.place, method: p.method, reason: p.reason, measures: p.measures, ...(p.prior ? { prior: p.prior } : {}), createdAt: p.createdAt, updatedAt: p.updatedAt }]);
   for (const p of d.photos) out.push(['photos', { id: p.id, pinId: p.pinId, mime: p.mime, origName: p.origName, size: p.blob.size, takenAt: p.takenAt, createdAt: p.createdAt, updatedAt: p.updatedAt ?? p.createdAt }]);
   for (const a of d.audios) out.push(['audios', { id: a.id, pinId: a.pinId, mime: a.mime, durationMs: a.durationMs, createdAt: a.createdAt }]);
   for (const t of tombs) out.push(['tombstones', { id: t.id, kind: t.kind, deletedAt: t.deletedAt }]);
@@ -131,6 +132,8 @@ export async function syncProject(pid: string, client: SyncClient, opts: SyncOpt
   for (const req of batches(project, wireItems(d, tombs, sheetSha, wireFiles), !!opts.verify)) {
     const r = await client.putField(pid, req);
     dropped += r.dropped + (r.altered ?? 0);
+    // 「지난번 지적」 칸을 모르는 예전 서버는 그 칸을 조용히 버린다 → 받은 것으로 치지 않는다(서버를 새로 올린 뒤 다시 보냄)
+    if (!r.priorOk) dropped += (req.pins as { prior?: unknown }[]).filter((p) => p.prior).length;
     for (const m of r.missing) missing.add(fkey(m));
   }
   // 서버가 가졌다고 한 파일은 기억, 없다고 한 파일은 기억에서 뺀다(서버에서 사라진 것도 다시 올리게)
@@ -411,6 +414,8 @@ async function runAll() {
       await syncProject(p.id, httpClient, { canUpload, onUploading: holdScreen, onProgress: emitSoon });
       skipped.delete(p.id);
       failedAt.delete(p.id);
+      // 사무실 화면에서 적은 지난번 지적도 받아 둔다(10분에 한 번까지, 오류는 무시 — 사진 올리기를 막지 않게)
+      await refreshPrior(p.id, 10 * 60_000);
     } catch (e) {
       if (e instanceof AuthError) throw e;
       // 이 점검만 서버가 받지 않음(모양 틀림 등) → 바뀔 때까지 건너뛰고 다른 점검은 계속

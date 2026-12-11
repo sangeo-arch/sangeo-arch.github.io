@@ -309,3 +309,40 @@ describe('기존 코드 고침(§4-5)', () => {
     expect((await db.getProject(p.id))!.metaUpdatedAt).toBeGreaterThan(m0);
   });
 });
+
+describe('지난번 지적(2026-12-11)', () => {
+  beforeEach(fresh);
+  const prior = { id: 'prior-0001-aa', tags: ['3.2.2 오수처리시설'], text: '정화조 청소 기록 없음' };
+
+  it('지난번 지적에서 시작한 기록은 서버에 그대로 가고, 칸을 모르는 예전 서버(priorOk 없음)면 「기록 남음」으로 남는다', async () => {
+    const { p, pin } = await seed(1);
+    const tag = (await import('../src/shared/sync-model')).SEUMTEO_ITEMS.find((i) => i.code === '3.2.2')!;
+    const pr = { ...prior, tags: [`${tag.code} ${tag.name}`] };
+    await db.putPin({ ...pin, prior: pr, updatedAt: Date.now() + 1 });
+    const old = makeClient();
+    old.putField = async (pid: string, body: unknown) => {
+      const r = await call('PUT /p/{pid}/field', pid, body);
+      delete r.priorOk;
+      return r;
+    };
+    expect((await syncProject(p.id, old))!.dropped).toBe(1);
+    expect((await projectSyncSummary(p.id))!.allUp).toBe(false);
+    const r = (await syncProject(p.id, makeClient()))!;
+    expect(r.dropped).toBe(0);
+    const v = await serverView(p.id);
+    expect(v.pins[0].prior).toEqual(pr);
+    expect(v.photos[0].tags).toEqual(pr.tags);
+  });
+
+  it('받아 둔 지난번 지적은 올리기가 끝나도 지워지지 않는다(같은 상태 줄)', async () => {
+    const { p } = await seed(1);
+    const { setPrior, getState } = await import('../src/lib/sync/localdb');
+    const { serverKey } = await import('../src/lib/sync/config');
+    const list = { items: [prior], at: 5 };
+    await setPrior(serverKey(), p.id, list, Date.now());
+    await syncProject(p.id, makeClient());
+    const st = await getState(serverKey(), p.id);
+    expect(st?.prior).toEqual(list);
+    expect(st?.fieldSyncedAt).toBeGreaterThan(0);
+  });
+});

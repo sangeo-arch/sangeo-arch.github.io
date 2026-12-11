@@ -68,3 +68,40 @@
 .dash-stage-label { font-size: 16px; font-weight: 600; color: var(--ink-2); }
 .dash-stage .dash-seg { flex: 1 1 320px; }
 @media (min-width: 900px) { .dash-stage .dash-seg { flex: 0 1 auto; } }
+
+/* 서류·사진 올리기 · 지난번 지적 · 받을 서류 (2026-12-11) */
+.dash-tools { display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; margin: 16px 0 0; }
+.dash-tools .link { min-height: 44px; display: inline-flex; align-items: center; }
+.dash-doc-new { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.dash-doc-new .dash-seg { margin: 4px 0 0; }
+.dash-doc-new > .link { margin-top: 8px; min-height: 44px; }
+.dash .dash-pages { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.dash-pages .thumb { aspect-ratio: 3 / 4; }
+.dash-pages .thumb img { object-fit: contain; background: #fff; }
+.dash-pages .thumb[aria-pressed="true"] { outline: 4px solid var(--brand-bright); outline-offset: -4px; }
+.dash-pages .thumb[aria-pressed="false"] img { opacity: 0.45; }
+.dash-off { position: absolute; right: 4px; top: 4px; background: var(--surface); color: var(--ink-2); border: 1px solid var(--line-strong); font-size: 14px; font-weight: 600; padding: 1px 8px; border-radius: 4px; }
+.dash-pages-one img { display: block; max-width: 100%; max-height: 240px; margin-top: 12px; border-radius: var(--r-btn); background: var(--paper-2); }
+.dash-prior { margin: 0 0 8px; font-size: 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.dash-prior-label { font-weight: 700; color: var(--brand); }
+.dash-prior .link { min-height: 44px; }
+.dash-fold { margin: 0 0 16px; padding: 0 16px; }
+.dash-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; cursor: pointer; list-style: none; font-size: 17px; }
+.dash-fold > summary::-webkit-details-marker { display: none; }
+.dash-fold > summary::after { content: '열기 ›'; margin-left: auto; color: var(--brand); font-size: 16px; }
+.dash-fold[open] > summary::after { content: '접기'; }
+.dash-fold[open] { padding-bottom: 16px; }
+.dash-fold-title { font-weight: 700; font-size: 18px; }
+.dash-lines { list-style: none; padding: 0; margin: 0; }
+.dash-lines li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 16px; word-break: keep-all; overflow-wrap: anywhere; }
+.dash-prior-row { padding: 8px 0 12px; border-bottom: 1px solid var(--line); }
+.dash-prior-row .link-row .link { min-height: 44px; }
+.dash-checks { list-style: none; padding: 0; margin: 0; }
+.dash-checks li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.dash-check-row { display: flex; align-items: center; gap: 12px; min-height: 52px; font-size: 17px; cursor: pointer; flex: 1 1 200px; }
+.dash-check-row input { width: 26px; height: 26px; flex: none; }
+.dash-check-date { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--ink-2); }
+.dash-check-date .input { width: auto; min-height: 48px; }
+.dash-check-edit { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.dash-check-edit .field { flex: 1 1 220px; margin-bottom: 8px; }
+.dash-check-edit .link { min-height: 52px; }

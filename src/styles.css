@@ -333,3 +333,11 @@ label.field > span, .group-label { font-size: 16px; }
 .topbar-nav .logo-text { flex: none; white-space: nowrap; }
 .topnav { flex: 1 1 0; min-width: min-content; display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; align-items: center; gap: 4px 20px; }
 .topnav .link { min-height: 48px; padding: 0; white-space: nowrap; }
+
+/* 지난번 지적(2026-12-11) — 사무실 화면에서 적은 목록을 현장 화면 층 탭 아래 한 줄로. 누르면 목록 → 누르면 그 항목이 붙은 채로 기록 시작 */
+.prior-strip { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 8px 8px; min-height: 52px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; text-align: left; cursor: pointer; }
+.prior-strip strong { color: var(--brand); }
+.prior-strip .go { color: var(--brand); font-weight: 600; }
+.prior-pending { flex: none; margin: 0 8px 8px; padding: 10px 16px; border: 2px solid var(--brand); border-radius: var(--r-btn); background: var(--paper-2); font-size: 16px; line-height: 1.5; }
+.prior-pending strong, .prior-banner strong { color: var(--brand); margin-right: 4px; }
+.prior-banner { margin: 0 0 12px; padding: 10px 14px; border-left: 4px solid var(--brand); background: var(--paper-2); border-radius: 4px; font-size: 16px; line-height: 1.5; }

@@ -1,5 +1,5 @@
-/** 서버 API 12개를 부르는 곳(요청마다 시간 제한: API 15초, 파일 한 장 2분) */
-import type { BuildingInfo, FieldRequest, FieldResponse, FileKind, ProjectListItem, ProjectView, Stage } from '../../shared/sync-model';
+/** 서버 API 16개를 부르는 곳(요청마다 시간 제한: API 15초, 파일 한 장 2분) */
+import type { BuildingInfo, CheckItem, DocInput, FieldRequest, FieldResponse, FileKind, HideKind, PriorItem, ProjectListItem, ProjectView, Stage } from '../../shared/sync-model';
 import { accessToken } from './auth';
 import { SYNC } from './config';
 import { API_TIMEOUT_MS, AuthError, FILE_TIMEOUT_MS, FileStoreError, NetError, StatusError, fetchBody, fileTimeoutMs, parseJson } from './http';
@@ -48,8 +48,14 @@ export const api = {
     call<{ ok: boolean }>('PATCH', `${p(pid)}/building`, body),
   stage: (pid: string, stage: Stage) => call<{ ok: boolean; stage: Stage }>('PATCH', `${p(pid)}/stage`, { stage }),
   trash: (pid: string, trashed: boolean) => call<{ ok: boolean }>('PATCH', `${p(pid)}/trash`, { trashed }),
-  hide: (pid: string, items: { kind: 'pin' | 'photo'; id: string; hidden: boolean }[]) => call<{ ok: boolean }>('PATCH', `${p(pid)}/hide`, { items }),
+  hide: (pid: string, items: { kind: HideKind; id: string; hidden: boolean }[]) => call<{ ok: boolean }>('PATCH', `${p(pid)}/hide`, { items }),
   trashList: () => call<{ projects: ProjectListItem[] }>('GET', '/trash'),
+  // 2026-12-11: 사무실에서 올린 자료 · 지난번 지적 · 받을 서류 확인표
+  /** declare = 파일 알리기만(1단계). 다 올린 뒤 declare 없이 다시 보내면 자료가 생긴다(2단계) */
+  doc: (pid: string, doc: DocInput, declare = false) => call<{ ok: boolean }>('PATCH', `${p(pid)}/docs`, declare ? { doc, declare: true } : { doc }),
+  prior: (pid: string) => call<{ prior: unknown }>('GET', `${p(pid)}/prior`),
+  putPrior: (pid: string, items: PriorItem[], base: number) => call<{ ok: boolean; at: number }>('PUT', `${p(pid)}/prior`, { items, base }),
+  putCheck: (pid: string, items: CheckItem[], base: number) => call<{ ok: boolean; at: number }>('PUT', `${p(pid)}/check`, { items, base }),
 };
 
 /** 미리 서명된 주소로 파일 하나 올리기(사진 한 장 2분 + 크기만큼) */

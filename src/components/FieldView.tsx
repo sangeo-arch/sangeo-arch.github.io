@@ -5,12 +5,35 @@ import { deletePin, newId, putPin, updatePin } from '../lib/db';
 import { nextPinNumber } from '../lib/numbering';
 import { isNoPlan, type Pin, type ProjectData } from '../lib/types';
 import { defaultPlace, locationLabel } from '../lib/record';
+import { localPrior, onPriorChange, refreshPrior } from '../lib/sync/prior';
+import type { PriorItem, PriorList } from '../shared/sync-model';
 import { go } from '../hooks';
 import { PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
 import { BottomSheet, confirmDialog, toast } from './ui';
 
-type Mode = { kind: 'view' } | { kind: 'place' } | { kind: 'move'; pinId: string } | { kind: 'list' } | { kind: 'menu' };
+type Mode = { kind: 'view' } | { kind: 'place' } | { kind: 'move'; pinId: string } | { kind: 'list' } | { kind: 'menu' } | { kind: 'prior' };
+
+/** 「지난번 지적」 한 줄 글: 「3.2.2 · 정화조 청소 기록 없음」 */
+const priorLine = (it: { tags: string[]; text: string }) => [it.tags.map((t) => t.split(' ')[0]).join(', '), it.text].filter(Boolean).join(' · ');
+
+/** 사무실 화면에서 적은 지난번 지적(서버에서 받아 이 휴대폰에 둔 것 — 인터넷 없는 곳에서도 보임) */
+function usePrior(pid: string): PriorList | null {
+  const [prior, setPrior] = useState<PriorList | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => localPrior(pid).then((p) => alive && setPrior(p), () => {});
+    load();
+    const off = onPriorChange(load);
+    // 현장 화면을 열 때 물어본다(30초 안에 물었으면 건너뜀). 글 몇 줄이라 모바일 데이터에서도 받는다
+    refreshPrior(pid, 30_000);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [pid]);
+  return prior;
+}
 
 export function FieldView(props: { data: ProjectData; sheetParam: string | null; pinParam: string | null }) {
   const { data } = props;
@@ -23,6 +46,9 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   const [recBusy, setRecBusy] = useState(false);
   // 빠르게 두 번 톡 해도 핀이 하나만 생기게
   const placingBusy = useRef(false);
+  const prior = usePrior(project.id);
+  // 「지난번 지적」을 눌러 기록할 곳을 고르는 중(층을 바꿔도 이어짐)
+  const [pendingPrior, setPendingPrior] = useState<PriorItem | null>(null);
 
   useEffect(() => {
     setOpenPinId(props.pinParam);
@@ -43,9 +69,10 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   );
 
   const selectSheet = (id: string) => {
-    setMode({ kind: 'view' });
+    setMode(pendingPrior ? { kind: 'place' } : { kind: 'view' });
     go(`/p/${project.id}?sheet=${id}`);
   };
+  const priorPins = (id: string) => pins.filter((p) => p.prior?.id === id).length;
 
   if (!sheet) {
     return (
@@ -87,10 +114,13 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         memo: '',
         // 층 이름으로 세움터 위치 낱말을 미리 골라 둔다(바꿀 수 있음)
         place: defaultPlace(sheet.name),
+        // 「지난번 지적」에서 시작 — 그 항목이 이 기록 사진에 붙는다(사무실 화면에서 뺄 수 있음)
+        ...(pendingPrior ? { prior: { id: pendingPrior.id, tags: [...pendingPrior.tags], text: pendingPrior.text } } : {}),
         createdAt: now,
         updatedAt: now,
       };
       await putPin(pin);
+      setPendingPrior(null);
       setOpenPinId(pin.id);
     } finally {
       placingBusy.current = false;
@@ -133,7 +163,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   };
 
   const hint =
-    mode.kind === 'place' ? '핀을 놓을 자리를 누르세요' : mode.kind === 'move' ? '핀을 옮길 새 자리를 누르세요' : sheetPins.length === 0 ? '두 손가락으로 키우고 줄일 수 있어요' : undefined;
+    mode.kind === 'place' ? (pendingPrior ? '지난번 지적을 기록할 자리를 누르세요' : '핀을 놓을 자리를 누르세요') : mode.kind === 'move' ? '핀을 옮길 새 자리를 누르세요' : sheetPins.length === 0 ? '두 손가락으로 키우고 줄일 수 있어요' : undefined;
 
   return (
     <div class="field-screen">
@@ -157,6 +187,19 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           );
         })}
       </div>
+      {prior && prior.items.length > 0 && !pendingPrior && (
+        <button class="prior-strip" type="button" data-testid="prior-strip" onClick={() => setMode({ kind: 'prior' })}>
+          <span>
+            지난번 지적 <strong class="num">{prior.items.length}개</strong> 보기
+          </span>
+          <span class="go">›</span>
+        </button>
+      )}
+      {pendingPrior && (
+        <p class="prior-pending" data-testid="prior-pending">
+          <strong>지난번 지적</strong> {priorLine(pendingPrior)}
+        </p>
+      )}
       {noPlan ? (
         <div class="noplan-list">
           {sheetPins.length === 0 ? (
@@ -203,7 +246,16 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       </div>
       )}
       <div class="field-bottom">
-        {noPlan ? (
+        {noPlan && pendingPrior ? (
+          <>
+            <button class="btn btn-secondary" type="button" onClick={() => (setPendingPrior(null), setMode({ kind: 'view' }))}>
+              그만두기
+            </button>
+            <button class="btn btn-primary" type="button" onClick={() => placePin(0.5, 0.5)}>
+              여기에 기록 더하기
+            </button>
+          </>
+        ) : noPlan ? (
           <button class="btn btn-primary" type="button" onClick={() => placePin(0.5, 0.5)}>
             + 기록 더하기
           </button>
@@ -212,7 +264,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             <span class="hint" style="flex:1;font-weight:600;color:var(--brand)">
               {mode.kind === 'place' ? '도면에서 위치를 누르세요' : '새 위치를 누르세요'}
             </span>
-            <button class="btn btn-secondary" type="button" onClick={() => setMode({ kind: 'view' })}>
+            <button class="btn btn-secondary" type="button" onClick={() => (setPendingPrior(null), setMode({ kind: 'view' }))}>
               그만두기
             </button>
           </>
@@ -297,6 +349,41 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
               ))}
             </ul>
           )}
+        </BottomSheet>
+      )}
+
+      {mode.kind === 'prior' && prior && (
+        <BottomSheet title={`지난번 지적 ${prior.items.length}개`} onClose={() => setMode({ kind: 'view' })}>
+          <p class="field-note" style="margin-top:0">
+            누르면 그 지적을 기록할 곳을 골라요. 사무실에서 고른 세움터 항목이 기록 사진에 저절로 붙어요.
+          </p>
+          <ul class="list">
+            {prior.items.map((it) => {
+              const n = priorPins(it.id);
+              return (
+                <li key={it.id}>
+                  <button
+                    class="row-btn"
+                    type="button"
+                    data-testid="prior-item"
+                    onClick={() => {
+                      setPendingPrior(it);
+                      setMode(noPlan ? { kind: 'view' } : { kind: 'place' });
+                    }}
+                  >
+                    <span class="main">
+                      <span class="name">{it.text || it.tags.join(', ')}</span>
+                      <span class="sub">
+                        {it.tags.map((t) => t.split(' ')[0]).join(', ') || '항목 없음'}
+                        {n ? ` · 이 휴대폰에 기록 ${n}개` : ''}
+                      </span>
+                    </span>
+                    <span class="go">기록하기 ›</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </BottomSheet>
       )}
 

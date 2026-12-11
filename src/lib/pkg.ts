@@ -25,12 +25,18 @@ function definedOnly<T extends object>(o: T): Partial<T> {
 function usesV2(sheets: Sheet[], pins: Pin[]): boolean {
   return sheets.some((s) => s.kind === 'noplan') || pins.some((p) => !!p.parts?.length || !!p.place || (!!p.method && p.method !== 'direct') || !!p.reason || !!p.measures?.length);
 }
+
+/** 쓴 칸에 맞는 가장 낮은 형식 — 아직 업데이트 안 한 휴대폰도 열 수 있게. 「지난번 지적」을 쓴 파일은 3(옛 앱이 그 칸을 조용히 버리지 않고 「새로 고치세요」로 멈추게) */
+function packageVersion(sheets: Sheet[], pins: Pin[]): number {
+  if (pins.some((p) => !!p.prior)) return 3;
+  return usesV2(sheets, pins) ? 2 : 1;
+}
 import { buildStoredZip, crc32OfBlob, readZip, type ZipEntryRef, type ZipInput } from './zip';
-import { AUDIO_MIMES, IMAGE_MIMES, SHEET_MIMES } from '../shared/sync-model';
+import { AUDIO_MIMES, IMAGE_MIMES, SHEET_MIMES, parsePinPrior } from '../shared/sync-model';
 
 export const PACKAGE_FORMAT = 'theboda-inspection-package';
-/** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 1 도 그대로 읽는다. */
-export const PACKAGE_VERSION = 2;
+/** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 3 = 기록의 「지난번 지적」(2026-12-11). 1·2 도 그대로 읽는다. */
+export const PACKAGE_VERSION = 3;
 
 type Meta<T> = Omit<T, 'blob' | 'thumb'> & { file: string; thumbFile?: string };
 
@@ -149,8 +155,8 @@ export async function exportProjectPackage(
   }
   const manifest: PackageManifest = {
     format: PACKAGE_FORMAT,
-    // 새 칸을 하나도 안 썼으면 형식 1로 — 아직 업데이트 안 한 휴대폰도 열 수 있게
-    version: usesV2(sheets, pins) ? PACKAGE_VERSION : 1,
+    // 새 칸을 하나도 안 썼으면 낮은 형식으로 — 아직 업데이트 안 한 휴대폰도 열 수 있게
+    version: packageVersion(sheets, pins),
     exportedAt: Date.now(),
     project,
     sheets: sheetMeta,
@@ -254,6 +260,8 @@ function normalize(m: PackageManifest): PackageManifest {
       measures: Array.isArray(p.measures)
         ? p.measures.slice(0, 30).map((x) => ({ name: str(x?.name, 30), value: str(x?.value, 30), unit: str(x?.unit, 10) }))
         : undefined,
+      // 「지난번 지적」에서 시작한 기록(2026-12-11). 모양이 틀리면 빼고(기록은 그대로)
+      prior: 'prior' in p ? parsePinPrior(p.prior)?.prior : undefined,
       createdAt: num(p.createdAt),
       updatedAt: num(p.updatedAt),
     };

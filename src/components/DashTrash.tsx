@@ -8,7 +8,7 @@ import { listPath } from '../lib/classify';
 import { formatDate, formatDateTime } from '../lib/naming';
 import { locationLabel } from '../lib/record';
 import { api } from '../lib/sync/api';
-import type { ProjectListItem, ProjectView, ViewPhoto, WirePin } from '../shared/sync-model';
+import { DOC_METHODS, type ProjectListItem, type ProjectView, type ViewDoc, type ViewPhoto, type WirePin } from '../shared/sync-model';
 import { confirmDialog, runBusy, toast } from './ui';
 
 const KEEP = '휴지통에서 언제든 되살릴 수 있어요. 휴대폰에 있는 기록은 그대로예요.';
@@ -36,14 +36,24 @@ export async function trashPhoto(pid: string, photo: ViewPhoto, label: string): 
   return !!done;
 }
 
+/** 사무실에서 올린 자료 하나를 휴지통으로 */
+export async function trashDoc(pid: string, doc: ViewDoc): Promise<boolean> {
+  const ok = await confirmDialog({ title: `「${doc.title}」 자료를 지울까요?`, message: `쪽 ${doc.pages.length}개와 붙인 항목도 함께 휴지통으로 가요. 휴지통에서 언제든 되살릴 수 있어요.`, confirmLabel: '휴지통으로', danger: true });
+  if (!ok) return false;
+  const done = await runBusy('지우는 중', () => api.hide(pid, [{ kind: 'doc', id: doc.id, hidden: true }]));
+  if (done) toast('휴지통으로 옮겼어요.');
+  return !!done;
+}
+
 /** 점검 화면 맨 아래: 휴지통(이 점검 안) + 이 점검 지우기 */
 export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName: Map<string, string>; onChanged(): void }) {
   const { pid, view } = props;
   const pins = view.trash?.pins ?? [];
   const photos = view.trash?.photos ?? [];
+  const docs = view.trash?.docs ?? [];
   const pinOf = new Map(view.pins.map((p) => [p.id, p]));
 
-  const restore = async (kind: 'pin' | 'photo', id: string) => {
+  const restore = async (kind: 'pin' | 'photo' | 'doc', id: string) => {
     const done = await runBusy('되살리는 중', () => api.hide(pid, [{ kind, id, hidden: false }]));
     if (!done) return;
     toast('되살렸어요.');
@@ -67,10 +77,10 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
 
   return (
     <section class="dash-trash" aria-labelledby="trash-h">
-      {(pins.length > 0 || photos.length > 0) && (
+      {(pins.length > 0 || photos.length > 0 || docs.length > 0) && (
         <>
           <h2 id="trash-h">휴지통</h2>
-          <p class="small muted">지운 기록·사진이에요. 언제든 되살릴 수 있어요.</p>
+          <p class="small muted">지운 기록·사진·자료예요. 언제든 되살릴 수 있어요.</p>
           <ul class="list">
             {pins.map((p) => (
               <li key={p.id} class="dash-trash-row">
@@ -103,6 +113,17 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
                 </li>
               );
             })}
+            {docs.map((d) => (
+              <li key={d.id} class="dash-trash-row" data-testid="trash-doc">
+                <span>
+                  자료 · {d.title} <span class="cap num">({DOC_METHODS.find((m) => m.value === d.method)?.label ?? '서류'} · {d.pages.length}쪽)</span>
+                  <span class="cap"> · {formatDateTime(d.hiddenAt)} 지움</span>
+                </span>
+                <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore('doc', d.id)}>
+                  되살리기
+                </button>
+              </li>
+            ))}
           </ul>
         </>
       )}

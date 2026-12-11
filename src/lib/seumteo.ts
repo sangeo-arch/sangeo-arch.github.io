@@ -20,6 +20,11 @@ export function seumteoCaption(pin: Pick<Pin, 'location' | 'parts' | 'place' | '
   return s;
 }
 
+/** 사무실에서 올린 자료 한 쪽의 설명: `{제목} 현황`, 소유자 제공이면 `(건축물소유자제공자료)` — 현장 사진과 같은 규칙 */
+export function docCaption(doc: { title: string; method: 'document' | 'owner' }): string {
+  return seumteoCaption({ location: doc.title, parts: [], place: '', measures: [], method: doc.method }, '');
+}
+
 // 윈도우 파일 이름에 못 쓰는 글자(쌍점은 빈칸으로 먼저 바꾼다)
 const FORBIDDEN = /[\\/*?"<>|\u0000-\u001f\u007f]/g;
 

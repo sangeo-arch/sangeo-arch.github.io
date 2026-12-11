@@ -543,7 +543,7 @@ describe('사무실 화면: 건물 정보·건축물대장·휴지통 (2026-12-0
     v = await view();
     expect(v.pins).toHaveLength(2);
     expect(v.photos).toHaveLength(4);
-    expect(v.trash).toEqual({ pins: [], photos: [] });
+    expect(v.trash).toEqual({ pins: [], photos: [], docs: [] });
     // 틀린 요청
     expect((await call('PATCH /p/{pid}/hide', PID, { items: [] })).status).toBe(400);
     expect((await call('PATCH /p/{pid}/hide', PID, { items: [{ kind: 'sheet', id: SHEET, hidden: true }] })).status).toBe(400);
@@ -660,5 +660,197 @@ describe('사무실 화면: 진행 상태·목록 거르기 칸 (2026-12-09)', (
     const v = await view();
     expect(['report', 'delivered']).toContain(v.project?.stage);
     expect((await listed())[0].stage).toBe(v.project?.stage);
+  });
+});
+
+describe('사무실 화면: 올린 자료·지난번 지적·받을 서류 (2026-12-11)', () => {
+  beforeEach(fresh);
+  const PIN = 'pin-p-000001';
+  const PHOTO = 'photo-p-00001';
+  const seed = (pinExtra: Record<string, unknown> = {}) => field({ sheets: [sheet()], pins: [pin(PIN, pinExtra)], photos: [photo(PHOTO, PIN)] });
+  const [T1, T2] = [tagOf(SEUMTEO_ITEMS.find((i) => i.code === '3.2.2')!), tagOf(SEUMTEO_ITEMS.find((i) => i.code === '3.2.9')!)];
+
+  async function docBody(id: string, pages: { id: string; data: Uint8Array }[], file?: Uint8Array, o: Record<string, unknown> = {}) {
+    return {
+      id,
+      title: '정화조 청소 영수증',
+      method: 'document',
+      ...(file ? { file: { name: '영수증.pdf', mime: 'application/pdf', size: file.length, sha256: await shaHex(file) } } : {}),
+      pages: await Promise.all(pages.map(async (p) => ({ id: p.id, mime: 'image/jpeg', size: p.data.length, sha256: await shaHex(p.data), width: 100, height: 140 }))),
+      ...o,
+    };
+  }
+  const docCall = (doc: unknown, declare = false) => call('PATCH /p/{pid}/docs', PID, declare ? { doc, declare: true } : { doc });
+
+  /** 알리기 → 올리기 → 만들기 */
+  async function makeDoc(id: string, pages: { id: string; data: Uint8Array }[], file?: Uint8Array, o: Record<string, unknown> = {}) {
+    const doc = await docBody(id, pages, file, o);
+    expect((await docCall(doc, true)).status).toBe(200);
+    if (file) expect((await upload('doc', id, file, 'application/pdf')).body).toEqual({ verified: true });
+    for (const p of pages) expect((await upload('page', p.id, p.data)).body).toEqual({ verified: true });
+    const r = await docCall(doc);
+    expect(r.status).toBe(200);
+    return doc;
+  }
+
+  it('자료는 파일을 알리고 다 올린 뒤에만 생긴다(다 안 올렸으면 409 not-uploaded), 다시 보내도 하나, 현장 사진 수에는 안 들어간다', async () => {
+    await seed();
+    const pdf = bytes('%PDF 원본');
+    const pg = bytes('쪽1 jpg');
+    const doc = await docBody('doc-0001-aaaa', [{ id: 'page-0001-aaaa', data: pg }], pdf);
+    // 알리기 전에는 올리기 주소를 주지 않는다
+    expect((await upload('page', 'page-0001-aaaa', pg)).status).toBe(409);
+    expect((await docCall(doc, true)).status).toBe(200);
+    expect((await view()).docs).toEqual([]);
+    let r = await docCall(doc);
+    expect([r.status, r.body.error]).toEqual([409, 'not-uploaded']);
+    await upload('page', 'page-0001-aaaa', pg);
+    r = await docCall(doc);
+    expect([r.status, r.body.error]).toEqual([409, 'not-uploaded']); // 원본 PDF 가 아직
+    await upload('doc', 'doc-0001-aaaa', pdf, 'application/pdf');
+    expect((await docCall(doc)).status).toBe(200);
+    expect((await docCall(doc)).status).toBe(200);
+    expect((await docCall(doc, true)).status).toBe(200);
+    const v = await view();
+    expect(v.docs).toHaveLength(1);
+    expect(v.docs![0]).toMatchObject({ title: '정화조 청소 영수증', method: 'document', fileUp: true });
+    expect(v.docs![0].pages[0]).toMatchObject({ id: 'page-0001-aaaa', uploaded: true, thumbUp: false, tags: [] });
+    expect(v.counts.photos).toBe(1);
+    // 받기 주소: 쪽·원본
+    const u = await call('POST /p/{pid}/files/urls', PID, { files: [{ kind: 'page', id: 'page-0001-aaaa' }, { kind: 'doc', id: 'doc-0001-aaaa' }] });
+    expect(u.body.urls.every((x: { url: string | null }) => !!x.url)).toBe(true);
+  });
+
+  it('쪽에 항목을 붙이면 세움터 항목처럼 보이고, 자료를 휴지통에 넣었다 되살릴 수 있다', async () => {
+    await seed();
+    await makeDoc('doc-0002-aaaa', [{ id: 'page-0002-aaaa', data: bytes('a') }, { id: 'page-0003-aaaa', data: bytes('b') }]);
+    await call('PATCH /p/{pid}/tags', PID, { add: [{ photoId: 'page-0002-aaaa', tag: T1 }] });
+    let v = await view();
+    expect(v.docs![0].pages.map((p) => p.tags)).toEqual([[T1], []]);
+    expect((await call('PATCH /p/{pid}/hide', PID, { items: [{ kind: 'doc', id: 'doc-0002-aaaa', hidden: true }] })).status).toBe(200);
+    v = await view();
+    expect(v.docs).toEqual([]);
+    expect(v.trash!.docs!.map((d) => d.id)).toEqual(['doc-0002-aaaa']);
+    clock += 1000;
+    await call('PATCH /p/{pid}/hide', PID, { items: [{ kind: 'doc', id: 'doc-0002-aaaa', hidden: false }] });
+    v = await view();
+    expect(v.docs!.map((d) => d.id)).toEqual(['doc-0002-aaaa']);
+    expect(v.docs![0].pages[0].tags).toEqual([T1]);
+  });
+
+  it('이미 있는 자료는 제목·종류만 바뀌고 쪽 목록은 고정(409 pages-fixed)', async () => {
+    await seed();
+    const doc = await makeDoc('doc-0004-aaaa', [{ id: 'page-0004-aaaa', data: bytes('c') }]);
+    expect((await docCall({ id: 'doc-0004-aaaa', title: '  승강기 \n 합격증 ', method: 'owner' })).status).toBe(200);
+    expect((await view()).docs![0]).toMatchObject({ title: '승강기 합격증', method: 'owner' });
+    const other = await docBody('doc-0004-aaaa', [{ id: 'page-0099-aaaa', data: bytes('z') }]);
+    expect((await docCall(other)).body.error).toBe('pages-fixed');
+    expect((await docCall({ ...doc, method: 'nope' })).status).toBe(400);
+  });
+
+  it('쪽 id 가 현장 사진·다른 자료와 겹치면 409 id, 쪽 합계 300쪽 넘으면 409 too-many, 휴대폰은 자료 파일을 알릴 수 없다', async () => {
+    await seed();
+    expect((await docCall(await docBody('doc-0005-aaaa', [{ id: PHOTO, data: bytes('d') }]), true)).body.error).toBe('id');
+    await makeDoc('doc-0006-aaaa', [{ id: 'page-0006-aaaa', data: bytes('e') }]);
+    expect((await docCall(await docBody('doc-0007-aaaa', [{ id: 'page-0006-aaaa', data: bytes('e') }]), true)).body.error).toBe('id');
+    expect((await docCall(await docBody(PID, [{ id: 'page-0008-aaaa', data: bytes('f') }]), true)).body.error).toBe('id');
+    // 알리기만 하고 끝나지 않은 쪽(창을 닫는 등)도 300쪽까지만 쌓인다: 30쪽 10번 = 300 → 11번째 거절
+    for (let k = 0; k < 11; k++) {
+      const pages = Array.from({ length: 30 }, (_, i) => ({ id: `pg-${k}-${String(i).padStart(4, '0')}`, data: bytes(`p${k}-${i}`) }));
+      const r = await docCall(await docBody(`doc-big-${String(k).padStart(4, '0')}`, pages), true);
+      expect([k, r.status, r.body.error]).toEqual(k < 10 ? [k, 200, undefined] : [k, 409, 'too-many']);
+    }
+    // 휴대폰 현장 기록으로는 doc·page 를 알릴 수 없다(빠진 항목으로 셈)
+    const r = await field({ files: [{ kind: 'page', id: 'page-0100-aaaa', size: 5, mime: 'image/jpeg' }, { kind: 'doc', id: 'doc-0100-aaaa', size: 5, mime: 'application/pdf' }] });
+    expect(r.body.dropped).toBe(2);
+  });
+
+  it('자료가 된 쪽 합계는 300쪽까지', async () => {
+    await seed();
+    for (let k = 0; k < 10; k++) {
+      const pages = Array.from({ length: 30 }, (_, i) => ({ id: `pc-${k}-${String(i).padStart(4, '0')}`, data: bytes(`c${k}-${i}`) }));
+      await makeDoc(`doc-ful-${String(k).padStart(4, '0')}`, pages);
+    }
+    expect((await view()).docs).toHaveLength(10);
+    const r = await docCall(await docBody('doc-ful-last', [{ id: 'pc-last-0001', data: bytes('last') }]), true);
+    expect([r.status, r.body.error]).toEqual([409, 'too-many']);
+  });
+
+  it('지난번 지적: 저장·읽기(휴대폰용 GET), base 가 다르면 409 stale, 틀린 항목은 400, 휴지통 점검은 「목록 없음」', async () => {
+    await seed();
+    expect((await call('GET /p/{pid}/prior', PID)).body).toEqual({ prior: null });
+    expect((await view()).prior).toBeNull();
+    const items = [
+      { id: 'prior-0001-aa', tags: [T2, T1], text: '  정화조 청소 기록\n없음 ' },
+      { id: 'prior-0002-aa', tags: [], text: '' }, // 빈 줄은 빠짐
+    ];
+    let r = await call('PUT /p/{pid}/prior', PID, { items, base: 0 });
+    expect(r.status).toBe(200);
+    const at = r.body.at;
+    const got = (await call('GET /p/{pid}/prior', PID)).body.prior;
+    expect(got).toEqual({ items: [{ id: 'prior-0001-aa', tags: [T1, T2], text: '정화조 청소 기록 없음' }], at });
+    expect((await view()).prior).toEqual(got);
+    // 다른 PC 가 옛 base 로 저장 → 409
+    r = await call('PUT /p/{pid}/prior', PID, { items: [], base: 0 });
+    expect([r.status, r.body.error]).toEqual([409, 'stale']);
+    expect((await call('PUT /p/{pid}/prior', PID, { items: [{ id: 'prior-0003-aa', tags: ['9.9.9 없는 항목'], text: 'x' }], base: at })).status).toBe(400);
+    expect((await call('PUT /p/{pid}/prior', PID, { items: [{ id: 'prior-0003-aa', tags: [T1, T1, T1, T1, T1, T1], text: 'x' }], base: at })).status).toBe(400);
+    expect((await call('PUT /p/{pid}/prior', PID, { items: [] })).status).toBe(400);
+    expect((await call('PUT /p/{pid}/prior', PID, { items: Array.from({ length: 101 }, (_, i) => ({ id: `prior-${String(i).padStart(6, '0')}`, tags: [], text: 'x' })), base: at })).status).toBe(400);
+    const long = 'ㄱ'.repeat(500);
+    r = await call('PUT /p/{pid}/prior', PID, { items: [{ id: 'prior-0004-aa', tags: [], text: long }], base: at });
+    expect(r.status).toBe(200);
+    expect((await call('GET /p/{pid}/prior', PID)).body.prior.items[0].text).toHaveLength(200);
+    expect(r.body.at).toBeGreaterThan(at);
+    await call('PATCH /p/{pid}/trash', PID, { trashed: true });
+    expect((await call('GET /p/{pid}/prior', PID)).body).toEqual({ prior: null });
+    expect((await call('PUT /p/{pid}/prior', PID, { items: [], base: r.body.at })).status).toBe(404);
+  });
+
+  it('받을 서류 확인표: 저장하면 보기에 나오고, 겹치면 409, 틀린 날짜는 비운다', async () => {
+    await seed();
+    expect((await view()).check).toBeNull();
+    const items = [
+      { id: 'check-elevator', name: '승강기 검사', got: true, date: '2026-12-11' },
+      { id: 'check-septic00', name: '정화조 청소', got: false, date: '12/11' },
+    ];
+    const r = await call('PUT /p/{pid}/check', PID, { items, base: 0 });
+    expect(r.status).toBe(200);
+    expect((await view()).check).toEqual({ items: [items[0], { ...items[1], date: '' }], at: r.body.at });
+    expect((await call('PUT /p/{pid}/check', PID, { items, base: 0 })).status).toBe(409);
+    expect((await call('PUT /p/{pid}/check', PID, { items: [items[0], items[0]], base: r.body.at })).status).toBe(400);
+  });
+
+  it('지난번 지적에서 시작한 기록: 사진에 그 항목이 따라오고, 빼면 그 사진에서만 빠지며, 다시 붙이면 돌아온다', async () => {
+    await seed({ prior: { id: 'prior-0001-aa', tags: [T1], text: '정화조 청소 기록 없음' } });
+    await field({ photos: [photo('photo-p-00002', PIN, { takenAt: T0 - 600 })] });
+    let v = await view();
+    expect(v.pins[0].prior).toEqual({ id: 'prior-0001-aa', tags: [T1], text: '정화조 청소 기록 없음' });
+    expect(v.photos.map((p) => p.tags)).toEqual([[T1], [T1]]);
+    await call('PATCH /p/{pid}/tags', PID, { remove: [{ photoId: PHOTO, tag: T1 }] });
+    v = await view();
+    expect(v.photos.map((p) => [p.id, p.tags])).toEqual([
+      [PHOTO, []],
+      ['photo-p-00002', [T1]],
+    ]);
+    await call('PATCH /p/{pid}/tags', PID, { add: [{ photoId: PHOTO, tag: T1 }] });
+    expect((await view()).photos.map((p) => p.tags)).toEqual([[T1], [T1]]);
+    // 모양이 틀린 prior 는 받지 않고 altered 로 알린다(나머지 기록은 받음)
+    const r = await field({ pins: [pin('pin-p-000002', { prior: { id: 'x', tags: [T1], text: 'a' } })] });
+    expect(r.body.altered).toBe(1);
+    expect((await view()).pins.find((p) => p.id === 'pin-p-000002')!.prior).toBeUndefined();
+  });
+
+  it('prior 를 모르는 옛 판 기록이 같은 시각으로 와도 prior 는 남는다(도착 순서 무관), 서버는 priorOk 를 알린다', async () => {
+    const prior = { id: 'prior-0001-aa', tags: [T1], text: '정화조' };
+    for (const order of [0, 1]) {
+      fresh();
+      const withPrior = { sheets: [sheet()], pins: [pin(PIN, { prior })] };
+      const without = { sheets: [sheet()], pins: [pin(PIN)] };
+      const first = await field(order ? without : withPrior);
+      expect(first.body.priorOk).toBe(true);
+      await field(order ? withPrior : without);
+      expect((await view()).pins[0].prior).toEqual(prior);
+    }
   });
 });

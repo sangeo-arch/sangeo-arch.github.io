@@ -113,6 +113,10 @@ const ROUTES: [string, RegExp, string][] = [
   ['PATCH', /^\/p\/([^/]+)\/trash$/, 'PATCH /p/{pid}/trash'],
   ['PATCH', /^\/p\/([^/]+)\/hide$/, 'PATCH /p/{pid}/hide'],
   ['GET', /^\/trash$/, 'GET /trash'],
+  ['PATCH', /^\/p\/([^/]+)\/docs$/, 'PATCH /p/{pid}/docs'],
+  ['PUT', /^\/p\/([^/]+)\/prior$/, 'PUT /p/{pid}/prior'],
+  ['GET', /^\/p\/([^/]+)\/prior$/, 'GET /p/{pid}/prior'],
+  ['PUT', /^\/p\/([^/]+)\/check$/, 'PUT /p/{pid}/check'],
 ];
 
 async function onCognito(req: IncomingMessage, res: ServerResponse) {

@@ -13,13 +13,29 @@
  *   PATCH /p/{pid}/trash              점검을 휴지통으로 / 되살리기(숨김 표시만, 자료는 그대로)
  *   PATCH /p/{pid}/hide               기록·사진을 휴지통으로 / 되살리기
  *   GET   /trash                      휴지통에 있는 점검(기한 없음)
+ *   PATCH /p/{pid}/docs               사무실에서 올린 자료(서류·소유자 제공 사진) 파일 알리기 → 다 올린 뒤 만들기·제목 고치기 — 2026-12-11
+ *   PUT   /p/{pid}/prior              지난번 지적 목록 저장(사무실 화면, 겹치면 409 stale)
+ *   GET   /p/{pid}/prior              지난번 지적 목록 읽기(휴대폰 — 목록 글뿐)
+ *   PUT   /p/{pid}/check              받을 서류 확인표 저장(사무실 화면, 겹치면 409 stale)
  *
  * 서버는 파일을 지우지 않는다(권한도 없음). 서버 기록(로그)에 메모·설명 글을 남기지 않는다.
  */
 import {
   DEC_MAX,
+  DOCS_MAX,
+  DOC_PAGES_TOTAL_MAX,
   FILE_KINDS,
+  HIDE_KINDS,
   HIDE_MAX,
+  parseCheckItems,
+  parseDocInput,
+  parsePriorItems,
+  sameDocFiles,
+  type CheckList,
+  type DocInput,
+  type HideKind,
+  type PriorList,
+  type StoredDoc,
   addressOf,
   cleanBuilding,
   mergeHide,
@@ -134,6 +150,14 @@ export async function handle(ev: HttpEvent, deps: Deps): Promise<HttpResult> {
         return json(200, await patchHide(deps, pid!, body));
       case 'GET /trash':
         return json(200, await listTrash(deps));
+      case 'PATCH /p/{pid}/docs':
+        return json(200, await patchDoc(deps, pid!, body));
+      case 'PUT /p/{pid}/prior':
+        return json(200, await putList(deps, pid!, body, 'PRIOR', parsePriorItems));
+      case 'GET /p/{pid}/prior':
+        return json(200, await getPrior(deps, pid!));
+      case 'PUT /p/{pid}/check':
+        return json(200, await putList(deps, pid!, body, 'CHECK', parseCheckItems));
       default:
         throw new HttpError(404, 'route');
     }
@@ -217,7 +241,13 @@ export function toState(items: Item[]): { state: ServerState; meta?: Item; bySk:
     } else if (it.SK.startsWith('H#')) {
       if (d) (state.hides ??= []).push(d as WireHide);
     } else if (it.SK.startsWith('E#F#')) {
-      state.tags.push({ photoId: it.SK.slice(4), tags: it.tags ?? [] });
+      state.tags.push({ photoId: it.SK.slice(4), tags: it.tags ?? [], off: Array.isArray(it.off) ? (it.off as string[]) : [] });
+    } else if (it.SK.startsWith('D#')) {
+      if (d) (state.docs ??= []).push(d as StoredDoc);
+    } else if (it.SK === 'PRIOR') {
+      if (d) state.prior = d as PriorList;
+    } else if (it.SK === 'CHECK') {
+      if (d) state.check = d as CheckList;
     } else if (it.SK.startsWith('F#')) {
       const [, kind, id] = it.SK.split('#') as [string, FileKind, string];
       state.files.push({ kind, id, ok: it.ok ?? [], dec: it.dec ?? [] });
@@ -307,7 +337,7 @@ async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldRe
     }),
   );
   await refreshCounts(deps, pid);
-  return { missing, dropped, altered, serverTime: now };
+  return { missing, dropped, altered, serverTime: now, priorOk: true };
 }
 
 function fileArgs(body: unknown): { kind: FileKind; id: string; sha256: string; size: number; raw: Record<string, unknown> } {
@@ -327,8 +357,8 @@ function fileArgs(body: unknown): { kind: FileKind; id: string; sha256: string; 
  * (아이디를 가진 사람이 같은 사진 자리에 다른 그림을 끼워 넣지 못하게). 도면·작은 그림은 바뀔 수 있어 그대로.
  */
 function checkSameContent(kind: FileKind, ok: readonly string[] | undefined, sha256: string): void {
-  // 건축물대장도 올릴 때마다 새 id 라 한 id 의 내용은 바뀌지 않는다
-  if (kind !== 'photo' && kind !== 'audio' && kind !== 'ledger') return;
+  // 건축물대장·사무실 자료(원본·쪽)도 올릴 때마다 새 id 라 한 id 의 내용은 바뀌지 않는다
+  if (kind !== 'photo' && kind !== 'audio' && kind !== 'ledger' && kind !== 'doc' && kind !== 'page') return;
   const shas = (ok ?? []).map((e) => parseOk(e)?.sha256).filter(Boolean);
   if (shas.length && !shas.includes(sha256)) throw new HttpError(409, 'conflict');
 }
@@ -518,8 +548,9 @@ async function patchHide(deps: Deps, pid: string, body: unknown) {
   const want = new Map<string, WireHide>();
   for (const raw of b.items as unknown[]) {
     const x = obj(raw);
-    if ((x.kind !== 'pin' && x.kind !== 'photo') || !isId(x.id) || typeof x.hidden !== 'boolean') throw new HttpError(400, 'item');
-    want.set(hideSk(x.kind, x.id), { id: x.id, kind: x.kind, hidden: x.hidden, at: now });
+    if (!HIDE_KINDS.includes(x.kind as HideKind) || !isId(x.id) || typeof x.hidden !== 'boolean') throw new HttpError(400, 'item');
+    const kind = x.kind as HideKind;
+    want.set(hideSk(kind, x.id), { id: x.id, kind, hidden: x.hidden, at: now });
   }
   const bySk = new Map((await deps.store.query(pk)).map((i) => [i.SK, i]));
   await pool(
@@ -589,14 +620,135 @@ async function patchTags(deps: Deps, pid: string, body: unknown) {
     if (o.add.has(x.tag)) throw new HttpError(400, 'tag-both');
     o.remove.add(x.tag);
   }
-  // 집합에 더하기·빼기라서 두 PC 가 동시에 다른 항목을 붙여도 둘 다 남는다
+  // 집합에 더하기·빼기라서 두 PC 가 동시에 다른 항목을 붙여도 둘 다 남는다.
+  // 기록(「지난번 지적」)에서 따라온 항목은 tags 에 없으므로, 빼면 off 에 적어 그 사진에서만 안 보이게 한다(다시 붙이면 off 에서 지움)
   await pool(
     8,
     [...ops].map(([photoId, o]) => async () => {
       const sk = `E#F#${photoId}`;
-      if (o.add.size) await deps.store.update(pkOf(pid), sk, { add: { tags: [...o.add] } });
-      if (o.remove.size) await deps.store.update(pkOf(pid), sk, { remove: { tags: [...o.remove] } });
+      if (o.add.size) await deps.store.update(pkOf(pid), sk, { add: { tags: [...o.add] }, remove: { off: [...o.add] } });
+      if (o.remove.size) await deps.store.update(pkOf(pid), sk, { remove: { tags: [...o.remove] }, add: { off: [...o.remove] } });
     }),
   );
   return { ok: true };
+}
+
+// ── PATCH /p/{pid}/docs ────────────────────────────────────
+/**
+ * 사무실에서 올린 자료(서류·소유자 제공 사진). 두 번에 나눈다(2026-12-11 검토 — 올리다 끊기면 고칠 수 없는 반쪽 자료가 남던 문제):
+ *  1) { doc, declare: true } — 원본 PDF·쪽 그림·작은 그림을 「알린 파일」로만 적는다(화면에는 아직 안 보임)
+ *  2) upload-url·done 으로 모두 올린 뒤 { doc } — 원본·쪽이 다 확인됐을 때만 D#{id} 를 만든다(아니면 409 not-uploaded)
+ * 이미 있는 자료에 { doc } 를 보내면 제목·확인 방법만 바뀐다(쪽 목록은 처음 것 그대로 — 다르면 409 pages-fixed).
+ */
+async function patchDoc(deps: Deps, pid: string, body: unknown) {
+  const b = obj(body);
+  const inp = parseDocInput(b.doc);
+  const declareOnly = b.declare === true;
+  const pk = pkOf(pid);
+  const now = deps.now();
+  const sk = `D#${inp.id}`;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const items = await deps.store.query(pk);
+    const bySk = new Map(items.map((i) => [i.SK, i]));
+    const meta = bySk.get('META');
+    if (!meta?.d || meta.hidden) throw new HttpError(404, 'project');
+    const cur = bySk.get(sk);
+    if (cur?.d) {
+      const d = JSON.parse(cur.d) as StoredDoc;
+      if ((inp.pages || inp.file) && !sameDocFiles(d, inp)) throw new HttpError(409, 'pages-fixed');
+      // 만든 뒤 다시 누른 「알리기」·「만들기」는 그대로 ok
+      if (declareOnly || (d.title === inp.title && d.method === inp.method)) return { ok: true };
+      const rev = cur.rev ?? 0;
+      const next: StoredDoc = { ...d, title: inp.title, method: inp.method, updatedAt: Math.max(now, d.updatedAt) };
+      if (await deps.store.update(pk, sk, { set: { d: JSON.stringify(next), rev: rev + 1 }, ifRev: rev })) return { ok: true };
+      continue;
+    }
+    if (!inp.pages) throw new HttpError(400, 'pages');
+    checkNewDoc(items, bySk, pid, inp);
+    if (declareOnly) {
+      await declareDocFiles(deps, pid, inp, bySk);
+      return { ok: true };
+    }
+    const verified = (kind: FileKind, id: string, sha256: string) => (bySk.get(fileSk(kind, id))?.ok ?? []).some((e) => parseOk(e)?.sha256 === sha256);
+    if (inp.file && !verified('doc', inp.id, inp.file.sha256)) throw new HttpError(409, 'not-uploaded');
+    if (!inp.pages.every((p) => verified('page', p.id, p.sha256))) throw new HttpError(409, 'not-uploaded');
+    const doc: StoredDoc = { id: inp.id, title: inp.title, method: inp.method, ...(inp.file ? { file: inp.file } : {}), pages: inp.pages, createdAt: now, updatedAt: now };
+    if (await deps.store.update(pk, sk, { set: { d: JSON.stringify(doc), rev: 1 }, ifRev: null })) return { ok: true };
+    // 그사이 같은 id 가 만들어짐 → 다시 읽어 「이미 있음」으로
+  }
+  throw new HttpError(503, 'busy');
+}
+
+/** 새 자료를 받아도 되는지: 자료 수·쪽 합계·아직 자료가 안 된 쪽 줄 수, 그리고 id 가 현장 사진·다른 자료와 겹치지 않는지 */
+function checkNewDoc(items: Item[], bySk: Map<string, Item>, pid: string, inp: DocInput): void {
+  const docs = items.filter((i) => i.SK.startsWith('D#') && i.d).map((i) => JSON.parse(i.d!) as StoredDoc);
+  if (docs.length >= DOCS_MAX) throw new HttpError(409, 'too-many');
+  const claimed = new Set<string>();
+  for (const d of docs) for (const p of d.pages) claimed.add(p.id);
+  if (claimed.size + inp.pages!.length > DOC_PAGES_TOTAL_MAX) throw new HttpError(409, 'too-many');
+  // 알리기만 하고 끝나지 않은 쪽 줄이 쌓이지 않게(창을 닫는 등)
+  const loose = items.filter((i) => i.SK.startsWith('F#page#') && !claimed.has(i.SK.slice(7))).length;
+  const mine = inp.pages!.filter((p) => bySk.has(`F#page#${p.id}`)).length;
+  if (loose - mine + inp.pages!.length > DOC_PAGES_TOTAL_MAX) throw new HttpError(409, 'too-many');
+  // 쪽 id 는 세움터 항목 줄(E#F#{id})·작은 그림 줄을 현장 사진과 같이 쓰므로 겹치면 안 된다
+  const docIds = new Set(docs.map((d) => d.id));
+  const bad = (id: string) => id === pid || bySk.has(`F#photo#${id}`) || claimed.has(id) || docIds.has(id);
+  if (bad(inp.id) || inp.pages!.some((p) => bad(p.id))) throw new HttpError(409, 'id');
+}
+
+/** 자료의 원본·쪽·작은 그림을 「알린 파일」로(이미 확인된 원본·쪽 자리에 다른 내용은 409) */
+async function declareDocFiles(deps: Deps, pid: string, inp: DocInput, bySk: Map<string, Item>): Promise<void> {
+  const pk = pkOf(pid);
+  const want: { kind: FileKind; id: string; size: number; mime: string; sha256: string }[] = [];
+  if (inp.file) want.push({ kind: 'doc', id: inp.id, size: inp.file.size, mime: inp.file.mime, sha256: inp.file.sha256 });
+  for (const p of inp.pages ?? []) {
+    want.push({ kind: 'page', id: p.id, size: p.size, mime: p.mime, sha256: p.sha256 });
+    if (p.thumb) want.push({ kind: 'thumb', id: p.id, size: p.thumb.size, mime: 'image/jpeg', sha256: p.thumb.sha256 });
+  }
+  for (const w of want) {
+    const it = bySk.get(fileSk(w.kind, w.id));
+    if (w.kind !== 'thumb' && it?.ok?.length && !it.ok.some((e) => parseOk(e)?.sha256 === w.sha256)) throw new HttpError(409, 'conflict');
+    if (!it?.dec?.includes(decEntry(w.size, w.mime)) && (it?.dec?.length ?? 0) >= DEC_MAX) throw new HttpError(409, 'too-many');
+  }
+  await pool(
+    8,
+    want.map((w) => async () => {
+      const dec = decEntry(w.size, w.mime);
+      if (!bySk.get(fileSk(w.kind, w.id))?.dec?.includes(dec)) await deps.store.update(pk, fileSk(w.kind, w.id), { add: { dec: [dec] } });
+    }),
+  );
+}
+
+// ── PUT /p/{pid}/prior · PUT /p/{pid}/check ────────────────
+/**
+ * 목록 통째로 저장. 불러올 때의 저장 시각(base)이 지금 서버 것과 다르면 409 stale — 다른 PC 가 그사이 고친 것을
+ * 조용히 덮지 않게(화면은 다시 불러온다). 저장 시각은 서버 시각(늘 앞 값보다 큼).
+ */
+async function putList<T>(deps: Deps, pid: string, body: unknown, sk: 'PRIOR' | 'CHECK', parse: (raw: unknown) => T[]) {
+  const b = obj(body);
+  const items = parse(b.items);
+  if (typeof b.base !== 'number' || !Number.isFinite(b.base)) throw new HttpError(400, 'base');
+  const pk = pkOf(pid);
+  const meta = await deps.store.get(pk, 'META');
+  if (!meta?.d || meta.hidden) throw new HttpError(404, 'project');
+  const cur = await deps.store.get(pk, sk);
+  const curAt = cur?.d ? Number((JSON.parse(cur.d) as { at?: number }).at ?? 0) : 0;
+  if (curAt !== b.base) throw new HttpError(409, 'stale');
+  const at = Math.max(deps.now(), curAt + 1);
+  const rev = cur?.rev ?? 0;
+  const ok = await deps.store.update(pk, sk, { set: { d: JSON.stringify({ items, at }), rev: rev + 1 }, ifRev: cur ? rev : null });
+  if (!ok) throw new HttpError(409, 'stale');
+  return { ok: true, at };
+}
+
+// ── GET /p/{pid}/prior ─────────────────────────────────────
+/** 휴대폰용: 지난번 지적 목록 글뿐(자료·서류는 주지 않음). 없는 점검·휴지통 점검은 「목록 없음」 */
+async function getPrior(deps: Deps, pid: string): Promise<{ prior: PriorList | null }> {
+  const pk = pkOf(pid);
+  const meta = await deps.store.get(pk, 'META');
+  if (!meta?.d || meta.hidden) return { prior: null };
+  const cur = await deps.store.get(pk, 'PRIOR');
+  if (!cur?.d) return { prior: null };
+  const p = JSON.parse(cur.d) as PriorList;
+  return { prior: p.items.length ? p : null };
 }

@@ -67,6 +67,17 @@ export const QUICK_MEASURES: { name: string; unit: string }[] = [
   { name: '반자높이', unit: 'm' },
 ];
 
+/**
+ * 「지난번 지적」에서 시작한 기록이 기억하는 그 지적(누른 때의 모습 — 사무실이 나중에 목록을 고쳐도 이 기록은 그대로).
+ * 세움터 항목(tags)은 사무실이 정해 둔 것이 따라온 것이다(현장에서 항목을 고르지 않음 — 2026-12-09·12-11).
+ */
+export interface PinPrior {
+  id: string;
+  /** 세움터 항목 꼬리표(「3.2.2 배수성능」 꼴), 0~5개 */
+  tags: string[];
+  text: string;
+}
+
 /** 도면 위 핀(=기록 하나). 위치는 도면 크기에 대한 비율(0~1)이라 도면을 바꿔도 제자리. 도면 없는 곳이면 x·y 는 쓰지 않는다. */
 export interface Pin {
   id: string;
@@ -89,6 +100,8 @@ export interface Pin {
   reason?: string;
   /** 잰 값 */
   measures?: Measure[];
+  /** 「지난번 지적」에서 시작한 기록이면 그 지적(2026-12-11) — 고칠 수 없음 */
+  prior?: PinPrior;
   createdAt: number;
   updatedAt: number;
 }

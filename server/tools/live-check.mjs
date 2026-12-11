@@ -10,6 +10,8 @@
  * 3 files/done — 서버가 HeadObject(ChecksumMode)로 SHA-256 을 대조해 verified. 받기 주소로 같은 바이트가 오는지.
  * 4 ID 토큰으로 부르면 403, 사용 토큰은 200.
  * 6 진행 상태(2026-12-09): PATCH /stage 경로가 있고(로그인 없이 401), 바꾸면 보기·목록에 나오고, 휴대폰 기록이 다시 와도 남음, 틀린 값 400.
+ * 7 사무실 자료·지난번 지적·받을 서류(2026-12-11): 새 경로 4개(PATCH /docs·PUT·GET /prior·PUT /check)가 있고(로그인 없이 401),
+ *   현장 기록 답에 priorOk, 지난번 지적 저장·읽기, 받을 서류 저장, 자료 알리기 → 쪽 한 장 실제 S3 올리기 → 만들기 → 보기에 나옴.
  *
  * 로그인: 아이디·비밀번호는 이 창에서 직접 입력(비밀번호는 화면에 안 보임) 또는 표준 입력 JSON {"u","p"}
  * (server/tools/new-shared-user.ps1 -Check 가 넘김). 비밀번호·토큰·서명 주소는 화면·파일에 남기지 않고, 끝나면 갱신 토큰을 취소한다.
@@ -83,6 +85,19 @@ async function corsChecks() {
   check(1, '진행 상태 경로가 있음(로그인 없이 401)', sNo.status === 401, `상태 ${sNo.status}`);
   const sPre = await preflight(stagePath, APP, 'PATCH', 'authorization,content-type');
   check(1, '진행 상태 사전 확인(PATCH): 앱 주소 통과', sPre.status >= 200 && sPre.status < 300 && sPre.allow === APP && /PATCH/i.test(sPre.methods), `상태 ${sPre.status}, 메서드 ${sPre.methods}`);
+  // 사무실 자료·지난번 지적·받을 서류 경로(2026-12-11)
+  for (const [method, path, body] of [
+    ['PATCH', 'docs', '{"doc":{}}'],
+    ['PUT', 'prior', '{"items":[],"base":0}'],
+    ['GET', 'prior', null],
+    ['PUT', 'check', '{"items":[],"base":0}'],
+  ]) {
+    const url = `${P.apiUrl}/p/check-cors-0001/${path}`;
+    const r = await fetch(url, { method, headers: { origin: APP, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ?? undefined, signal: T(15000) });
+    check(1, `${method} /${path} 경로가 있음(로그인 없이 401)`, r.status === 401, `상태 ${r.status}`);
+  }
+  const dPre = await preflight(`${P.apiUrl}/p/check-cors-0001/prior`, APP, 'PUT', 'authorization,content-type');
+  check(1, '지난번 지적 사전 확인(PUT): 앱 주소 통과', dPre.status >= 200 && dPre.status < 300 && dPre.allow === APP && /PUT/i.test(dPre.methods), `상태 ${dPre.status}, 메서드 ${dPre.methods}`);
 }
 
 // ── 로그인 ─────────────────────────────────────────────────
@@ -301,6 +316,32 @@ async function liveChecks(tok) {
     row = (await api(tok.access, 'GET', '/p')).j.projects?.find((x) => x.id === pid);
   }
   check(6, '목록(GET /p)에 진행 상태가 나옴', row?.stage === 'report', `${row?.stage ?? '없음'}`);
+
+  console.log('\n7. 사무실 자료·지난번 지적·받을 서류(2026-12-11)');
+  check(7, '현장 기록 답에 priorOk(새 서버 — 「지난번 지적」 칸을 받음)', f1.j.priorOk === true, `${f1.j.priorOk}`);
+  const pr = await api(tok.access, 'PUT', `/p/${pid}/prior`, { items: [{ id: `prior-${tag}`, tags: ['3.2.2 배수성능'], text: '서버 확인용 한 줄' }], base: 0 });
+  const prGet = await api(tok.access, 'GET', `/p/${pid}/prior`);
+  check(7, '지난번 지적 저장(PUT /prior) → 휴대폰 읽기(GET /prior) 같음', pr.status === 200 && prGet.status === 200 && prGet.j.prior?.items?.[0]?.text === '서버 확인용 한 줄' && prGet.j.prior.items[0].tags[0] === '3.2.2 배수성능', `상태 ${pr.status}/${prGet.status} ${pr.j.error ?? ''}`);
+  const prStale = await api(tok.access, 'PUT', `/p/${pid}/prior`, { items: [], base: 0 });
+  check(7, '지난번 지적: 예전 시각으로 저장하면 409 stale', prStale.status === 409 && prStale.j.error === 'stale', `상태 ${prStale.status} ${prStale.j.error ?? ''}`);
+  const ck = await api(tok.access, 'PUT', `/p/${pid}/check`, { items: [{ id: `check-${tag}`, name: '정화조 청소', got: true, date: today }], base: 0 });
+  check(7, '받을 서류 저장(PUT /check)', ck.status === 200, `상태 ${ck.status} ${ck.j.error ?? ''}`);
+  const docId = `doc-${tag}`;
+  const pageId = `page-${tag}`;
+  const doc = { id: docId, title: '서버 확인 자료', method: 'document', pages: [{ id: pageId, mime, size: data.length, sha256: sha, width: 8, height: 8 }] };
+  const dDec = await api(tok.access, 'PATCH', `/p/${pid}/docs`, { doc, declare: true });
+  const dEarly = await api(tok.access, 'PATCH', `/p/${pid}/docs`, { doc });
+  check(7, '자료 알리기 200, 파일 올리기 전 만들기는 409 not-uploaded', dDec.status === 200 && dEarly.status === 409 && dEarly.j.error === 'not-uploaded', `상태 ${dDec.status} ${dDec.j.error ?? ''} / ${dEarly.status} ${dEarly.j.error ?? ''}`);
+  const pArgs = { kind: 'page', id: pageId, sha256: sha, size: data.length };
+  const pt = await api(tok.access, 'POST', `/p/${pid}/files/upload-url`, { ...pArgs, mime });
+  const pPut = pt.status === 200 && pt.j.url ? await s3Put(pt.j.url, pt.j.headers, data) : { status: pt.status, code: pt.j.error ?? '' };
+  const pDone = await api(tok.access, 'POST', `/p/${pid}/files/done`, pArgs);
+  check(7, '쪽 그림 한 장 실제 S3 에 올림(upload-url → PUT → done)', pPut.status === 200 && pDone.status === 200, `PUT ${pPut.status} ${pPut.code ?? ''}, done ${pDone.status} ${pDone.j.error ?? ''}`);
+  const dMake = await api(tok.access, 'PATCH', `/p/${pid}/docs`, { doc });
+  const v3 = await api(tok.access, 'GET', `/p/${pid}`);
+  const shown = v3.j.view?.docs?.find((d) => d.id === docId);
+  check(7, '자료 만들기 → 보기(view.docs)에 쪽이 올라간 채로 나옴', dMake.status === 200 && shown?.pages?.[0]?.uploaded === true, `상태 ${dMake.status} ${dMake.j.error ?? ''}, ${shown ? '보임' : '없음'}`);
+  check(7, '보기에 지난번 지적·받을 서류가 나옴', v3.j.view?.prior?.items?.length === 1 && v3.j.view?.check?.items?.[0]?.got === true, `${v3.j.view?.prior?.items?.length ?? '없음'} / ${v3.j.view?.check?.items?.length ?? '없음'}`);
   return pid;
 }
 

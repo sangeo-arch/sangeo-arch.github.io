@@ -262,6 +262,12 @@ export function PinRecord(props: Props) {
     .join(' · ');
   return (
     <div>
+      {/* 사무실에서 적은 「지난번 지적」에서 시작한 기록 — 그 항목이 이 기록 사진에 저절로 붙는다(현장에서 항목을 고르지 않음) */}
+      {pin.prior && (
+        <p class="prior-banner" data-testid="prior-banner">
+          <strong>지난번 지적</strong> {[pin.prior.tags.map((t) => t.split(' ')[0]).join(', '), pin.prior.text].filter(Boolean).join(' · ')}
+        </p>
+      )}
       {/* 1. 사진 — 가장 먼저, 가장 크게 */}
       <button class="btn btn-primary btn-block btn-big" type="button" onClick={startCamera}>
         사진 찍기{props.photos.length ? ` (${props.photos.length}장)` : ''}

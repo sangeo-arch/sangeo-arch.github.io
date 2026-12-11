@@ -4,7 +4,7 @@
  * 서버 주소마다 따로(dev 서버에 올린 것을 prod 에 올렸다고 보지 않게), 점검 지울 때 같이 지운다.
  */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { FileKind } from '../../shared/sync-model';
+import type { FileKind, PriorList } from '../../shared/sync-model';
 
 export interface VerifiedFile {
   /** `${server}|${pid}|${kind}|${id}` */
@@ -34,6 +34,10 @@ export interface SyncState {
   key: string;
   /** 서버가 받은 기록 = 이 점검 updatedAt 까지(모두 성공한 보내기 기준) */
   fieldSyncedAt: number;
+  /** 사무실 화면에서 적은 「지난번 지적」(서버에서 받아 둔 것 — 인터넷 없는 곳에서도 보이게, 2026-12-11) */
+  prior?: PriorList | null;
+  /** 지난번 지적을 마지막으로 서버에 물어본 때(이 기기 시각) */
+  priorCheckedAt?: number;
 }
 
 interface SyncDB extends DBSchema {
@@ -115,7 +119,26 @@ export async function setFieldSynced(server: string, pid: string, at: number): P
   const tx = (await db()).transaction('state', 'readwrite');
   const key = sp(server, pid);
   const cur = await tx.store.get(key);
-  if (!cur || cur.fieldSyncedAt < at) await tx.store.put({ key, fieldSyncedAt: at });
+  // 다른 칸(지난번 지적)은 그대로 두고 이 값만 바꾼다
+  if (!cur || cur.fieldSyncedAt < at) await tx.store.put({ ...cur, key, fieldSyncedAt: at });
+  await tx.done;
+}
+
+/** 서버에서 받은 지난번 지적을 둔다(null = 서버에 목록 없음 → 지움). 서버에 올린 기록 값은 그대로 */
+export async function setPrior(server: string, pid: string, prior: PriorList | null, checkedAt: number): Promise<void> {
+  const tx = (await db()).transaction('state', 'readwrite');
+  const key = sp(server, pid);
+  const cur = await tx.store.get(key);
+  await tx.store.put({ fieldSyncedAt: -1, ...cur, key, prior, priorCheckedAt: checkedAt });
+  await tx.done;
+}
+
+/** 물어본 때만 적는다(서버가 예전 판이라 경로가 없을 때 — 받아 둔 목록은 그대로) */
+export async function markPriorChecked(server: string, pid: string, checkedAt: number): Promise<void> {
+  const tx = (await db()).transaction('state', 'readwrite');
+  const key = sp(server, pid);
+  const cur = await tx.store.get(key);
+  await tx.store.put({ fieldSyncedAt: -1, ...cur, key, priorCheckedAt: checkedAt });
   await tx.done;
 }
 

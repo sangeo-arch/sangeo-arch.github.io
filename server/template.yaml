@@ -282,6 +282,19 @@ Resources:
         ListTrash:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/trash' }
+        # 2026-12-11: 사무실에서 올린 자료 · 지난번 지적(사무실 저장·휴대폰 읽기) · 받을 서류 확인표
+        PatchDocs:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PATCH, Path: '/p/{pid}/docs' }
+        PutPrior:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PUT, Path: '/p/{pid}/prior' }
+        GetPrior:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/p/{pid}/prior' }
+        PutCheck:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: PUT, Path: '/p/{pid}/check' }
       Tags:
         project: sangeo-inspection
         stage: !Ref Stage

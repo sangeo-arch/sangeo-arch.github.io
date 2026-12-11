@@ -8,7 +8,7 @@
  * - 들어온 시각은 서버 시각 + 5분까지로 자른다(휴대폰 시계가 틀려도 영영 이기지 않게).
  * - 지운 id·모르는 파일 형식도 거절하지 않는다(저장하고 숨김 / application/octet-stream).
  */
-import { CHECK_METHODS, type CheckMethod, type ItemKind, type Measure } from '../lib/types';
+import { CHECK_METHODS, type CheckMethod, type ItemKind, type Measure, type PinPrior } from '../lib/types';
 import itemsV1 from '../data/seumteo-items.v1.json';
 
 // ── 공용 상수 ─────────────────────────────────────────────
@@ -24,17 +24,23 @@ export const URLS_MAX = 200;
 /** 항목 붙이기·빼기 한 번에 최대 */
 export const TAGS_MAX = 400;
 
-/** ledger = 건축물대장(사무실 화면에서 올림, 2026-12-09) */
-export type FileKind = 'photo' | 'thumb' | 'audio' | 'sheet' | 'ledger';
-export const FILE_KINDS: readonly FileKind[] = ['photo', 'thumb', 'audio', 'sheet', 'ledger'];
+/**
+ * ledger = 건축물대장(사무실 화면에서 올림, 2026-12-09)
+ * doc = 사무실에서 올린 자료의 원본 PDF, page = 그 자료의 쪽 그림(PDF 를 바꾼 JPG 또는 올린 JPG·PNG 원본) — 2026-12-11.
+ * 쪽의 작은 그림은 thumb 종류를 쪽 id 로 쓴다.
+ */
+export type FileKind = 'photo' | 'thumb' | 'audio' | 'sheet' | 'ledger' | 'doc' | 'page';
+export const FILE_KINDS: readonly FileKind[] = ['photo', 'thumb', 'audio', 'sheet', 'ledger', 'doc', 'page'];
+/** 사무실 화면만 알리는 파일 종류 — 휴대폰 PUT /field 로는 못 알린다 */
+export const OFFICE_KINDS: readonly FileKind[] = ['ledger', 'doc', 'page'];
 const MB = 1024 * 1024;
 /** 파일 크기 상한 — 넘는 파일은 올리지 않고 「남음」 수에 남는다(「PC로 보낼 파일」로 옮김) */
-export const MAX_BYTES: Record<FileKind, number> = { photo: 50 * MB, thumb: 50 * MB, audio: 50 * MB, sheet: 100 * MB, ledger: 30 * MB };
+export const MAX_BYTES: Record<FileKind, number> = { photo: 50 * MB, thumb: 50 * MB, audio: 50 * MB, sheet: 100 * MB, ledger: 30 * MB, doc: 50 * MB, page: 30 * MB };
 /**
  * 글자 길이 상한(서버가 자른다). 넉넉하게 두어 실제 입력은 넘지 않고, 넘으면 응답 altered 로 알려
  * 휴대폰은 「기록 남음」으로 남긴다(잘린 채로 휴대폰 원본을 지우지 않게 — 2026-12-09 검토).
  */
-export const TEXT_MAX = { projectName: 200, sheetName: 200, location: 500, memo: 20000, parts: 10, partName: 20, place: 50, reason: 2000, measures: 50, measureName: 50, measureValue: 50, measureUnit: 20, origName: 300 } as const;
+export const TEXT_MAX = { projectName: 200, sheetName: 200, location: 500, memo: 20000, parts: 10, partName: 20, place: 50, reason: 2000, measures: 50, measureName: 50, measureValue: 50, measureUnit: 20, origName: 300, priorText: 200, priorTags: 5 } as const;
 /** 파일 하나에 휴대폰이 알릴 수 있는 판(크기·형식) 수 — 끝없이 늘지 않게 */
 export const DEC_MAX = 20;
 
@@ -43,6 +49,9 @@ export const IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'ima
 export const SHEET_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 export const AUDIO_MIMES = new Set(['audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/webm', 'audio/ogg', 'audio/mpeg', 'audio/wav', 'video/webm', 'video/mp4']);
 export const LEDGER_MIMES = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+/** 사무실에서 올린 자료: 원본은 PDF, 쪽 그림은 JPG·PNG */
+export const DOC_MIMES = new Set(['application/pdf']);
+export const PAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png']);
 export const OCTET = 'application/octet-stream';
 
 export const baseMime = (m: unknown): string => (typeof m === 'string' ? m.slice(0, 100) : '').split(';')[0].trim().toLowerCase();
@@ -53,6 +62,8 @@ export function fileMime(kind: FileKind, raw: unknown): string {
   if (kind === 'audio') return AUDIO_MIMES.has(m) ? m : OCTET;
   if (kind === 'sheet') return SHEET_MIMES.has(m) ? m : OCTET;
   if (kind === 'ledger') return LEDGER_MIMES.has(m) ? m : OCTET;
+  if (kind === 'doc') return DOC_MIMES.has(m) ? m : OCTET;
+  if (kind === 'page') return PAGE_MIMES.has(m) ? m : OCTET;
   return IMAGE_MIMES.has(m) ? m : OCTET;
 }
 
@@ -177,10 +188,12 @@ export interface LedgerRef {
   at: number;
 }
 
-/** 사무실 화면에서 휴지통으로 옮긴 기록·사진(종류+id 마다 at 이 가장 늦은 것이 이김 — 되살리기 = hidden:false) */
+/** 사무실 화면에서 휴지통으로 옮긴 기록·사진·사무실 자료(종류+id 마다 at 이 가장 늦은 것이 이김 — 되살리기 = hidden:false) */
+export type HideKind = 'pin' | 'photo' | 'doc';
+export const HIDE_KINDS: readonly HideKind[] = ['pin', 'photo', 'doc'];
 export interface WireHide {
   id: string;
-  kind: 'pin' | 'photo';
+  kind: HideKind;
   hidden: boolean;
   at: number;
 }
@@ -190,6 +203,211 @@ export interface WireHide {
  */
 export const HIDE_MAX = 200;
 export const hideSk = (kind: WireHide['kind'], id: string) => `H#${kind}#${id}`;
+
+// ── 사무실 화면이 쓰는 것(2026-12-11): 올린 자료 · 지난번 지적 · 받을 서류 확인표 ─────
+// 모두 휴대폰 현장 기록과 따로 둔 줄(D#·PRIOR·CHECK)이라 휴대폰 PUT /field 가 덮지 못한다.
+
+/** 한 줄 글: 줄바꿈·안 보이는 글자는 빈칸으로, 빈칸 여러 개는 하나로, 앞뒤 빈칸 없이, max 자까지 */
+export function cleanLine(v: unknown, max: number): string {
+  if (typeof v !== 'string') return '';
+  return v
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+    .trim();
+}
+
+/** 기록의 「지난번 지적」 칸 검사(휴대폰 → 서버, 파일 가져오기). 모양이 틀리면 null, 잘랐으면 cut */
+export function parsePinPrior(raw: unknown): { prior: PinPrior; cut: boolean } | null {
+  if (!isObj(raw) || !isId(raw.id) || typeof raw.text !== 'string' || !Array.isArray(raw.tags)) return null;
+  let cut = raw.tags.length > TEXT_MAX.priorTags || raw.text.length > TEXT_MAX.priorText;
+  const tags = [...new Set(raw.tags.slice(0, TEXT_MAX.priorTags).filter(isTagLike))];
+  if (tags.length !== Math.min(raw.tags.length, TEXT_MAX.priorTags)) cut = true;
+  return { prior: { id: raw.id, tags, text: raw.text.slice(0, TEXT_MAX.priorText) }, cut };
+}
+
+/** 사무실에서 올린 자료의 확인 방법 — 서류 / 소유자 제공 사진(12-09 「PC에서 나중에 추가」로 미뤄 둔 것) */
+export type DocMethod = 'document' | 'owner';
+export const DOC_METHODS: readonly { value: DocMethod; label: string }[] = [
+  { value: 'document', label: '서류' },
+  { value: 'owner', label: '소유자 제공 사진' },
+];
+export const isDocMethod = (v: unknown): v is DocMethod => v === 'document' || v === 'owner';
+/**
+ * 자료 하나의 쪽 그림 수 · 점검 하나의 자료 수 · 점검 하나의 쪽 합계 · 제목 글자 수.
+ * 쪽 합계를 막는 까닭: 쪽마다 서버 줄이 2~3개 생기는데, 점검 하나를 읽는 함수는 2만 줄에서 자른다(2026-12-11 검토)
+ */
+export const DOC_PAGES_MAX = 30;
+export const DOCS_MAX = 100;
+export const DOC_PAGES_TOTAL_MAX = 300;
+export const DOC_TITLE_MAX = 100;
+export const DOC_NAME_MAX = 200;
+
+export interface DocPage {
+  id: string;
+  mime: string;
+  size: number;
+  sha256: string;
+  width: number;
+  height: number;
+  /** 작은 그림(thumb 종류, 같은 id). 원본이 이미 작으면 없음 */
+  thumb?: { size: number; sha256: string };
+}
+/** 원본 PDF(doc 종류, 자료 id 와 같은 id) */
+export interface DocFileRef {
+  name: string;
+  mime: string;
+  size: number;
+  sha256: string;
+}
+export interface StoredDoc {
+  id: string;
+  title: string;
+  method: DocMethod;
+  file?: DocFileRef;
+  pages: DocPage[];
+  /** 서버 시각 */
+  createdAt: number;
+  updatedAt: number;
+}
+export interface DocInput {
+  id: string;
+  title: string;
+  method: DocMethod;
+  file?: DocFileRef;
+  pages?: DocPage[];
+}
+
+const posInt = (v: unknown, max: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= max ? v : null);
+
+/** PATCH /p/{pid}/docs 의 doc 검사 — 틀리면 InputError(400) */
+export function parseDocInput(raw: unknown): DocInput {
+  if (!isObj(raw)) throw new InputError('doc');
+  if (!isId(raw.id)) throw new InputError('doc.id');
+  if (!isDocMethod(raw.method)) throw new InputError('doc.method');
+  const out: DocInput = { id: raw.id, title: cleanLine(raw.title, DOC_TITLE_MAX) || '자료', method: raw.method };
+  if (raw.file !== undefined) {
+    const f = raw.file;
+    if (!isObj(f) || !isSha(f.sha256) || fileMime('doc', f.mime) === OCTET) throw new InputError('doc.file');
+    const size = posInt(f.size, MAX_BYTES.doc);
+    if (size === null) throw new InputError('doc.file.size');
+    out.file = { name: cleanLine(f.name, DOC_NAME_MAX).replace(/[\\/:*?"<>|]/g, '') || '자료.pdf', mime: fileMime('doc', f.mime), size, sha256: f.sha256 };
+  }
+  if (raw.pages !== undefined) {
+    if (!Array.isArray(raw.pages) || raw.pages.length === 0 || raw.pages.length > DOC_PAGES_MAX) throw new InputError('doc.pages');
+    const seen = new Set<string>([raw.id]);
+    out.pages = raw.pages.map((p) => {
+      if (!isObj(p) || !isId(p.id) || seen.has(p.id) || !isSha(p.sha256) || fileMime('page', p.mime) === OCTET) throw new InputError('doc.page');
+      seen.add(p.id);
+      const size = posInt(p.size, MAX_BYTES.page);
+      if (size === null) throw new InputError('doc.page.size');
+      const dim = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100_000 ? v : 0);
+      const page: DocPage = { id: p.id, mime: fileMime('page', p.mime), size, sha256: p.sha256, width: dim(p.width), height: dim(p.height) };
+      if (p.thumb !== undefined) {
+        const t = p.thumb;
+        const ts = isObj(t) ? posInt(t.size, MAX_BYTES.thumb) : null;
+        if (!isObj(t) || ts === null || !isSha(t.sha256)) throw new InputError('doc.page.thumb');
+        page.thumb = { size: ts, sha256: t.sha256 };
+      }
+      return page;
+    });
+  }
+  return out;
+}
+
+/** 쪽 목록·원본이 같은지(끊긴 뒤 다시 보낸 것인지) */
+export function sameDocFiles(a: Pick<StoredDoc, 'file' | 'pages'>, b: Pick<DocInput, 'file' | 'pages'>): boolean {
+  return stable(a.pages) === stable(b.pages ?? []) && stable(a.file ?? null) === stable(b.file ?? null);
+}
+
+/** 지난번 지적 한 줄 — 세움터 항목(0~5개) + 한 줄 글. 손으로 적는다(지난 보고서 PDF 자동 분석은 하지 않음) */
+export interface PriorItem {
+  id: string;
+  tags: string[];
+  text: string;
+}
+export interface PriorList {
+  items: PriorItem[];
+  /** 저장한 서버 시각 — 두 PC 가 동시에 고칠 때 겹침 확인(base) */
+  at: number;
+}
+export const PRIOR_MAX = 100;
+
+/** PUT /p/{pid}/prior 의 items 검사. 글도 항목도 없는 줄은 뺀다. 지금 47개 항목 목록에 없는 꼬리표는 400 */
+export function parsePriorItems(raw: unknown): PriorItem[] {
+  if (!Array.isArray(raw) || raw.length > PRIOR_MAX) throw new InputError('items');
+  const seen = new Set<string>();
+  const out: PriorItem[] = [];
+  for (const x of raw) {
+    if (!isObj(x) || !isId(x.id) || seen.has(x.id)) throw new InputError('item');
+    seen.add(x.id);
+    const tagsRaw = x.tags === undefined ? [] : x.tags;
+    if (!Array.isArray(tagsRaw) || tagsRaw.length > TEXT_MAX.priorTags || !tagsRaw.every(isCurrentTag)) throw new InputError('item.tags');
+    const tags = [...new Set(tagsRaw as string[])].sort((a, b) => compareCode(tagCode(a), tagCode(b)));
+    const text = cleanLine(x.text, TEXT_MAX.priorText);
+    if (!text && tags.length === 0) continue;
+    out.push({ id: x.id, tags, text });
+  }
+  return out;
+}
+
+/** 휴대폰이 서버에서 받은 지난번 지적을 너그럽게 검사(휴대폰 앱이 서버보다 예전 판일 수 있어 꼬리표는 모양만 봄) */
+export function sanitizePrior(raw: unknown): PriorList | null {
+  if (!isObj(raw) || !Array.isArray(raw.items)) return null;
+  const items: PriorItem[] = [];
+  const seen = new Set<string>();
+  for (const x of raw.items.slice(0, PRIOR_MAX)) {
+    if (!isObj(x) || !isId(x.id) || seen.has(x.id)) continue;
+    seen.add(x.id);
+    const tags = Array.isArray(x.tags) ? [...new Set(x.tags.slice(0, TEXT_MAX.priorTags).filter(isTagLike))] : [];
+    const text = cleanLine(x.text, TEXT_MAX.priorText);
+    if (text || tags.length) items.push({ id: x.id, tags, text });
+  }
+  return items.length ? { items, at: typeof raw.at === 'number' && Number.isFinite(raw.at) ? raw.at : 0 } : null;
+}
+
+/** 받을 서류 확인표 한 줄 */
+export interface CheckItem {
+  id: string;
+  name: string;
+  got: boolean;
+  /** 서류 날짜(검사일·청소일) YYYY-MM-DD, 없으면 빈 칸 */
+  date: string;
+}
+export interface CheckList {
+  items: CheckItem[];
+  at: number;
+}
+export const CHECK_MAX = 40;
+export const CHECK_NAME_MAX = 60;
+/** 저장한 적이 없을 때 보이는 목록(사장님 2026-12-11). id 가 정해져 있어 처음 저장해도 같은 줄 */
+export const DEFAULT_CHECK: readonly CheckItem[] = [
+  ['check-elevator', '승강기 검사'],
+  ['check-electric', '전기 정기검사'],
+  ['check-citygas', '도시가스'],
+  ['check-boiler00', '보일러 등 검사대상기기'],
+  ['check-firesafe', '소방 자체점검'],
+  ['check-septic00', '정화조 청소'],
+  ['check-watertnk', '저수조 청소'],
+  ['check-ledger00', '건축물대장'],
+].map(([id, name]) => ({ id, name, got: false, date: '' }));
+
+/** PUT /p/{pid}/check 의 items 검사. 이름 없는 줄은 뺀다 */
+export function parseCheckItems(raw: unknown): CheckItem[] {
+  if (!Array.isArray(raw) || raw.length > CHECK_MAX) throw new InputError('items');
+  const seen = new Set<string>();
+  const out: CheckItem[] = [];
+  for (const x of raw) {
+    if (!isObj(x) || !isId(x.id) || seen.has(x.id)) throw new InputError('item');
+    seen.add(x.id);
+    const name = cleanLine(x.name, CHECK_NAME_MAX);
+    if (!name) continue;
+    const date = typeof x.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.date) ? x.date : '';
+    out.push({ id: x.id, name, got: x.got === true, date });
+  }
+  return out;
+}
 
 // ── 오가는 자료 모양 ───────────────────────────────────────
 export interface WireProject {
@@ -228,6 +446,8 @@ export interface WirePin {
   method?: CheckMethod;
   reason?: string;
   measures?: Measure[];
+  /** 「지난번 지적」에서 시작한 기록(2026-12-11) — 그 사진에 지적의 세움터 항목이 저절로 붙어 보인다 */
+  prior?: PinPrior;
   createdAt: number;
   updatedAt: number;
 }
@@ -280,6 +500,8 @@ export interface FieldResponse {
   /** 받았지만 글자가 길어 잘렸거나 값이 틀려 바뀐 항목 수 — 0 이 아니면 휴대폰은 「기록 남음」(지우기 막힘) */
   altered: number;
   serverTime: number;
+  /** 기록의 「지난번 지적」 칸을 아는 서버(2026-12-11~). 없으면 휴대폰은 그 칸이 든 기록을 「안 받음」으로 센다 */
+  priorOk?: boolean;
 }
 
 // ── 들어온 값 검사(서버) ─────────────────────────────────────
@@ -386,6 +608,14 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
         return { name: txt(m.name, TEXT_MAX.measureName), value: txt(m.value, TEXT_MAX.measureValue), unit: txt(m.unit, TEXT_MAX.measureUnit) };
       });
     }
+    if (x.prior !== undefined) {
+      // 모양이 틀린 지적 칸은 빼고 「바뀜」으로 센다(휴대폰은 「기록 남음」 — 그 기록을 지우지 않게)
+      const pr = parsePinPrior(x.prior);
+      if (pr) {
+        if (pr.cut) altered += 1;
+        pin.prior = pr.prior;
+      } else altered += 1;
+    }
     return pin;
   });
   const photos = list<WirePhoto>(body.photos, (x) => {
@@ -412,8 +642,8 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
   });
   const files = list<WireFile>(body.files, (x) => {
     const kind = x.kind as FileKind;
-    // 건축물대장(ledger)은 사무실 화면(PATCH /building)으로만 알린다
-    if (!FILE_KINDS.includes(kind) || kind === 'ledger' || !isId(x.id)) return null;
+    // 건축물대장(ledger)·사무실에서 올린 자료(doc·page)는 사무실 화면으로만 알린다
+    if (!FILE_KINDS.includes(kind) || OFFICE_KINDS.includes(kind) || !isId(x.id)) return null;
     const size = num(x.size, -1);
     // 크기 0·상한 넘음은 받지 않는다(휴대폰도 올리지 않고 「남음」에 남김)
     if (!Number.isInteger(size) || size <= 0 || size > MAX_BYTES[kind]) return null;
@@ -535,7 +765,15 @@ export function mergeSheet(a: StoredSheet | undefined, b: StoredSheet): StoredSh
   return out;
 }
 
-export const mergePin = (a: WirePin | undefined, b: WirePin): WirePin => later(a, b, (x) => x.updatedAt);
+/**
+ * 기록: 늦게 고친 쪽. 단 「지난번 지적」(prior)은 기록을 시작할 때 한 번 정해지고 휴대폰에서 바꾸지 않으므로, 한쪽에만 있으면 남긴다
+ * (이 칸을 모르는 옛 판 앱·서버를 거친 기록이 같은 시각으로 오면 정렬상 prior 없는 쪽이 이겨 사진의 항목이 조용히 사라지던 문제 — 2026-12-11 검토)
+ */
+export function mergePin(a: WirePin | undefined, b: WirePin): WirePin {
+  const w = later(a, b, (x) => x.updatedAt);
+  const prior = w.prior ?? a?.prior ?? b.prior;
+  return prior && !w.prior ? { ...w, prior } : w;
+}
 export const mergePhoto = (a: WirePhoto | undefined, b: WirePhoto): WirePhoto => later(a, b, (x) => x.updatedAt);
 export const mergeAudio = (a: WireAudio | undefined, b: WireAudio): WireAudio => later(a, b, (x) => x.createdAt);
 export const mergeTomb = (a: WireTomb | undefined, b: WireTomb): WireTomb => later(a, b, (x) => x.deletedAt);
@@ -568,7 +806,12 @@ export interface ServerState {
   tombs: WireTomb[];
   /** 파일마다 서버가 확인한 판(「sha:크기」)과 휴대폰이 알린 판(「크기:형식」) */
   files: { kind: FileKind; id: string; ok: string[]; dec: string[] }[];
-  tags: { photoId: string; tags: string[] }[];
+  /** 사진·쪽 id 마다 붙인 항목(tags)과, 기록에서 따라온 항목 중 이 사진에서 뺀 것(off) */
+  tags: { photoId: string; tags: string[]; off?: string[] }[];
+  /** 사무실에서 올린 자료(2026-12-11) */
+  docs?: StoredDoc[];
+  prior?: PriorList;
+  check?: CheckList;
   /** 사무실 화면에서 휴지통으로 옮긴 것(없으면 빈 목록) */
   hides?: WireHide[];
   /** 서버가 그 기록·사진을 마지막으로 받아 바꾼 시각(「pin#id」·「photo#id」) — 휴지통에서 「지운 뒤 새로 올라옴」을 서버 시각끼리 견주려고 */
@@ -608,8 +851,35 @@ export interface ProjectView {
   ledgerUploaded?: boolean;
   /** 새 건축물대장을 알렸는데 아직 다 안 올라감 */
   ledgerPending?: boolean;
-  /** 휴지통(사무실 화면에서 지운 기록·사진, 옮긴 때 hiddenAt) */
-  trash?: { pins: (WirePin & { hiddenAt: number; photos: number; newPhotos: number; changedAfter: boolean })[]; photos: (ViewPhoto & { hiddenAt: number })[] };
+  /** 휴지통(사무실 화면에서 지운 기록·사진·자료, 옮긴 때 hiddenAt) */
+  trash?: {
+    pins: (WirePin & { hiddenAt: number; photos: number; newPhotos: number; changedAfter: boolean })[];
+    photos: (ViewPhoto & { hiddenAt: number })[];
+    docs?: (ViewDoc & { hiddenAt: number })[];
+  };
+  /** 사무실에서 올린 자료(올린 순서). 예전 서버는 없음 */
+  docs?: ViewDoc[];
+  /** 지난번 지적(저장한 적 없으면 null). 예전 서버는 없음 */
+  prior?: PriorList | null;
+  /** 받을 서류 확인표(저장한 적 없으면 null). 예전 서버는 없음 */
+  check?: CheckList | null;
+}
+export interface ViewDocPage extends DocPage {
+  uploaded: boolean;
+  thumbUp: boolean;
+  tags: string[];
+}
+export interface ViewDoc extends Omit<StoredDoc, 'pages'> {
+  /** 원본 PDF 가 다 올라옴 */
+  fileUp: boolean;
+  pages: ViewDocPage[];
+}
+
+/** 사진 하나에 보이는 항목 = 붙인 항목 ∪ (기록에서 따라온 항목 − 이 사진에서 뺀 항목). 세움터 순서로 정렬 */
+export function visibleTags(own: readonly string[], fromPin: readonly string[], off: readonly string[]): string[] {
+  const offSet = new Set(off);
+  const all = new Set([...own, ...fromPin.filter((t) => !offSet.has(t))]);
+  return [...all].sort((a, b) => compareCode(tagCode(a), tagCode(b)) || cmp(a, b));
 }
 
 /**
@@ -648,8 +918,14 @@ export function computeView(s: ServerState): ProjectView {
       kind: sh.plan ? 'plan' : 'noplan',
       uploaded: !sh.plan || (!!sh.plan.sha256 && (fileOf('sheet', sh.id)?.ok ?? []).some((e) => parseOk(e)?.sha256 === sh.plan!.sha256)),
     }));
-  const tags = new Map(s.tags.map((t) => [t.photoId, [...t.tags].sort((a, b) => compareCode(tagCode(a), tagCode(b)) || cmp(a, b))]));
-  const toViewPhoto = (p: WirePhoto): ViewPhoto => ({ ...p, uploaded: uploadedAny('photo', p.id), thumb: uploadedAny('thumb', p.id), tags: tags.get(p.id) ?? [] });
+  const tagRows = new Map(s.tags.map((t) => [t.photoId, t]));
+  // 기록이 「지난번 지적」에서 시작했으면 그 지적의 항목이 사진에 따라온다(이 사진에서 뺀 것은 off)
+  const pinTags = new Map(s.pins.map((p) => [p.id, (p.prior?.tags ?? []).filter(isTagLike)]));
+  const tagsOf = (id: string, pinId?: string) => {
+    const row = tagRows.get(id);
+    return visibleTags(row?.tags ?? [], pinId ? (pinTags.get(pinId) ?? []) : [], row?.off ?? []);
+  };
+  const toViewPhoto = (p: WirePhoto): ViewPhoto => ({ ...p, uploaded: uploadedAny('photo', p.id), thumb: uploadedAny('thumb', p.id), tags: tagsOf(p.id, p.pinId) });
   const photos: ViewPhoto[] = s.photos.filter((p) => pinIds.has(p.pinId) && !gone(p.id, p.updatedAt) && hiddenAt('photo', p.id) === null).map(toViewPhoto);
   const audios: ViewAudio[] = s.audios.filter((a) => pinIds.has(a.pinId) && !gone(a.id, a.createdAt)).map((a) => ({ ...a, uploaded: uploadedAny('audio', a.id) }));
 
@@ -687,7 +963,33 @@ export function computeView(s: ServerState): ProjectView {
   const ledger = s.project?.ledger;
   const ledgerUploaded = !!ledger && (fileOf('ledger', ledger.id)?.ok ?? []).some((e) => parseOk(e)?.sha256 === ledger.sha256);
   const ledgerPending = !!s.project?.ledgerNext;
-  return { project: s.project ?? null, sheets, pins, photos, audios, counts, ledgerUploaded, ledgerPending, trash: { pins: trashPins, photos: trashPhotos } };
+  // 사무실에서 올린 자료 — 현장 파일 수(counts)에는 넣지 않는다(휴대폰 「모두 올라갔어요」와 상관없게)
+  const okSha = (kind: FileKind, id: string, sha256: string) => (fileOf(kind, id)?.ok ?? []).some((e) => parseOk(e)?.sha256 === sha256);
+  const toViewDoc = (d: StoredDoc): ViewDoc => ({
+    ...d,
+    fileUp: !!d.file && okSha('doc', d.id, d.file.sha256),
+    pages: d.pages.map((pg) => ({ ...pg, uploaded: okSha('page', pg.id, pg.sha256), thumbUp: !!pg.thumb && okSha('thumb', pg.id, pg.thumb.sha256), tags: tagsOf(pg.id) })),
+  });
+  const allDocs = [...(s.docs ?? [])].sort((a, b) => a.createdAt - b.createdAt || cmp(a.id, b.id));
+  const docs = allDocs.filter((d) => hiddenAt('doc', d.id) === null).map(toViewDoc);
+  const trashDocs = allDocs
+    .filter((d) => hiddenAt('doc', d.id) !== null)
+    .map((d) => ({ ...toViewDoc(d), hiddenAt: hiddenAt('doc', d.id)! }))
+    .sort((a, b) => b.hiddenAt - a.hiddenAt);
+  return {
+    project: s.project ?? null,
+    sheets,
+    pins,
+    photos,
+    audios,
+    counts,
+    ledgerUploaded,
+    ledgerPending,
+    trash: { pins: trashPins, photos: trashPhotos, docs: trashDocs },
+    docs,
+    prior: s.prior ?? null,
+    check: s.check ?? null,
+  };
 }
 
 // ── 점검 목록 한 줄 ──────────────────────────────────────────

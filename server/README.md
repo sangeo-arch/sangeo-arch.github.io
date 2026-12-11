@@ -4,13 +4,13 @@
 
 | 파일 | 하는 일 |
 |---|---|
-| `template.yaml` | 버킷(공개 금지·버전 보관·https 만)·표(지우기 보호·35일 되돌리기)·로그인(공용 아이디, 스스로 가입 막음)·API 12개(메서드마다 따로)·함수 권한(**지우기 권한 없음**) |
-| `src/app.ts` | 함수 본체(API 12개 — 2026-12-09 건물 정보·휴지통 4개, 진행 상태 1개 더함). AWS 를 모르고 `ports.ts` 창구만 씀 |
+| `template.yaml` | 버킷(공개 금지·버전 보관·https 만)·표(지우기 보호·35일 되돌리기)·로그인(공용 아이디, 스스로 가입 막음)·API 16개(메서드마다 따로)·함수 권한(**지우기 권한 없음**) |
+| `src/app.ts` | 함수 본체(API 16개 — 2026-12-09 건물 정보·휴지통 4개, 진행 상태 1개, 2026-12-11 사무실 자료·지난번 지적·받을 서류 4개 더함). AWS 를 모르고 `ports.ts` 창구만 씀 |
 | `src/aws.ts` | 실제 창구(DynamoDB·S3 서명 주소) |
 | `src/memory.ts` | 가짜 표·가짜 S3(자동 시험·가짜 서버용) |
 | `src/fake-server.ts` | 노트북 시험용 가짜 서버(가짜 로그인 + API + S3) — **배포하지 않는다** |
 | `tools/new-shared-user.ps1` | 실제 서버(dev·prod)에 공용 아이디 만들기·비밀번호 바꾸기(사장님이 그 창에서 입력) |
-| `tools/live-check.mjs` | 실제 서버 확인 1~4(아래 「dev 에서 꼭 실제로 확인할 것」). 로그인 없이 1번만: `node server/tools/live-check.mjs dev --no-login` |
+| `tools/live-check.mjs` | 실제 서버 확인 1~4·6·7(아래 「dev 에서 꼭 실제로 확인할 것」). 로그인 없이 1번만: `node server/tools/live-check.mjs dev --no-login` |
 | `../src/shared/sync-model.ts` | 앱과 같이 쓰는 검사·합치기·「읽을 때 보일지 계산」 |
 | `tests/` | 자동 시험(루트에서 `npm test` 로 같이 돈다) |
 
@@ -48,6 +48,9 @@ sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-
 - 배포가 끝나면 출력(Outputs)의 `ApiUrl`·`AuthUrl`·`ClientId`·`FileOrigin` 을 `../sync.config.json` 의 `profiles.dev`(또는 `prod`)에 적고, `"build"` 를 그 이름으로 바꾼다(앱 빌드에 들어가고 CSP 도 같이 바뀜). 이 값들은 비밀이 아니다(앱 안에 그대로 보임). 계정 번호·아이디·비밀번호는 적지 않는다. **`build` 를 바꾼 판을 main 에 합쳐 push 하면 공개 앱이 그 서버를 쓴다 → 사장님 승인 뒤에만.**
 - **dev 지금 상태(2026-12-10 아침)**: 스택 `sangeo-inspection-dev` UPDATE_COMPLETE(12-09 밤 건물 정보·휴지통 경로 4개, 12-10 아침 진행 상태 경로 1개 더함 — 같은 절차: 바뀌는 목록 → 검토 → 실행. 고칠 때는 `wait stack-update-complete`), 출력값은 `sync.config.json` `profiles.dev`, 공용 아이디는 사장님이 만듦(아래 도구).
 - **서버를 예전 판으로 되돌리지 않는다**(2026-12-09 진행 상태부터, 건물 정보도 같음): 예전 함수의 `mergeProject` 는 새 칸(`stage`·`stageAt`)을 몰라, 되돌린 뒤 휴대폰 기록이 오는 점검마다 그 칸이 지워진다(진행 상태가 「점검 중」으로 돌아감). 예전 함수는 목록 색인의 `stage`·`use` 칸도 고치지 않아, 그 뒤 새 판을 다시 올리면 목록과 점검 화면의 상태가 그 점검이 다시 저장될 때까지 다르게 보일 수 있다. 문제가 생기면 고친 판을 다시 올린다. 지워졌으면 위 「35일 되돌리기」로 찾는다.
+  - 2026-12-11 판부터 더: 예전 함수는 휴대폰 기록의 「지난번 지적」 칸(`prior`)을 버리고(그 기록 사진에 항목이 저절로 안 붙음), 사무실 자료·지난번 지적·받을 서류 경로 4개가 없어 사무실 화면의 그 칸들이 사라진다(자료 줄 `D#`·`PRIOR`·`CHECK` 는 표에 그대로 남음 — 새 판을 다시 올리면 보임). 새 앱은 서버 답에 `priorOk` 가 없으면 그 기록 수를 「서버가 받지 못한 칸」으로 세어 휴대폰에 알린다.
+- **2026-12-11 판 올리는 순서: 서버 먼저, 그다음 앱 push.** 앱이 먼저 나가면 그사이 휴대폰이 올린 「지난번 지적」 칸이 예전 서버에서 버려진다(위 `priorOk` 로 휴대폰에 「받지 못한 칸」이 뜸).
+- **사무실 자료 올리기는 두 번**(`PATCH /p/{pid}/docs`): `{doc, declare:true}` 로 파일만 알리고 → 기존 `upload-url`·`done` 으로 올린 뒤 → `{doc}` 로 만든다(파일이 다 확인돼야, 아니면 409 `not-uploaded`). 끊긴 올리기는 「알린 파일」만 남고 화면에 빈 자료가 생기지 않는다. 자료 파일(`doc`·`page`)도 버킷 `p/*` 아래라 함수 권한은 그대로.
 
 ### 공용 아이디 만들기·비밀번호 바꾸기 — `tools/new-shared-user.ps1`
 
@@ -74,3 +77,4 @@ powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -
 4. ID 토큰으로 부르면 403, 사용 토큰은 200.
 5. 앱 화면에 CSP 오류가 없는지(개발자 도구 콘솔).
 6. 진행 상태(2026-12-09): `PATCH /p/{pid}/stage` 경로가 있고(로그인 없이 401, PATCH 사전 확인 통과 — `--no-login` 으로도 봄), 바꾸면 보기·목록(`GET /p`)에 나오고, 휴대폰 기록이 다시 와도 남는지. `tools/live-check.mjs` 6번(가짜 서버로 먼저 확인함 — 목록 색인은 실제 서버에서 조금 늦게 바뀌어 6초까지 다시 봄).
+7. 사무실 자료·지난번 지적·받을 서류(2026-12-11): 새 경로 4개(`PATCH /docs`·`PUT`·`GET /prior`·`PUT /check`)가 있고(로그인 없이 401 — `--no-login` 으로도 봄), 현장 기록 답에 `priorOk`, 지난번 지적 저장 → 휴대폰 읽기·예전 시각 409, 받을 서류 저장, 자료 알리기 → **쪽 한 장을 실제 S3 에 올림**(새 파일 종류 `page` 가 실제 버킷·권한에서 되는지) → 만들기 → 보기에 나옴. `tools/live-check.mjs` 7번(가짜 서버로 먼저 확인함).

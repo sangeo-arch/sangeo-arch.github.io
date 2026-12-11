@@ -67,6 +67,31 @@ export interface RenderedPage {
  * 아이폰 그림 크기 한도(약 1,670만 화소) 안에 든다.
  */
 export async function pdfToImages(file: Blob, onProgress?: (done: number, total: number) => void): Promise<RenderedPage[]> {
+  return (await renderPdf(file, { maxSide: 4000, maxPixels: 16_000_000, mime: 'image/png' }, onProgress)).pages;
+}
+
+/**
+ * 사무실에서 올리는 서류 PDF(2026-12-11). 먼저 작은 그림으로 쪽을 보여 주고(pdfPreview) 고른 쪽만 크게 바꾼다(pdfPagesAt).
+ * 크게 = 긴 변 2,000px·400만 화소까지·JPG 품질 0.85 — 글자가 읽히고 한 쪽 1MB 안팎. 원본 PDF 는 따로 보관.
+ */
+export async function pdfPreview(file: Blob, maxPages: number, onProgress?: (done: number, total: number) => void): Promise<{ pages: RenderedPage[]; total: number }> {
+  return renderPdf(file, { maxSide: 360, maxPixels: 200_000, mime: 'image/jpeg', quality: 0.7, maxPages }, onProgress);
+}
+export async function pdfPagesAt(file: Blob, pages: number[], onProgress?: (done: number, total: number) => void): Promise<RenderedPage[]> {
+  return (await renderPdf(file, { maxSide: 2000, maxPixels: 4_000_000, mime: 'image/jpeg', quality: 0.85, only: pages }, onProgress)).pages;
+}
+
+interface RenderOpts {
+  maxSide: number;
+  maxPixels: number;
+  mime: 'image/png' | 'image/jpeg';
+  quality?: number;
+  maxPages?: number;
+  /** 이 쪽들만(1부터) */
+  only?: number[];
+}
+
+async function renderPdf(file: Blob, o: RenderOpts, onProgress?: (done: number, total: number) => void): Promise<{ pages: RenderedPage[]; total: number }> {
   const pdfjs = await import('pdfjs-dist');
   const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -88,11 +113,13 @@ export async function pdfToImages(file: Blob, onProgress?: (done: number, total:
     throw new Error('PDF를 열 수 없어요. 암호가 걸렸거나 손상된 파일인지 확인해 주세요.');
   }
   const out: RenderedPage[] = [];
+  const total = doc.numPages;
+  const list = o.only ? o.only.filter((n) => Number.isInteger(n) && n >= 1 && n <= total) : Array.from({ length: Math.min(total, o.maxPages ?? total) }, (_, k) => k + 1);
   try {
-    for (let i = 1; i <= doc.numPages; i++) {
+    for (const [k, i] of list.entries()) {
       const page = await doc.getPage(i);
       const base = page.getViewport({ scale: 1 });
-      const scale = Math.min(4000 / Math.max(base.width, base.height), Math.sqrt(16_000_000 / (base.width * base.height)));
+      const scale = Math.min(o.maxSide / Math.max(base.width, base.height), Math.sqrt(o.maxPixels / (base.width * base.height)));
       const viewport = page.getViewport({ scale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.floor(viewport.width);
@@ -101,16 +128,16 @@ export async function pdfToImages(file: Blob, onProgress?: (done: number, total:
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvas, viewport, background: '#ffffff' }).promise;
-      const blob = await canvasToBlob(canvas, 'image/png');
+      const blob = await canvasToBlob(canvas, o.mime, o.quality);
       out.push({ page: i, blob, width: canvas.width, height: canvas.height });
       canvas.width = canvas.height = 0;
       page.cleanup();
-      onProgress?.(i, doc.numPages);
+      onProgress?.(k + 1, list.length);
     }
   } finally {
     await task.destroy();
   }
-  return out;
+  return { pages: out, total };
 }
 
 export interface PinMark {
