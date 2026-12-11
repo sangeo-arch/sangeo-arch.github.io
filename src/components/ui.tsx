@@ -131,13 +131,16 @@ export function clearBusy(): void {
 /** 오래 걸리는 일을 진행 표시와 함께 실행. 오류는 알림으로 */
 export async function runBusy<T>(label: string, fn: (progress: (label: string, done: number, total: number) => void) => Promise<T>): Promise<T | undefined> {
   setBusy(label);
+  // 끝난 뒤에 늦게 온 진행 알림이 「진행 중」 창을 다시 띄우지 않게(그러면 화면이 멈춘 것처럼 됨)
+  let running = true;
   try {
-    return await fn((l, d, t) => setBusy(l, d, t));
+    return await fn((l, d, t) => running && setBusy(l, d, t));
   } catch (e) {
     console.error(e);
     toast(errorText(e), true);
     return undefined;
   } finally {
+    running = false;
     clearBusy();
   }
 }

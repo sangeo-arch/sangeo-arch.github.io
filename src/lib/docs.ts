@@ -112,7 +112,9 @@ export function toDocInput(d: PreparedDoc): DocInput {
 export function uploadErrorText(e: unknown): string {
   if (e instanceof NetError) return '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 「다시 올리기」를 눌러 주세요.';
   if (e instanceof StatusError) {
-    if (e.status === 409 && e.code === 'too-many') return '이 점검에 올린 자료가 너무 많아요(자료 100개·쪽 합계 300쪽까지). 안 쓰는 자료를 지운 뒤 다시 해 주세요.';
+    if (e.status === 409 && e.code === 'too-many') return '이 점검에 올린 자료가 너무 많아요(자료 100개·쪽 합계 300쪽까지). 안 쓰는 자료를 「이 자료 지우기」로 지운 뒤 다시 해 주세요.';
+    if (e.status === 409 && e.code === 'too-many-loose') return '올리다 멈춘 자료가 너무 많아요. 하루 지나면 다시 올릴 수 있어요.';
+    if (e.status === 409 && e.code === 'too-many-all') return '이 점검에는 자료를 더 올릴 수 없어요(휴지통에 있는 자료까지 세어 자료 200개·쪽 600쪽까지). 사무소에 알려 주세요.';
     if (e.status === 413) return '파일이 너무 커요. 쪽을 줄여 다시 해 주세요.';
     if (e.status === 404) return '서버에 없는 점검이에요(휴지통에 있으면 되살린 뒤 올려 주세요).';
   }
@@ -120,13 +122,24 @@ export function uploadErrorText(e: unknown): string {
   return '올리지 못했어요. 「다시 올리기」를 눌러 주세요.';
 }
 
-/** 작은 동시 실행(한 번에 n 개) */
+/**
+ * 작은 동시 실행(한 번에 n 개). 하나가 실패하면 새 일은 시작하지 않고, **돌던 일이 모두 끝난 뒤에** 그 오류를 던진다
+ * (먼저 던지면 남은 일이 끝나며 「올리는 중」 진행을 다시 띄워 화면이 멈춘 것처럼 됨 — 2026-12-11 2차 검토)
+ */
 async function pool(n: number, tasks: (() => Promise<void>)[]): Promise<void> {
   let i = 0;
+  let failure: { e: unknown } | null = null;
   const run = async () => {
-    while (i < tasks.length) await tasks[i++]();
+    while (!failure && i < tasks.length) {
+      try {
+        await tasks[i++]();
+      } catch (e) {
+        failure ??= { e };
+      }
+    }
   };
   await Promise.all(Array.from({ length: Math.min(n, tasks.length) }, run));
+  if (failure) throw (failure as { e: unknown }).e;
 }
 
 /** 서버에 올린다(알리기 → 파일 → 만들기). 같은 자료로 다시 부르면 이미 올라간 파일은 건너뛴다 */

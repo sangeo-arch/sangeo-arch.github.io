@@ -754,26 +754,76 @@ describe('사무실 화면: 올린 자료·지난번 지적·받을 서류 (2026
     await makeDoc('doc-0006-aaaa', [{ id: 'page-0006-aaaa', data: bytes('e') }]);
     expect((await docCall(await docBody('doc-0007-aaaa', [{ id: 'page-0006-aaaa', data: bytes('e') }]), true)).body.error).toBe('id');
     expect((await docCall(await docBody(PID, [{ id: 'page-0008-aaaa', data: bytes('f') }]), true)).body.error).toBe('id');
-    // 알리기만 하고 끝나지 않은 쪽(창을 닫는 등)도 300쪽까지만 쌓인다: 30쪽 10번 = 300 → 11번째 거절
-    for (let k = 0; k < 11; k++) {
+    // 알리기만 하고 끝나지 않은 쪽(창을 닫는 등)은 하루 안의 것만 310줄까지: 30쪽 10번 = 300 → 11번째 거절
+    const big = async (k: number) => {
       const pages = Array.from({ length: 30 }, (_, i) => ({ id: `pg-${k}-${String(i).padStart(4, '0')}`, data: bytes(`p${k}-${i}`) }));
-      const r = await docCall(await docBody(`doc-big-${String(k).padStart(4, '0')}`, pages), true);
-      expect([k, r.status, r.body.error]).toEqual(k < 10 ? [k, 200, undefined] : [k, 409, 'too-many']);
+      return docCall(await docBody(`doc-big-${String(k).padStart(4, '0')}`, pages), true);
+    };
+    for (let k = 0; k < 11; k++) {
+      const r = await big(k);
+      expect([k, r.status, r.body.error]).toEqual(k < 10 ? [k, 200, undefined] : [k, 409, 'too-many-loose']);
     }
+    // 하루가 지나면 버려진 것으로 보고 세지 않는다(그 사이 같은 자료로 다시 알려도 시각은 그대로)
+    clock += 25 * 3600_000;
+    expect((await big(10)).status).toBe(200);
     // 휴대폰 현장 기록으로는 doc·page 를 알릴 수 없다(빠진 항목으로 셈)
     const r = await field({ files: [{ kind: 'page', id: 'page-0100-aaaa', size: 5, mime: 'image/jpeg' }, { kind: 'doc', id: 'doc-0100-aaaa', size: 5, mime: 'application/pdf' }] });
     expect(r.body.dropped).toBe(2);
   });
 
-  it('자료가 된 쪽 합계는 300쪽까지', async () => {
+  it('자료가 된 쪽 합계는 300쪽까지 — 휴지통 자료는 빼고 세고(지우면 다시 올림), 휴지통까지 모두는 600쪽까지', async () => {
     await seed();
-    for (let k = 0; k < 10; k++) {
+    const full = async (k: number) => {
       const pages = Array.from({ length: 30 }, (_, i) => ({ id: `pc-${k}-${String(i).padStart(4, '0')}`, data: bytes(`c${k}-${i}`) }));
       await makeDoc(`doc-ful-${String(k).padStart(4, '0')}`, pages);
-    }
+    };
+    const trash = (ks: number[]) => call('PATCH /p/{pid}/hide', PID, { items: ks.map((k) => ({ kind: 'doc', id: `doc-ful-${String(k).padStart(4, '0')}`, hidden: true })) });
+    for (let k = 0; k < 10; k++) await full(k);
     expect((await view()).docs).toHaveLength(10);
-    const r = await docCall(await docBody('doc-ful-last', [{ id: 'pc-last-0001', data: bytes('last') }]), true);
+    let r = await docCall(await docBody('doc-ful-last', [{ id: 'pc-last-0001', data: bytes('last') }]), true);
     expect([r.status, r.body.error]).toEqual([409, 'too-many']);
+    // 하나를 휴지통으로 → 다시 올릴 수 있다(안내 글 「지운 뒤 다시」가 맞게)
+    clock += 1000;
+    expect((await trash([0])).status).toBe(200);
+    r = await docCall(await docBody('doc-ful-last', [{ id: 'pc-last-0001', data: bytes('last') }]), true);
+    expect(r.status).toBe(200);
+    // 휴지통까지 모두 600쪽: 나머지도 지우고 10개(300쪽) 더 → 모두 600쪽 → 보이는 것은 0쪽이어도 더는 안 됨
+    clock += 1000;
+    await trash([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    for (let k = 10; k < 20; k++) await full(k);
+    clock += 1000;
+    await trash([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    expect((await view()).docs).toHaveLength(0);
+    r = await docCall(await docBody('doc-ful-more', [{ id: 'pc-more-0001', data: bytes('more') }]), true);
+    expect([r.status, r.body.error]).toEqual([409, 'too-many-all']);
+  });
+
+  it('멈춘 올리기는 원본 PDF 줄도 센다(쪽 id 를 돌려 써도 늘지 않게), 오래된 것까지는 1,500줄까지', async () => {
+    await seed();
+    const pdf = (k: number) => bytes(`%PDF ${k}`);
+    // 30쪽 + 원본 = 31줄씩: 10번이면 310줄(상한) → 원본 없는 1쪽짜리도 거절(원본 줄을 안 세면 301줄이라 통과했을 것)
+    for (let k = 0; k < 10; k++) {
+      const pages = Array.from({ length: 30 }, (_, i) => ({ id: `pf-${k}-${String(i).padStart(4, '0')}`, data: bytes(`f${k}-${i}`) }));
+      expect((await docCall(await docBody(`doc-pf-${String(k).padStart(4, '0')}`, pages, pdf(k)), true)).status).toBe(200);
+    }
+    let r = await docCall(await docBody('doc-pf-one1', [{ id: 'pf-one-0001', data: bytes('one') }]), true);
+    expect([r.status, r.body.error]).toEqual([409, 'too-many-loose']);
+    // 같은 쪽 id 를 돌려 쓰며 새 자료 id 로 원본만 늘리기 — 원본 줄이 쌓여 결국 막힌다
+    const reuse = Array.from({ length: 30 }, (_, i) => ({ id: `pf-0-${String(i).padStart(4, '0')}`, data: bytes(`f0-${i}`) }));
+    r = await docCall(await docBody('doc-pf-reus', reuse, pdf(99)), true);
+    expect([r.status, r.body.error]).toEqual([409, 'too-many-loose']);
+    // 하루씩 지나며 쌓아도 모두 합쳐 1,500줄을 넘으면 거절(줄 수가 끝없이 늘지 않게)
+    let k = 10;
+    let last: { status: number; body: { error?: string } } | null = null;
+    for (let day = 0; day < 6 && !(last && last.status === 409); day++) {
+      clock += 25 * 3600_000;
+      for (let j = 0; j < 9; j++, k++) {
+        const pages = Array.from({ length: 30 }, (_, i) => ({ id: `pf-${k}-${String(i).padStart(4, '0')}`, data: bytes(`f${k}-${i}`) }));
+        last = await docCall(await docBody(`doc-pf-${String(k).padStart(4, '0')}`, pages, pdf(k)), true);
+        if (last.status === 409) break;
+      }
+    }
+    expect([last?.status, last?.body.error]).toEqual([409, 'too-many-all']);
   });
 
   it('지난번 지적: 저장·읽기(휴대폰용 GET), base 가 다르면 409 stale, 틀린 항목은 400, 휴지통 점검은 「목록 없음」', async () => {

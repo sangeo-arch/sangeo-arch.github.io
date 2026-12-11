@@ -78,6 +78,11 @@ import {
   type WirePin,
   type WireHide,
   type WireTomb,
+  DOCS_HARD_MAX,
+  DOC_PAGES_HARD_MAX,
+  LOOSE_FRESH_MAX,
+  LOOSE_FRESH_MS,
+  LOOSE_HARD_MAX,
 } from '../../src/shared/sync-model';
 import type { FileStore, Item, Store } from './ports';
 
@@ -664,9 +669,9 @@ async function patchDoc(deps: Deps, pid: string, body: unknown) {
       continue;
     }
     if (!inp.pages) throw new HttpError(400, 'pages');
-    checkNewDoc(items, bySk, pid, inp);
+    checkNewDoc(items, bySk, pid, inp, now);
     if (declareOnly) {
-      await declareDocFiles(deps, pid, inp, bySk);
+      await declareDocFiles(deps, pid, inp, bySk, now);
       return { ok: true };
     }
     const verified = (kind: FileKind, id: string, sha256: string) => (bySk.get(fileSk(kind, id))?.ok ?? []).some((e) => parseOk(e)?.sha256 === sha256);
@@ -680,24 +685,40 @@ async function patchDoc(deps: Deps, pid: string, body: unknown) {
 }
 
 /** 새 자료를 받아도 되는지: 자료 수·쪽 합계·아직 자료가 안 된 쪽 줄 수, 그리고 id 가 현장 사진·다른 자료와 겹치지 않는지 */
-function checkNewDoc(items: Item[], bySk: Map<string, Item>, pid: string, inp: DocInput): void {
+function checkNewDoc(items: Item[], bySk: Map<string, Item>, pid: string, inp: DocInput, now: number): void {
   const docs = items.filter((i) => i.SK.startsWith('D#') && i.d).map((i) => JSON.parse(i.d!) as StoredDoc);
-  if (docs.length >= DOCS_MAX) throw new HttpError(409, 'too-many');
+  const trashed = (id: string) => {
+    const h = bySk.get(`H#doc#${id}`);
+    return !!h?.d && (JSON.parse(h.d) as WireHide).hidden === true;
+  };
+  const pagesOf = (list: StoredDoc[]) => list.reduce((n, d) => n + d.pages.length, 0);
+  const add = inp.pages!.length;
+  // 휴지통까지 모두 — 서버 줄 수가 끝없이 늘지 않게
+  if (docs.length >= DOCS_HARD_MAX || pagesOf(docs) + add > DOC_PAGES_HARD_MAX) throw new HttpError(409, 'too-many-all');
+  // 사무실이 보는 상한 — 휴지통 자료는 빼고(지우면 다시 올릴 수 있게)
+  const shown = docs.filter((d) => !trashed(d.id));
+  if (shown.length >= DOCS_MAX || pagesOf(shown) + add > DOC_PAGES_TOTAL_MAX) throw new HttpError(409, 'too-many');
   const claimed = new Set<string>();
   for (const d of docs) for (const p of d.pages) claimed.add(p.id);
-  if (claimed.size + inp.pages!.length > DOC_PAGES_TOTAL_MAX) throw new HttpError(409, 'too-many');
-  // 알리기만 하고 끝나지 않은 쪽 줄이 쌓이지 않게(창을 닫는 등)
-  const loose = items.filter((i) => i.SK.startsWith('F#page#') && !claimed.has(i.SK.slice(7))).length;
-  const mine = inp.pages!.filter((p) => bySk.has(`F#page#${p.id}`)).length;
-  if (loose - mine + inp.pages!.length > DOC_PAGES_TOTAL_MAX) throw new HttpError(409, 'too-many');
-  // 쪽 id 는 세움터 항목 줄(E#F#{id})·작은 그림 줄을 현장 사진과 같이 쓰므로 겹치면 안 된다
   const docIds = new Set(docs.map((d) => d.id));
+  // 알리기만 하고 자료가 안 된 원본·쪽 줄(끊김·창 닫기·쪽을 바꿔 다시 준비). 이 요청의 줄은 빼고 센다.
+  // 원본(F#doc#) 줄도 세야 쪽 id 를 돌려 쓰며 새 자료 id 로 줄을 늘리는 길이 막힌다
+  const mine = new Set([fileSk('doc', inp.id), ...inp.pages!.map((p) => fileSk('page', p.id))]);
+  const loose = items.filter(
+    (i) => !mine.has(i.SK) && ((i.SK.startsWith('F#page#') && !claimed.has(i.SK.slice(7))) || (i.SK.startsWith('F#doc#') && !docIds.has(i.SK.slice(6)))),
+  );
+  const mineAdd = add + (inp.file ? 1 : 0);
+  if (loose.length + mineAdd > LOOSE_HARD_MAX) throw new HttpError(409, 'too-many-all');
+  // 하루 지난 것은 버려진 것으로 보고 세지 않는다(줄은 남지만 위 LOOSE_HARD_MAX 로 묶임). 시각이 없는 줄은 새것으로
+  const fresh = loose.filter((i) => typeof i.decAt !== 'number' || i.decAt > now - LOOSE_FRESH_MS).length;
+  if (fresh + mineAdd > LOOSE_FRESH_MAX) throw new HttpError(409, 'too-many-loose');
+  // 쪽 id 는 세움터 항목 줄(E#F#{id})·작은 그림 줄을 현장 사진과 같이 쓰므로 겹치면 안 된다
   const bad = (id: string) => id === pid || bySk.has(`F#photo#${id}`) || claimed.has(id) || docIds.has(id);
   if (bad(inp.id) || inp.pages!.some((p) => bad(p.id))) throw new HttpError(409, 'id');
 }
 
 /** 자료의 원본·쪽·작은 그림을 「알린 파일」로(이미 확인된 원본·쪽 자리에 다른 내용은 409) */
-async function declareDocFiles(deps: Deps, pid: string, inp: DocInput, bySk: Map<string, Item>): Promise<void> {
+async function declareDocFiles(deps: Deps, pid: string, inp: DocInput, bySk: Map<string, Item>, now: number): Promise<void> {
   const pk = pkOf(pid);
   const want: { kind: FileKind; id: string; size: number; mime: string; sha256: string }[] = [];
   if (inp.file) want.push({ kind: 'doc', id: inp.id, size: inp.file.size, mime: inp.file.mime, sha256: inp.file.sha256 });
@@ -714,7 +735,9 @@ async function declareDocFiles(deps: Deps, pid: string, inp: DocInput, bySk: Map
     8,
     want.map((w) => async () => {
       const dec = decEntry(w.size, w.mime);
-      if (!bySk.get(fileSk(w.kind, w.id))?.dec?.includes(dec)) await deps.store.update(pk, fileSk(w.kind, w.id), { add: { dec: [dec] } });
+      // 원본·쪽 줄에는 알린 서버 시각(decAt)도 — 버려진 올리기를 하루 뒤부터 세지 않으려고
+      if (!bySk.get(fileSk(w.kind, w.id))?.dec?.includes(dec))
+        await deps.store.update(pk, fileSk(w.kind, w.id), { add: { dec: [dec] }, ...(w.kind === 'thumb' ? {} : { set: { decAt: now } }) });
     }),
   );
 }

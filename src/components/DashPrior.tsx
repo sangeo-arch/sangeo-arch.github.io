@@ -68,7 +68,7 @@ function PriorEditor(props: { pid: string; init: readonly PriorItem[]; base: num
   const [rows, setRows] = useState<Row[]>(() => (props.init.length ? toRows(props.init) : [emptyRow()]));
   const [base, setBase] = useState(props.base);
   const [paste, setPaste] = useState<string | null>(null);
-  const [stale, setStale] = useState<PriorItem[] | null>(null);
+  const [stale, setStale] = useState<PriorItem[] | 'failed' | null>(null);
   const setRow = (id: string, patch: Partial<Row>) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
   const addPasted = () => {
@@ -107,7 +107,12 @@ function PriorEditor(props: { pid: string; init: readonly PriorItem[]; base: num
     if (!conflict) return;
     // 다른 PC 가 먼저 고침 — 쓴 글은 그대로 두고, 지금 저장된 목록을 보여 준다. 다시 「저장」하면 이 글로 바뀐다
     const v = await api.get(props.pid).catch(() => null);
-    const latest = v?.view.prior ?? null;
+    if (!v) {
+      // 다시 불러오지도 못함 — 저장 시각(base)은 그대로 두어 다음 「저장」도 겹침을 알아챈다
+      setStale('failed');
+      return;
+    }
+    const latest = v.view.prior ?? null;
     setBase(latest?.at ?? 0);
     setStale(latest?.items ?? []);
     props.onStale();
@@ -120,10 +125,16 @@ function PriorEditor(props: { pid: string; init: readonly PriorItem[]; base: num
       </p>
       {stale && (
         <div class="notice" style="margin:0 0 12px" role="alert">
-          다른 PC에서 지난번 지적을 먼저 고쳤어요. 쓰신 내용은 아래에 그대로 있어요. 지금 저장된 목록을 보고, 이대로 바꾸려면 다시 「저장」을 눌러 주세요.
-          <ul class="dash-lines" style="margin-top:8px">
-            {stale.length ? stale.map((it) => <li key={it.id}>{lineText(it)}</li>) : <li>(비어 있음)</li>}
-          </ul>
+          {stale === 'failed' ? (
+            '다른 PC에서 지난번 지적을 먼저 고쳤는데, 지금 저장된 목록을 불러오지 못했어요. 쓰신 내용은 아래에 그대로 있어요. 인터넷 연결을 확인하고 다시 「저장」을 눌러 주세요.'
+          ) : (
+            <>
+              다른 PC에서 지난번 지적을 먼저 고쳤어요. 쓰신 내용은 아래에 그대로 있어요. 지금 저장된 목록을 보고, 이대로 바꾸려면 다시 「저장」을 눌러 주세요.
+              <ul class="dash-lines" style="margin-top:8px">
+                {stale.length ? stale.map((it) => <li key={it.id}>{lineText(it)}</li>) : <li>(비어 있음)</li>}
+              </ul>
+            </>
+          )}
         </div>
       )}
       {rows.map((r, i) => (

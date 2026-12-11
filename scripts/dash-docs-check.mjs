@@ -271,7 +271,22 @@ check('2쪽을 빼면 3쪽 중 2쪽', (await news.nth(0).textContent()).includes
 check('JPG 는 「소유자 제공 사진」이 골라져 있음', (await news.nth(1).getByRole('button', { name: '소유자 제공 사진' }).getAttribute('aria-pressed')) === 'true');
 await news.nth(1).getByLabel('제목').fill('저수조 청소 사진');
 await pc.screenshot({ path: resolve(out, '2-upload-sheet.png') });
+// 올리는 중 파일 하나가 실패(가짜 S3 가 3번째 PUT 에 500) — 다른 파일이 아직 올라가는 중이어도 「올리는 중」 창이 남지 않고,
+// 「다시 올리기」로 같은 자료를 이어 올린다(2026-12-11 2차 검토 #1)
+let puts = 0;
+await pc.route(`${FAKE}/files/**`, async (route) => {
+  if (route.request().method() !== 'PUT') return route.continue();
+  puts++;
+  if (puts === 3) return route.fulfill({ status: 500, body: 'fail' });
+  await sleep(400);
+  return route.continue();
+});
 await pc.getByTestId('doc-upload-go').click();
+check('올리다 실패하면 이유와 「다시 올리기」', await seen(pc.getByRole('button', { name: '다시 올리기' }), 20000));
+await pc.waitForTimeout(2500);
+check('실패한 뒤 「올리는 중」 창이 다시 뜨거나 남지 않음', (await pc.locator('.dialog .progress').count()) === 0, `PUT ${puts}번`);
+await pc.unroute(`${FAKE}/files/**`);
+await pc.getByRole('button', { name: '다시 올리기' }).click();
 await pc.getByText(/자료 2개를 올렸어요/).waitFor({ timeout: 30000 });
 check('올린 뒤 새 쪽 3장이 골라져 「항목 붙이기」 줄이 뜸', await seen(pc.locator('.bottombar .hint', { hasText: '3장 골랐어요' }), 5000));
 const docs = pc.getByTestId('dash-doc');
@@ -426,10 +441,11 @@ await pc.screenshot({ path: resolve(out, '9-mobile-prior.png') });
 const phoneLp = await layoutProblems(phone, '.field-screen');
 check('휴대폰 현장 화면(지난번 지적 줄)도 옆으로 안 넘침·13px 미만 없음', phoneLp.over <= 0 && phoneLp.small.length === 0, JSON.stringify(phoneLp));
 
-// 일부러 만든 것은 뺀다: 두 PC 겹침 시험의 409 한 번, 인터넷 끊김 시험의 연결 실패
-const unexpected = errors.filter((e) => !/status of 409 \(Conflict\)|ERR_INTERNET_DISCONNECTED/.test(e));
+// 일부러 만든 것은 뺀다: 두 PC 겹침 시험의 409 한 번, 올리기 실패 시험의 500 한 번, 인터넷 끊김 시험의 연결 실패
+const unexpected = errors.filter((e) => !/status of 409 \(Conflict\)|status of 500 \(Internal Server Error\)|ERR_INTERNET_DISCONNECTED/.test(e));
 const conflicts = errors.filter((e) => /status of 409/.test(e)).length;
-check('브라우저 오류 없음(일부러 만든 409 1번·끊김 빼고)', unexpected.length === 0 && conflicts <= 1, [...unexpected.slice(0, 5), `409 ${conflicts}번`].join(' | '));
+const fails = errors.filter((e) => /status of 500/.test(e)).length;
+check('브라우저 오류 없음(일부러 만든 409·500 한 번씩·끊김 빼고)', unexpected.length === 0 && conflicts <= 1 && fails <= 1, [...unexpected.slice(0, 5), `409 ${conflicts}번`, `500 ${fails}번`].join(' | '));
 await browser.close();
 writeFileSync(resolve(out, 'result.json'), JSON.stringify(results, null, 2));
 const bad = results.filter((r) => !r.ok);

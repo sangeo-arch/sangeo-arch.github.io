@@ -22,9 +22,10 @@ export function CheckPanel(props: { pid: string; view: ProjectView; onChanged():
   const pending = useRef<CheckItem[] | null>(null);
   const running = useRef(false);
 
-  // 다른 PC 가 바꾼 것을 다시 불러왔으면(저장 중이 아닐 때) 따라간다
+  // 다른 PC 가 바꾼 것을 다시 불러왔으면(저장 중이 아닐 때) 따라간다. 서버 저장 시각은 늘 커지므로 **더 새것만** —
+  // 저장 전에 출발한 새로 고침이 늦게 와서 방금 누른 체크를 되돌리지 않게(2026-12-11 2차 검토)
   useEffect(() => {
-    if (running.current || !server || server.at === base.current) return;
+    if (running.current || !server || server.at <= base.current) return;
     base.current = server.at;
     saved.current = server.items;
     setItems(server.items.map((x) => ({ ...x })));
@@ -44,11 +45,13 @@ export function CheckPanel(props: { pid: string; view: ProjectView; onChanged():
           pending.current = null;
           if (e instanceof StatusError && e.status === 409) {
             const v = await api.get(props.pid).catch(() => null);
-            const latest = v?.view.check;
-            base.current = latest?.at ?? 0;
-            saved.current = latest?.items ?? DEFAULT_CHECK.map((x) => ({ ...x }));
+            if (v) {
+              const latest = v.view.check;
+              base.current = latest?.at ?? 0;
+              saved.current = latest?.items ?? DEFAULT_CHECK.map((x) => ({ ...x }));
+              toast('다른 PC에서 먼저 바꿔서 다시 불러왔어요. 한 번 더 눌러 주세요.', true);
+            } else toast('다른 PC에서 먼저 바꿨는데 다시 불러오지 못했어요. 인터넷 연결을 확인하고 화면을 새로 고쳐 주세요.', true);
             setItems(saved.current.map((x) => ({ ...x })));
-            toast('다른 PC에서 먼저 바꿔서 다시 불러왔어요. 한 번 더 눌러 주세요.', true);
           } else {
             setItems(saved.current.map((x) => ({ ...x })));
             toast('저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.', true);

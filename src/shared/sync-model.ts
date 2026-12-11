@@ -237,10 +237,19 @@ export const isDocMethod = (v: unknown): v is DocMethod => v === 'document' || v
 /**
  * 자료 하나의 쪽 그림 수 · 점검 하나의 자료 수 · 점검 하나의 쪽 합계 · 제목 글자 수.
  * 쪽 합계를 막는 까닭: 쪽마다 서버 줄이 2~3개 생기는데, 점검 하나를 읽는 함수는 2만 줄에서 자른다(2026-12-11 검토)
+ * - `DOCS_MAX`·`DOC_PAGES_TOTAL_MAX`: 사무실이 보는 상한 — **휴지통 자료는 빼고** 센다(지우면 다시 올릴 수 있게). 넘으면 409 `too-many`.
+ * - `DOCS_HARD_MAX`·`DOC_PAGES_HARD_MAX`: 휴지통까지 모두 — 서버 줄 수가 끝없이 늘지 않게. 넘으면 409 `too-many-all`.
+ * - 알리기만 하고 자료가 안 된 파일(끊김·창 닫기·고른 쪽을 바꿔 다시 준비): 하루 안의 것만 `LOOSE_FRESH_MAX`(30쪽 PDF 10번, 원본 포함)
+ *   넘으면 409 `too-many-loose`(하루 뒤 다시) · 오래된 것까지 `LOOSE_HARD_MAX` 넘으면 `too-many-all` (2026-12-11 2차 검토)
  */
 export const DOC_PAGES_MAX = 30;
 export const DOCS_MAX = 100;
 export const DOC_PAGES_TOTAL_MAX = 300;
+export const DOCS_HARD_MAX = 200;
+export const DOC_PAGES_HARD_MAX = 600;
+export const LOOSE_FRESH_MAX = DOC_PAGES_TOTAL_MAX + DOC_PAGES_TOTAL_MAX / DOC_PAGES_MAX;
+export const LOOSE_FRESH_MS = 24 * 3600_000;
+export const LOOSE_HARD_MAX = 1500;
 export const DOC_TITLE_MAX = 100;
 export const DOC_NAME_MAX = 200;
 
