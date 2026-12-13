@@ -39,14 +39,14 @@ sam validate --lint --region ap-northeast-2
 sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-s3 --capabilities CAPABILITY_IAM --no-execute-changeset --parameter-overrides Stage=dev AllowedOrigins=https://sangeo-arch.github.io --tags project=sangeo-inspection
 ```
 
-2) 화면에 나온 바뀌는 목록과 `aws cloudformation get-template --change-set-name <위 끝줄의 arn> --stack-name sangeo-inspection-dev --template-stage Processed` 를 본다. **멈출 것**: 이 스택 밖 자원, 이름이 `sangeo-inspection-` 이 아닌 자원, 이미 있는 자원의 Modify·Remove, 계정 전체에 걸리는 권한(대상 `*`, AWS 관리 정책 — 예: SAM 이 저절로 붙이는 `AWSLambdaBasicExecutionRole`, 그래서 `template.yaml` 은 권한을 직접 적는다).
+2) 화면에 나온 바뀌는 목록과 `aws cloudformation get-template --change-set-name <위 끝줄의 arn> --stack-name sangeo-inspection-dev --template-stage Processed` 를 본다. **멈출 것**: 이 스택 밖 자원, 이름이 `sangeo-inspection-` 이 아닌 자원(표·버킷처럼 CloudFormation 이 이름을 지은 것은 「이 스택 안의 자원인지」로 본다), 바꿔치기(Replacement)·지우기(Remove), 함수 코드(`ApiFunction` 의 `Code`)·API 경로 목록(`HttpApi` 의 `Body` paths) 밖의 고치기(Modify), 계정 전체에 걸리는 권한(대상 `*`, AWS 관리 정책 — 예: SAM 이 저절로 붙이는 `AWSLambdaBasicExecutionRole`, 그래서 `template.yaml` 은 권한을 직접 적는다).
 3) 별도 검토 에이전트(또는 Codex)에게 바뀌는 목록과 `template.yaml` 을 적대적으로 보게 한다(권한 범위·버킷 공개·지우기 권한).
 4) `aws cloudformation execute-change-set --change-set-name <arn>` → `aws cloudformation wait stack-create-complete --stack-name sangeo-inspection-dev`(고칠 때는 `stack-update-complete`).
 
 - 계정 번호가 들어가는 `samconfig.toml` 은 만들지 않는다(만들면 깃 제외). 매번 위 명령을 그대로 쓴다.
 - Git Bash 에서 `/aws/lambda/…` 같은 인자는 윈도우 경로로 바뀐다 → `MSYS_NO_PATHCONV=1` 을 붙이거나 PowerShell 에서.
 - 배포가 끝나면 출력(Outputs)의 `ApiUrl`·`AuthUrl`·`ClientId`·`FileOrigin` 을 `../sync.config.json` 의 `profiles.dev`(또는 `prod`)에 적고, `"build"` 를 그 이름으로 바꾼다(앱 빌드에 들어가고 CSP 도 같이 바뀜). 이 값들은 비밀이 아니다(앱 안에 그대로 보임). 계정 번호·아이디·비밀번호는 적지 않는다. **`build` 를 바꾼 판을 main 에 합쳐 push 하면 공개 앱이 그 서버를 쓴다 → 사장님 승인 뒤에만.**
-- **dev 지금 상태(2026-12-10 아침)**: 스택 `sangeo-inspection-dev` UPDATE_COMPLETE(12-09 밤 건물 정보·휴지통 경로 4개, 12-10 아침 진행 상태 경로 1개 더함 — 같은 절차: 바뀌는 목록 → 검토 → 실행. 고칠 때는 `wait stack-update-complete`), 출력값은 `sync.config.json` `profiles.dev`, 공용 아이디는 사장님이 만듦(아래 도구).
+- **dev 지금 상태(2026-12-14 새벽)**: 스택 `sangeo-inspection-dev` UPDATE_COMPLETE(12-09 밤 건물 정보·휴지통 경로 4개, 12-10 아침 진행 상태 경로 1개, 12-14 사무실 자료·지난번 지적·받을 서류 경로 4개 더함 — 같은 절차: 바뀌는 목록 → 검토 → 실행. 고칠 때는 `wait stack-update-complete`), 출력값은 `sync.config.json` `profiles.dev`, 공용 아이디는 사장님이 만듦(아래 도구).
 - **서버를 예전 판으로 되돌리지 않는다**(2026-12-09 진행 상태부터, 건물 정보도 같음): 예전 함수의 `mergeProject` 는 새 칸(`stage`·`stageAt`)을 몰라, 되돌린 뒤 휴대폰 기록이 오는 점검마다 그 칸이 지워진다(진행 상태가 「점검 중」으로 돌아감). 예전 함수는 목록 색인의 `stage`·`use` 칸도 고치지 않아, 그 뒤 새 판을 다시 올리면 목록과 점검 화면의 상태가 그 점검이 다시 저장될 때까지 다르게 보일 수 있다. 문제가 생기면 고친 판을 다시 올린다. 지워졌으면 위 「35일 되돌리기」로 찾는다.
   - 2026-12-11 판부터 더: 예전 함수는 휴대폰 기록의 「지난번 지적」 칸(`prior`)을 버리고(그 기록 사진에 항목이 저절로 안 붙음), 사무실 자료·지난번 지적·받을 서류 경로 4개가 없어 사무실 화면의 그 칸들이 사라진다(자료 줄 `D#`·`PRIOR`·`CHECK` 는 표에 그대로 남음 — 새 판을 다시 올리면 보임). 새 앱은 서버 답에 `priorOk` 가 없으면 그 기록 수를 「서버가 받지 못한 칸」으로 세어 휴대폰에 알린다.
 - **2026-12-11 판 올리는 순서: 서버 먼저, 그다음 앱 push.** 앱이 먼저 나가면 그사이 휴대폰이 올린 「지난번 지적」 칸이 예전 서버에서 버려진다(위 `priorOk` 로 휴대폰에 「받지 못한 칸」이 뜸).
