@@ -388,7 +388,7 @@ await sec322.waitFor({ timeout: 8000 });
 const kinds = await sec322.locator('li').evaluateAll((els) => els.map((e) => e.dataset.testid));
 check('3.2.2: 현장 사진 먼저, 그다음 올린 서류 2쪽', JSON.stringify(kinds) === JSON.stringify(['order-photo', 'order-page', 'order-page']), JSON.stringify(kinds));
 const caps = await sec322.locator('.dash-caption').allTextContents();
-check('서류 설명 「정화조 청소 영수증 현황」', caps[1] === '정화조 청소 영수증 현황' && caps[2] === '정화조 청소 영수증 현황', JSON.stringify(caps));
+check('서류 설명은 제목만 「정화조 청소 영수증」', caps[1] === '정화조 청소 영수증' && caps[2] === '정화조 청소 영수증', JSON.stringify(caps));
 const cap321 = await pc.getByTestId('order-item').filter({ hasText: tag('3.2.1') }).locator('.dash-caption').allTextContents();
 check('소유자 제공 사진 설명에 (건축물소유자제공자료)', cap321[0] === '저수조 청소 사진 현황(건축물소유자제공자료)', JSON.stringify(cap321));
 const names = [];
@@ -396,7 +396,7 @@ pc.on('download', (d) => names.push(d.suggestedFilename()));
 await sec322.getByRole('button', { name: '사진 받기' }).click();
 await pc.getByText(/사진 3장을 받았어요/).waitFor({ timeout: 15000 });
 await pc.waitForTimeout(500);
-check('받은 파일 이름: 현장 사진 -1, 서류 -2·-3', names.length === 3 && names[1] === `3.2.2 정화조 청소 영수증 현황 -2.jpg` && names[2] === `3.2.2 정화조 청소 영수증 현황 -3.jpg` && names[0].endsWith('-1.jpg'), JSON.stringify(names));
+check('받은 파일 이름: 현장 사진 -1, 서류 -2·-3', names.length === 3 && names[1] === `3.2.2 정화조 청소 영수증 -2.jpg` && names[2] === `3.2.2 정화조 청소 영수증 -3.jpg` && names[0].endsWith('-1.jpg'), JSON.stringify(names));
 await pc.screenshot({ path: resolve(out, '6-order.png'), fullPage: true });
 
 console.log('PC — 지난번 지적 항목 빼기 · 자료 휴지통');

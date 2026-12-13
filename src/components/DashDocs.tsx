@@ -395,7 +395,7 @@ function DocEditor(props: { pid: string; doc: ViewDoc; onClose(): void; onSaved(
           </button>
         ))}
       </div>
-      <p class="small muted">세움터 설명은 「{title.trim() || '자료'} 현황」{method === 'owner' ? '(건축물소유자제공자료)' : ''} 으로 만들어져요.</p>
+      <p class="small muted">세움터 설명은 「{title.trim() || '자료'}{method === 'owner' ? ' 현황(건축물소유자제공자료)' : ''}」로 만들어져요.</p>
       <div class="btn-row" style="margin-top:16px">
         <button class="btn btn-primary" type="button" onClick={save}>
           저장

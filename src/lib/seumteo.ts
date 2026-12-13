@@ -20,8 +20,12 @@ export function seumteoCaption(pin: Pick<Pin, 'location' | 'parts' | 'place' | '
   return s;
 }
 
-/** 사무실에서 올린 자료 한 쪽의 설명: `{제목} 현황`, 소유자 제공이면 `(건축물소유자제공자료)` — 현장 사진과 같은 규칙 */
+/**
+ * 사무실에서 올린 자료 한 쪽의 설명(2026-12-11 사장님 「권장 진행」): 서류는 제목만(「정화조 청소 영수증」),
+ * 소유자 제공 사진은 현장 사진과 같은 규칙 `{제목} 현황(건축물소유자제공자료)`.
+ */
 export function docCaption(doc: { title: string; method: 'document' | 'owner' }): string {
+  if (doc.method === 'document') return doc.title.trim() || '자료';
   return seumteoCaption({ location: doc.title, parts: [], place: '', measures: [], method: doc.method }, '');
 }
 

@@ -85,10 +85,11 @@ describe('서류·사진 올리기 도우미', () => {
     expect(defaultPages(3)).toEqual([1, 2, 3]);
     expect(defaultPages(45)).toHaveLength(30);
   });
-  it('세움터 설명: 서류는 「제목 현황」, 소유자 제공은 꼬리말', () => {
-    expect(docCaption({ title: '정화조 청소 영수증', method: 'document' })).toBe('정화조 청소 영수증 현황');
+  it('세움터 설명: 서류는 제목만, 소유자 제공은 「제목 현황」 + 꼬리말', () => {
+    expect(docCaption({ title: '정화조 청소 영수증', method: 'document' })).toBe('정화조 청소 영수증');
+    expect(docCaption({ title: '  ', method: 'document' })).toBe('자료');
     expect(docCaption({ title: '저수조 청소 사진', method: 'owner' })).toBe('저수조 청소 사진 현황(건축물소유자제공자료)');
-    expect(seumteoFileName('3.2.2', docCaption({ title: '정화조 청소 영수증', method: 'document' }), 1, 'jpg')).toBe('3.2.2 정화조 청소 영수증 현황 -1.jpg');
+    expect(seumteoFileName('3.2.2', docCaption({ title: '정화조 청소 영수증', method: 'document' }), 1, 'jpg')).toBe('3.2.2 정화조 청소 영수증 -1.jpg');
   });
   it('같은 파일 찾기: PDF 는 원본 해시, 그림은 한 쪽짜리 쪽 해시', () => {
     const docs = [
