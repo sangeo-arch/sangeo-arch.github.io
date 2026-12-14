@@ -142,7 +142,7 @@ Resources:
       UserPoolId: !Ref UserPool
       ClientName: !Sub 'sangeo-inspection-${Stage}-app'
       GenerateSecret: false
-      # 아이디·비밀번호 로그인 + 갱신. 갱신 토큰 회전은 기본값(끔)
+      # 아이디·비밀번호 로그인 + 갱신. 갱신 토큰 회전은 기본값(끔) — tools/new-shared-user.ps1 -PasswordOnly -Check 의 로그아웃 확인이 이걸 전제로 한다
       ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true

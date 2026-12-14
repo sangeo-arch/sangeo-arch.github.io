@@ -9,7 +9,7 @@
 | `src/aws.ts` | 실제 창구(DynamoDB·S3 서명 주소) |
 | `src/memory.ts` | 가짜 표·가짜 S3(자동 시험·가짜 서버용) |
 | `src/fake-server.ts` | 노트북 시험용 가짜 서버(가짜 로그인 + API + S3) — **배포하지 않는다** |
-| `tools/new-shared-user.ps1` | 실제 서버(dev·prod)에 공용 아이디 만들기·비밀번호 바꾸기(사장님이 그 창에서 입력) |
+| `tools/new-shared-user.ps1` | 실제 서버(dev·prod)에 공용 아이디 만들기·비밀번호 바꾸기 + 모든 기기 로그아웃(사장님이 그 창에서 입력) |
 | `tools/live-check.mjs` | 실제 서버 확인 1~4·6·7(아래 「dev 에서 꼭 실제로 확인할 것」). 로그인 없이 1번만: `node server/tools/live-check.mjs dev --no-login` |
 | `../src/shared/sync-model.ts` | 앱과 같이 쓰는 검사·합치기·「읽을 때 보일지 계산」 |
 | `tests/` | 자동 시험(루트에서 `npm test` 로 같이 돈다) |
@@ -60,10 +60,15 @@ sam deploy --stack-name sangeo-inspection-dev --region ap-northeast-2 --resolve-
 powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Window -Check   # 창으로 만들고 바로 서버 확인(dev) — 2026-12-09 이렇게 만듦
 powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Check   # 터미널로
 powershell -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage prod           # prod
-powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Window -PasswordOnly   # 비밀번호만 바꾸기(창)
+powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Window -PasswordOnly   # 비밀번호 바꾸기 + 모든 휴대폰·PC 로그아웃(창)
+powershell -STA -ExecutionPolicy Bypass -File server\tools\new-shared-user.ps1 -Stage dev -Window -PasswordOnly -Check   # 위 + 끊겼는지·새 비밀번호로 서버 확인(dev)
 ```
 
-- 휴대폰을 잃었을 때: 비밀번호 바꾸기(`-PasswordOnly`) + 모든 기기 로그아웃 `aws cognito-idp admin-user-global-sign-out --user-pool-id <UserPoolId> --username <아이디>` (30분 안에 끊김, 모두 다시 들어감). `UserPoolId` 는 스택 출력에 있다.
+- 휴대폰을 잃었을 때: **`-PasswordOnly` 창 하나로 끝난다** — 비밀번호를 바꾸자마자(사이에 다른 일 없이) 그 아이디로 들어가 있던 모든 휴대폰·PC 를 로그아웃한다(`admin-user-global-sign-out`). 순서는 꼭 비밀번호 먼저 — 먼저 끊으면 그 사이 예전 비밀번호로 들어간 기기가 남는다.
+  - 창에 적힌 대로: 모두 새 비밀번호로 다시 「들어가기」(휴대폰의 기록·사진은 그대로, 다시 들어가면 이어서 올라감). 이미 받아 둔 사용 토큰은 최대 30분(`AccessTokenValidity`), 그 토큰으로 받아 둔 파일 주소는 15분(`src/aws.ts` `URL_SECONDS`) 더 쓰인다 → 창에는 「길게는 45분쯤」. 끊기는 것은 서버뿐이고 **잃어버린 휴대폰 안에 이미 있던 기록·사진은 그 휴대폰에 남는다**(오프라인 우선 앱).
+  - 로그아웃이 실패하면 창이 「비밀번호는 바꿨지만…」으로 알려 준다 → 한 번 더(같은 새 비밀번호). 이 서버에 아이디가 둘 이상이면 개수를 알려 준다(다른 아이디로 들어가 있는 기기는 그대로이므로).
+  - `-Check`(dev 만): 새 비밀번호로 한 번 들어가 둔 토큰(「잃어버린 휴대폰」 흉내 — 로그아웃 전엔 갱신되는 것까지 확인)으로, 로그아웃을 한 번 더 한 뒤 그 토큰이 거절되는지 보고 이어서 `live-check.mjs` 를 돈다. 흉내가 끊기지 않으면 성공이라고 하지 않고 실패로 알린다.
+  - **dev 에서 돌려도 그 아이디로 들어가 있던 모든 기기가 로그아웃되므로 사장님께 먼저 여쭌다.** Claude 가 창을 띄울 때는 백그라운드로(기다림 시간 제한에 걸려 도중에 꺼지지 않게).
 - 공용 아이디가 지워졌을 때(로그인한 기기는 그 아이디를 스스로 지울 수 있다 — 공용 아이디의 한계, 설계 §4-4): 위 「만들기」를 같은 아이디로 다시 하면 된다. 서버 자료는 아이디에 묶여 있지 않아 그대로.
 - 기록이 잘못 덮였거나 숨겨졌을 때(아이디를 가진 사람은 기록을 덮을 수 있다 — 서버 파일은 못 지움): 표는 35일 되돌리기(PITR)로 그 전 시각의 **새 표**로 복구한 뒤 비교해 옮긴다(`aws dynamodb restore-table-to-point-in-time`). 원본 사진·녹음은 버킷에 그대로 있다.
 
