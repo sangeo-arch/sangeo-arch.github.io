@@ -11,6 +11,7 @@ import { forgetProject } from '../lib/sync/localdb';
 import { deleteFromPhoneOnly, kick, onSyncChange, projectSyncSummary, summaryLine, type SyncSummary } from '../lib/sync/uploader';
 import type { Project } from '../lib/types';
 import { go, useRoute } from '../hooks';
+import { ServerPullSheet } from './ServerPull';
 import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, runBusy, toast } from './ui';
 
 interface Row {
@@ -23,6 +24,8 @@ interface Row {
 export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [creating, setCreating] = useState(false);
+  // 서버에서 점검 받기(2026-12-14) — 사무실에서 만든 점검을 휴대폰으로
+  const [pulling, setPulling] = useState(false);
   // 현장 화면 메뉴 「이 점검 지우기」 → #/?del=<점검 id>
   const delId = useRoute().params.get('del');
   const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null);
@@ -111,7 +114,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         <p class="empty">불러오는 중…</p>
       ) : rows.length === 0 ? (
         <>
-          <p class="empty">아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.</p>
+          <p class="empty">{syncOn ? '아직 이 휴대폰에 점검이 없어요. 사무실에서 만든 점검은 「서버에서 점검 받기」로 받으세요.' : '아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.'}</p>
           {SYNC && !loggedIn && (
             <button class="btn btn-secondary btn-block" type="button" onClick={() => go('/login')}>
               들어가기
@@ -163,11 +166,18 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
       )}
       {rows && rows.length > 0 && <ManageList rows={rows} only={delId} syncOn={syncOn} />}
       <div style="margin-top:24px" class="btn-row">
+        {syncOn && (
+          <button class="btn btn-secondary" type="button" onClick={() => setPulling(true)}>
+            서버에서 점검 받기
+          </button>
+        )}
         <button class="btn btn-secondary" type="button" onClick={() => fileRef.current?.click()}>
           점검 파일 열기
         </button>
       </div>
-      <p class="field-note">휴대폰에서 「PC로 보내기」로 만든 zip 파일을 고르면 이 기기에서 기록을 보고 내려받을 수 있어요.</p>
+      <p class="field-note">
+        {syncOn ? '「서버에서 점검 받기」는 사무실에서 만든 점검을 도면째 받아요. ' : ''}「점검 파일 열기」는 「PC로 보내기」로 만든 zip 파일을 열어 이 기기에서 기록을 보고 내려받게 해요.
+      </p>
       <input ref={fileRef} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={onImport} data-testid="import-input" />
       {usage && rows && rows.length > 0 && usage.usage > 0 && (
         <p class="cap" style="margin-top:24px">
@@ -191,6 +201,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         </div>
       </div>
       {creating && <CreateSheet onClose={() => setCreating(false)} />}
+      {pulling && <ServerPullSheet onClose={() => setPulling(false)} />}
     </div>
   );
 }

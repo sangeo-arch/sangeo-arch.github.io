@@ -486,6 +486,8 @@ export async function importProjectPackage(
     createdAt: existingProject?.createdAt ?? incoming.createdAt,
     updatedAt: now,
     lastExportedAt: localPending ? existingProject!.lastExportedAt : now,
+    // 「서버에서 점검 받기」 표시는 이 기기 것 — 가져온 파일 쪽이 늦어도 지킨다(받은 층 고치기 막기)
+    pulledAt: existingProject?.pulledAt,
   });
   step();
   emitChange(projectId);

@@ -11,6 +11,10 @@ import { confirmDialog, runBusy, toast } from './ui';
 export function SheetManager({ data }: { data: ProjectData }) {
   const { project, sheets, pins } = data;
   const fileRef = useRef<HTMLInputElement>(null);
+  // 「서버에서 점검 받기」로 받은 점검: 받은 층(받은 때보다 먼저 만든 층)은 여기서 고치지 않는다 — 층 기록을 고치면
+  // 사무실이 그사이 바꾼 도면이 옛 그림으로 되돌아간다(2026-12-14 검토). 새로 더한 층은 고칠 수 있고, 순서 바꾸기는 모두 막는다.
+  const pulled = !!project.pulledAt;
+  const fromServer = (s: Sheet) => pulled && s.createdAt <= project.pulledAt!;
 
   const onFiles = async (e: Event) => {
     const input = e.currentTarget as HTMLInputElement;
@@ -167,50 +171,66 @@ export function SheetManager({ data }: { data: ProjectData }) {
         <>
           <h2>
             층 {sheets.length}개{' '}
-            <button class="link" type="button" style="font-size:15px;margin-left:8px" onClick={sortByFloor}>
-              층 순서대로 정리
-            </button>
+            {!pulled && (
+              <button class="link" type="button" style="font-size:15px;margin-left:8px" onClick={sortByFloor}>
+                층 순서대로 정리
+              </button>
+            )}
           </h2>
+          {pulled && (
+            <p class="notice" data-testid="pulled-note" style="margin:0 0 8px">
+              사무실(서버)에서 받은 점검이에요. 받은 층의 이름·순서·그림은 여기서 고치지 않아요. 고칠 것이 있으면 사무실 화면에서 고쳐 주세요. 새 도면·도면 없는 곳은 더할 수 있어요.
+            </p>
+          )}
           <ul class="list">
-            {sheets.map((s, i) => (
-              <li key={s.id} style="display:flex;gap:12px;align-items:center;padding:12px 0">
+            {sheets.map((s, i) => {
+              const locked = fromServer(s);
+              return (
+              <li key={s.id} style="display:flex;gap:12px;align-items:center;padding:12px 0" data-testid="sheet-row">
                 {isNoPlan(s) ? (
                   <span class="sheet-ph">도면 없음</span>
                 ) : (
                   <img src={blobUrl(`sheet:${s.id}:${s.width}x${s.height}`, s.blob)} alt="" style="width:72px;height:52px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:4px;flex:none" />
                 )}
                 <div style="flex:1;min-width:0">
-                  <input
-                    class="input"
-                    aria-label="층 이름"
-                    value={s.name}
-                    onChange={(e) => renameSheet(s.id, e.currentTarget.value)}
-                  />
+                  {locked ? (
+                    <strong style="display:block" data-testid="sheet-name-locked">
+                      {s.name}
+                    </strong>
+                  ) : (
+                    <input class="input" aria-label="층 이름" value={s.name} onChange={(e) => renameSheet(s.id, e.currentTarget.value)} />
+                  )}
                   <span class="cap num">
                     {isNoPlan(s) ? '도면 없는 곳' : `${s.width.toLocaleString()}×${s.height.toLocaleString()}px`} · {isNoPlan(s) ? '기록' : '핀'} {pins.filter((p) => p.sheetId === s.id).length}개
+                    {locked ? ' · 사무실에서 받음' : ''}
                   </span>
                 </div>
-                <div style="display:flex;flex-direction:column;gap:4px;flex:none">
-                  <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 위로`} disabled={i === 0} onClick={() => move(i, -1)} style="padding:0 12px">
-                    ▲
-                  </button>
-                  <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 아래로`} disabled={i === sheets.length - 1} onClick={() => move(i, 1)} style="padding:0 12px">
-                    ▼
-                  </button>
-                </div>
-                <div style="display:flex;flex-direction:column;flex:none">
-                  <button class="link" type="button" style="padding:0" onClick={() => startReplace(s)}>
-                    {isNoPlan(s) ? '그림 넣기' : '그림 바꾸기'}
-                  </button>
-                  <button class="link danger" type="button" style="padding:0" onClick={() => remove(s)}>
-                    지우기
-                  </button>
-                </div>
+                {!pulled && (
+                  <div style="display:flex;flex-direction:column;gap:4px;flex:none">
+                    <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 위로`} disabled={i === 0} onClick={() => move(i, -1)} style="padding:0 12px">
+                      ▲
+                    </button>
+                    <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 아래로`} disabled={i === sheets.length - 1} onClick={() => move(i, 1)} style="padding:0 12px">
+                      ▼
+                    </button>
+                  </div>
+                )}
+                {!locked && (
+                  <div style="display:flex;flex-direction:column;flex:none">
+                    <button class="link" type="button" style="padding:0" onClick={() => startReplace(s)}>
+                      {isNoPlan(s) ? '그림 넣기' : '그림 바꾸기'}
+                    </button>
+                    <button class="link danger" type="button" style="padding:0" onClick={() => remove(s)}>
+                      지우기
+                    </button>
+                  </div>
+                )}
               </li>
-            ))}
+              );
+            })}
           </ul>
           <input ref={replaceRef} type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" hidden onChange={onReplaceFile} data-testid="replace-input" />
-          <p class="field-note">「그림 바꾸기」: 더 선명한 그림으로 바꿔도 핀은 같은 자리에 남아요(같은 도면을 크게 뽑은 그림일 때).</p>
+          {sheets.some((s) => !fromServer(s)) && <p class="field-note">「그림 바꾸기」: 더 선명한 그림으로 바꿔도 핀은 같은 자리에 남아요(같은 도면을 크게 뽑은 그림일 때).</p>}
         </>
       )}
 
