@@ -1,7 +1,8 @@
 /** 현장 화면: 층 탭 → 도면(확대·축소) → 「핀 찍기」 → 핀 기록. */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
-import { deletePin, newId, putPin, updatePin } from '../lib/db';
+import { countPinFiles, deletePin, getPin, newId, putPin, updatePin } from '../lib/db';
+import { filledMeasures } from '../lib/record';
 import { nextPinNumber } from '../lib/numbering';
 import { isNoPlan, type Pin, type ProjectData } from '../lib/types';
 import { defaultPlace, locationLabel } from '../lib/record';
@@ -42,7 +43,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   const [mode, setMode] = useState<Mode>({ kind: 'view' });
   const [openPinId, setOpenPinId] = useState<string | null>(props.pinParam);
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null);
-  const stopRef = useRef<() => Promise<void>>(async () => {});
+  const stopRef = useRef<() => Promise<'ok' | 'error' | 'slow'>>(async () => 'ok');
   const [recBusy, setRecBusy] = useState(false);
   // 빠르게 두 번 톡 해도 핀이 하나만 생기게
   const placingBusy = useRef(false);
@@ -139,10 +140,30 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     }
   };
 
+  /**
+   * 기록 창 닫기(위 「도면으로」·바깥 누름·아래 「저장하고 닫기」 모두): 기다리던 저장·녹음을 마치고 닫은 뒤,
+   * 기기에 실제로 저장된 것을 알려 준다(2026-12-14 사장님 「저장을 안 누르니까 입력이 된지 모르겠어」).
+   */
   const closePin = async () => {
-    await stopRef.current();
+    const id = openPinId;
+    const res = await stopRef.current();
+    // 저장이 실패하면 닫지 않는다(적은 글이 화면에 남아 있게 — 알림은 기록 창이 띄움)
+    if (res === 'error') return;
     setOpenPinId(null);
     if (props.pinParam) go(`/p/${project.id}?sheet=${sheet.id}`);
+    if (!id || res === 'slow') return;
+    try {
+      const p = await getPin(id);
+      if (!p) return;
+      const { photos: nPhoto, audios: nAudio } = await countPinFiles(id);
+      const label = `${noPlan ? '기록' : '핀'} ${p.number}번`;
+      const other = !!p.memo.trim() || !!p.parts?.length || (!!p.method && p.method !== 'direct') || !!p.reason?.trim() || filledMeasures(p).length > 0;
+      const loc = p.location.trim();
+      if (!nPhoto && !nAudio && !loc && !other) toast(`${label}은 아직 비어 있어요 — 사진·메모가 없어요`);
+      else toast(`${label} 저장됨 — 사진 ${nPhoto}장${nAudio ? ` · 녹음 ${nAudio}개` : ''}${loc ? ` · ${loc}` : ''}`);
+    } catch {
+      /* 알림만 못 띄움 — 저장은 이미 끝남 */
+    }
   };
 
   const removePin = async (pin: Pin) => {
@@ -296,6 +317,16 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             registerStop={(fn) => (stopRef.current = fn)}
             onBusyChange={setRecBusy}
           />
+          {/* 「저장하고 닫기」 — 사진을 찍은 뒤에는 주 단추(사진 찍기는 보조로) */}
+          <button
+            class={`btn ${(photoCount.get(openPin.id) ?? 0) > 0 ? 'btn-primary' : 'btn-secondary'} btn-block`}
+            style="margin-top:12px"
+            type="button"
+            data-testid="pin-save"
+            onClick={() => void closePin()}
+          >
+            {recBusy ? '녹음 멈추고 저장하고 닫기' : '저장하고 닫기'}
+          </button>
           <div class="btn-row" style="margin-top:32px">
             {!noPlan && (
               <button

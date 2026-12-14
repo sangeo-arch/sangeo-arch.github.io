@@ -267,6 +267,13 @@ export async function putPin(pin: Pin): Promise<void> {
   emitChange(pin.projectId);
 }
 
+/** 한 핀의 사진·녹음 수(기기에 저장된 것) */
+export async function countPinFiles(pinId: string): Promise<{ photos: number; audios: number }> {
+  const d = await getDb();
+  const [photos, audios] = await Promise.all([d.countFromIndex('photos', 'pinId', pinId), d.countFromIndex('audios', 'pinId', pinId)]);
+  return { photos, audios };
+}
+
 export async function getPin(id: string): Promise<Pin | undefined> {
   return (await getDb()).get('pins', id);
 }

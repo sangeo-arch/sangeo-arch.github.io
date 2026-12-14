@@ -60,41 +60,67 @@ export function useProjectData(projectId: string | undefined): { data: ProjectDa
   return { data, reload };
 }
 
-/** 입력을 멈추고 잠시 뒤 저장 */
-export function useDebouncedSave<T>(save: (v: T) => void, delay = 500) {
+/**
+ * 입력을 멈추고 잠시 뒤 저장. flush 는 기다리던 저장을 바로 하고, 그 저장이 끝나기를 기다릴 수 있는 약속을 돌려준다.
+ * 저장이 실패하면 그 값을 버리지 않고 남겨 둔다(다음 flush·화면을 떠날 때 다시) — 그사이 새로 적은 값이 있으면 새 값이 이긴다.
+ * 기다리지 않는 저장(타이머·화면 숨김·떠날 때)의 실패는 onError 로 알린다.
+ */
+export function useDebouncedSave<T>(save: (v: T) => unknown, delay = 500, onError?: (e: unknown) => void) {
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const pending = useRef<{ v: T } | null>(null);
   const saveRef = useRef(save);
   saveRef.current = save;
-  const flush = useCallback(() => {
+  const errRef = useRef(onError);
+  errRef.current = onError;
+  /** 하고 있는 저장 — 다음 flush 는 이것이 끝나기를 기다린다(실패하면 그 값이 pending 으로 돌아와 다시 저장됨) */
+  const inflight = useRef<Promise<void> | null>(null);
+  const flush = useCallback((): Promise<void> => {
     clearTimeout(timer.current);
-    if (pending.current) {
-      const { v } = pending.current;
+    const prev = inflight.current;
+    const job: Promise<void> = (async () => {
+      if (prev) await prev.catch(() => undefined);
+      const p = pending.current;
+      if (!p) return;
       pending.current = null;
-      saveRef.current(v);
-    }
+      try {
+        // 앞선 저장이 없으면 여기까지 바로 실행된다(화면을 떠날 때 저장이 바로 시작되게)
+        await saveRef.current(p.v);
+      } catch (e) {
+        if (!pending.current) pending.current = p;
+        throw e;
+      }
+    })();
+    inflight.current = job;
+    const clear = () => {
+      if (inflight.current === job) inflight.current = null;
+    };
+    job.then(clear, clear);
+    return job;
   }, []);
+  const flushQuiet = useCallback(() => {
+    flush().catch((e) => errRef.current?.(e));
+  }, [flush]);
   const schedule = useCallback(
     (v: T) => {
       pending.current = { v };
       clearTimeout(timer.current);
-      timer.current = setTimeout(flush, delay);
+      timer.current = setTimeout(flushQuiet, delay);
     },
-    [delay, flush],
+    [delay, flushQuiet],
   );
   useEffect(() => {
     // 다른 앱(카메라 등)으로 넘어가거나 화면이 꺼지면 바로 저장 — 그사이 브라우저가 꺼져도 남게
     const onHide = () => {
-      if (document.visibilityState === 'hidden') flush();
+      if (document.visibilityState === 'hidden') flushQuiet();
     };
     document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', flush);
+    window.addEventListener('pagehide', flushQuiet);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', flush);
-      flush();
+      window.removeEventListener('pagehide', flushQuiet);
+      flushQuiet();
     };
-  }, [flush]);
+  }, [flushQuiet]);
   return { schedule, flush };
 }
 

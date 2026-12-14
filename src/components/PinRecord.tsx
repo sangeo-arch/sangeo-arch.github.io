@@ -1,6 +1,7 @@
 /**
  * 핀 하나의 기록: 위치 이름, 사진(찍기·앨범), 메모(말로 입력), 녹음.
- * 입력은 멈추면 바로 저장된다(저장 단추 없음).
+ * 입력은 멈추면 바로 저장된다. 그래도 「저장됐는지 모르겠다」(2026-12-14 사장님)여서 맨 아래에 저장 상태 줄(기기에 실제로 저장된 값으로 보여 줌)을 두고,
+ * 기록 창 아래 「저장하고 닫기」(FieldView)는 기다리던 저장을 마치고 닫으며 무엇이 저장됐는지 알려 준다.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { canDictate, canRecord, startDictation, startRecording, type Dictation, type Recording } from '../lib/audio';
@@ -27,7 +28,7 @@ interface Props {
   locationSuggestions: string[];
   /** 녹음·받아쓰기가 진행 중인지 알려 준다(닫기 전에 멈추려고) */
   onBusyChange?(busy: boolean): void;
-  registerStop?(fn: () => Promise<void>): void;
+  registerStop?(fn: () => Promise<'ok' | 'error' | 'slow'>): void;
 }
 
 /** 카메라를 여는 동안 브라우저가 꺼졌는지 알기 위한 표시 */
@@ -75,6 +76,8 @@ export async function savePhotoFiles(files: File[], pin: Pin): Promise<number> {
   return saved.length;
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 export function PinRecord(props: Props) {
   const { pin, sheet } = props;
   const [location, setLocation] = useState(pin.location);
@@ -96,8 +99,18 @@ export function PinRecord(props: Props) {
     setMemo(pin.memo);
   }, [pin.id]);
 
-  const saveLoc = useDebouncedSave<string>((v) => updatePin(pin.id, { location: v.trim() }));
-  const saveMemo = useDebouncedSave<string>((v) => updatePin(pin.id, { memo: v }));
+  // 저장 실패를 숨기지 않는다(상태 줄·알림) — 실패한 값은 훅이 들고 있다가 다시 저장
+  const [saveErr, setSaveErr] = useState('');
+  const onSaveError = (e: unknown) => {
+    setSaveErr(errorText(e));
+    toast(`저장하지 못했어요 — ${errorText(e)}`, true);
+  };
+  const saveLoc = useDebouncedSave<string>((v) => updatePin(pin.id, { location: v.trim() }).then(() => setSaveErr('')), 500, onSaveError);
+  const saveMemo = useDebouncedSave<string>((v) => updatePin(pin.id, { memo: v }).then(() => setSaveErr('')), 500, onSaveError);
+  /** 앨범·카메라 앱 사진 저장 중(닫을 때 기다림) */
+  const filesJobRef = useRef<Promise<unknown>>(Promise.resolve());
+  /** 말로 메모하기가 끝나면(마지막 글이 들어온 뒤) 부른다 */
+  const dictDoneRef = useRef<(() => void) | null>(null);
 
   // 녹음 시간 표시
   useEffect(() => {
@@ -122,11 +135,29 @@ export function PinRecord(props: Props) {
     }
   };
 
-  const stopAll = async () => {
-    saveLoc.flush();
-    saveMemo.flush();
-    dict?.stop();
+  /**
+   * 닫기 전에: 말로 메모하기의 마지막 글을 기다리고(최대 1.5초), 녹음을 저장하고, 기다리던 위치·메모·사진 저장을 마친다.
+   * 'error' = 저장 실패(알림을 띄움, 창을 닫지 말 것) / 'slow' = 3초 넘게 안 끝남(닫되 알림) / 'ok'.
+   */
+  const stopAll = async (): Promise<'ok' | 'error' | 'slow'> => {
+    if (dict) {
+      const done = new Promise<void>((r) => (dictDoneRef.current = r));
+      dict.stop();
+      await Promise.race([done, sleep(1500)]);
+    }
     if (rec) await stopRecording(rec);
+    let failed = false;
+    const saves = Promise.all([saveLoc.flush(), saveMemo.flush(), filesJobRef.current]).catch((e) => {
+      failed = true;
+      onSaveError(e);
+    });
+    const slow = await Promise.race([saves.then(() => false), sleep(3000).then(() => true)]);
+    if (failed) return 'error';
+    if (slow) {
+      toast('저장이 늦어지고 있어요. 잠시 뒤 이 기록을 다시 열어 적은 것이 있는지 확인해 주세요.', true);
+      return 'slow';
+    }
+    return 'ok';
   };
   const stopAllRef = useRef(stopAll);
   stopAllRef.current = stopAll;
@@ -193,8 +224,10 @@ export function PinRecord(props: Props) {
       clearCameraMark();
       return;
     }
+    const job = savePhotoFiles(files, pin);
+    filesJobRef.current = job.catch(() => undefined);
     try {
-      const n = await savePhotoFiles(files, pin);
+      const n = await job;
       clearCameraMark();
       toast(n ? `사진 ${n}장 저장됨` : '사진 파일이 아니에요.', !n);
     } catch (err) {
@@ -231,6 +264,8 @@ export function PinRecord(props: Props) {
       onEnd: () => {
         setDict(null);
         setInterim('');
+        dictDoneRef.current?.();
+        dictDoneRef.current = null;
       },
     });
     setDict(d);
@@ -254,6 +289,23 @@ export function PinRecord(props: Props) {
     if (ok) await deleteAudio(a.id);
   };
 
+  const saving = location.trim() !== pin.location.trim() || memo !== pin.memo;
+  const more = [
+    pin.parts?.length ? '부위' : '',
+    pin.method && pin.method !== 'direct' ? methodLabel(pin.method) : '',
+    pin.reason?.trim() ? '사유' : '',
+    filledMeasures(pin).length ? '잰 값' : '',
+  ].filter(Boolean);
+  const savedParts = [
+    `사진 ${props.photos.length}장`,
+    props.audios.length ? `녹음 ${props.audios.length}개` : '',
+    pin.location ? `위치 「${pin.location}」` : '',
+    pin.memo.trim() ? '메모' : '',
+    ...more,
+  ].filter(Boolean);
+  const hasAny = props.photos.length || props.audios.length || pin.location || pin.memo.trim() || more.length;
+  const savedSummary = hasAny ? `✓ 이 휴대폰에 저장됨 — ${savedParts.join(' · ')}` : '아직 사진·메모가 없어요. 찍거나 적으면 바로 저장돼요.';
+
   const listId = `loc-${pin.id}`;
   // 「더 적기」는 못 본 곳·잰 값이 이미 있을 때만 처음부터 펼친다(그 뒤로는 사용자가 연 대로)
   const [moreOpen] = useState(() => (!!pin.method && pin.method !== 'direct') || filledMeasures(pin).length > 0);
@@ -269,7 +321,8 @@ export function PinRecord(props: Props) {
         </p>
       )}
       {/* 1. 사진 — 가장 먼저, 가장 크게 */}
-      <button class="btn btn-primary btn-block btn-big" type="button" onClick={startCamera}>
+      {/* 사진을 찍은 뒤에는 「저장하고 닫기」가 주 단추가 된다(한 화면에 주 단추 하나) */}
+      <button class={`btn ${props.photos.length ? 'btn-secondary' : 'btn-primary'} btn-block btn-big`} type="button" onClick={startCamera}>
         사진 찍기{props.photos.length ? ` (${props.photos.length}장)` : ''}
       </button>
       {props.photos.length > 0 ? (
@@ -336,7 +389,7 @@ export function PinRecord(props: Props) {
             setLocation(v);
             saveLoc.schedule(v);
           }}
-          onBlur={() => saveLoc.flush()}
+          onBlur={() => void saveLoc.flush().catch(onSaveError)}
         />
         <datalist id={listId}>
           {props.locationSuggestions.map((s) => (
@@ -359,7 +412,7 @@ export function PinRecord(props: Props) {
             setMemo(v);
             saveMemo.schedule(v);
           }}
-          onBlur={() => saveMemo.flush()}
+          onBlur={() => void saveMemo.flush().catch(onSaveError)}
         />
       </label>
       {canDictate() ? (
@@ -413,6 +466,11 @@ export function PinRecord(props: Props) {
         </summary>
         <RecordFields pin={pin} sheetName={sheet.name} />
       </details>
+
+      {/* 저장 상태 — 화면의 입력이 아니라 기기에 저장된 값(pin·사진·녹음)으로 보여 준다 */}
+      <p class={`save-state${saving ? ' saving' : ''}${saving && saveErr ? ' failed' : ''}`} role="status" data-testid="save-state">
+        {saving ? (saveErr ? `저장하지 못했어요 — ${saveErr} 「저장하고 닫기」를 눌러 다시 저장해 주세요.` : '저장하는 중…') : savedSummary}
+      </p>
 
       {viewer !== null && <PhotoViewer items={viewerItems} start={viewer} onClose={() => setViewer(null)} onDelete={removePhoto} />}
     </div>

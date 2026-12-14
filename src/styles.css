@@ -341,3 +341,21 @@ label.field > span, .group-label { font-size: 16px; }
 .prior-pending { flex: none; margin: 0 8px 8px; padding: 10px 16px; border: 2px solid var(--brand); border-radius: var(--r-btn); background: var(--paper-2); font-size: 16px; line-height: 1.5; }
 .prior-pending strong, .prior-banner strong { color: var(--brand); margin-right: 4px; }
 .prior-banner { margin: 0 0 12px; padding: 10px 14px; border-left: 4px solid var(--brand); background: var(--paper-2); border-radius: 4px; font-size: 16px; line-height: 1.5; }
+
+/* ── 앱 안 카메라 확대·축소(2026-12-14) ── */
+.cam { touch-action: none; }
+.cam-view { overflow: hidden; }
+.cam-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+.cam-stage video { transform-origin: 50% 50%; }
+.cam-zoom-now { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: var(--r-btn); background: rgba(0, 0, 0, 0.6); color: #f8f7f2; font-size: 16px; font-weight: 600; pointer-events: none; }
+.cam-zoom { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; padding: 8px 12px 0; }
+.cam-chip { min-width: 52px; min-height: 44px; padding: 0 10px; border-radius: var(--r-btn); border: 1px solid #7a8c94; background: transparent; color: #f8f7f2; font-size: 16px; font-weight: 600; cursor: pointer; }
+.cam-chip[aria-pressed="true"] { background: #f8f7f2; border-color: #f8f7f2; color: #000; }
+.cam-lens { padding: 0 14px; }
+.cam-hint .cam-app { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: #f8f7f2; text-decoration: underline; font-size: 14px; font-weight: 600; }
+.cam-hint .cam-app:disabled { opacity: 0.5; }
+
+/* ── 기록 저장 상태(2026-12-14) ── */
+.save-state { margin: 20px 0 0; padding: 12px; border-radius: var(--r-btn); background: var(--paper-2); color: var(--ink); font-size: 16px; line-height: 1.5; }
+.save-state.saving { color: var(--ink-2); }
+.save-state.failed { color: var(--danger); font-weight: 600; }

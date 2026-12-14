@@ -10,14 +10,26 @@ import {
   bodyAngle,
   cameraErrorText,
   cameraFileName,
+  clampZoom,
+  digitalCrop,
+  DIGITAL_ZOOM,
+  digitalZoom,
   grabFrame,
+  hardwareZoom,
+  hwZoomValue,
+  isBackCameraLabel,
+  lensName,
   openBackCamera,
+  openCameraById,
   screenAngle,
   shotRotation,
   signFrom,
   signOfScore,
   signScore,
+  zoomChips,
+  zoomLabel,
   type Quarter,
+  type ZoomRange,
 } from '../lib/camera';
 import { useOnHidden } from '../hooks';
 import { errorText, toast } from './ui';
@@ -81,40 +93,179 @@ export function LiveCamera(props: Props) {
   /** 저장 중인 사진(저장이 멈춰 있으면 이것도 내려받게) */
   const pendingFilesRef = useRef(new Set<File>());
   const doneRef = useRef(false);
+  const aliveRef = useRef(true);
+  // 확대·축소(lib/camera.ts 「확대·축소」 설명)
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [range, setRange] = useState<ZoomRange>(DIGITAL_ZOOM);
+  const rangeRef = useRef<ZoomRange>(DIGITAL_ZOOM);
+  const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(1);
+  const torchRef = useRef(false);
+  const hwBusyRef = useRef(false);
+  const hwWantRef = useRef<number | null>(null);
+  /** 이 카메라에서 자체 확대가 한 번이라도 된 배율(없으면 null) */
+  const hwOkRef = useRef<number | null>(null);
+  // 뒤쪽 렌즈가 여럿 보이면 바꾸기(넓게 찍기)
+  const [lenses, setLenses] = useState<{ id: string; label: string }[]>([]);
+  const [lensIdx, setLensIdx] = useState(0);
 
   const stop = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
   };
 
+  /** 연 카메라를 화면에 붙인다(처음·렌즈 바꿀 때). 이미 닫혔으면 끄고 false. */
+  const attach = async (stream: MediaStream): Promise<boolean> => {
+    if (!aliveRef.current || closedRef.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      return false;
+    }
+    streamRef.current = stream;
+    const track = stream.getVideoTracks()[0] as MediaStreamTrack | undefined;
+    track?.addEventListener('ended', () => {
+      // 렌즈를 바꾸려고 끈 트랙은 무시
+      if (closedRef.current || streamRef.current !== stream) return;
+      setState('error');
+      setMessage('카메라가 꺼졌어요. 「다 찍었어요」로 닫고 다시 열어 주세요.');
+    });
+    let caps: { torch?: boolean; zoom?: { min?: number; max?: number; step?: number } } | undefined;
+    let cur: number | undefined;
+    try {
+      caps = track?.getCapabilities?.() as typeof caps;
+      cur = (track?.getSettings?.() as { zoom?: number } | undefined)?.zoom;
+    } catch {
+      /* 능력을 못 읽는 브라우저 — 화면 확대만 */
+    }
+    torchRef.current = false;
+    setTorch(caps?.torch ? false : null);
+    zoomRef.current = 1;
+    setZoom(1);
+    hwWantRef.current = null;
+    hwOkRef.current = null;
+    const hw = hardwareZoom(caps?.zoom, cur);
+    rangeRef.current = hw ?? DIGITAL_ZOOM;
+    setRange(rangeRef.current);
+    const v = videoRef.current;
+    if (!v) return false;
+    v.srcObject = stream;
+    await v.play().catch(() => undefined);
+    // 화면 확대 범위는 영상 크기를 알고 나서(사진이 너무 작아지지 않게)
+    if (!hw && streamRef.current === stream) {
+      rangeRef.current = digitalZoom(v.videoWidth, v.videoHeight);
+      setRange(rangeRef.current);
+    }
+    setState('ready');
+    return true;
+  };
+
+  /** 카메라 자체 확대를 차례로(손가락을 움직이는 동안 마지막 값만) */
+  const pushHwZoom = async () => {
+    if (hwBusyRef.current) return;
+    hwBusyRef.current = true;
+    const stream = streamRef.current;
+    try {
+      while (hwWantRef.current !== null) {
+        const want = hwWantRef.current;
+        hwWantRef.current = null;
+        const r = rangeRef.current;
+        const track = stream?.getVideoTracks()[0];
+        if (!r.hw || !track || streamRef.current !== stream) break;
+        const set = { zoom: hwZoomValue(want, r), ...(torchRef.current ? { torch: true } : {}) };
+        await track.applyConstraints({ advanced: [set as MediaTrackConstraintSet] });
+        hwOkRef.current = want;
+      }
+    } catch {
+      // 렌즈를 바꾸는 사이 옛 카메라에서 난 실패면 무시
+      if (streamRef.current !== stream) return;
+      hwWantRef.current = null;
+      if (hwOkRef.current !== null) {
+        // 앞서 된 적이 있으면 그 배율로 표시만 되돌린다(이 값 하나만 안 되는 것)
+        zoomRef.current = hwOkRef.current;
+        setZoom(hwOkRef.current);
+        return;
+      }
+      // 처음부터 확대를 못 하는 기기면 화면 확대로(카메라 쪽은 1배로 되돌려 둠)
+      const r = rangeRef.current;
+      const track = stream?.getVideoTracks()[0];
+      if (r.hw && track) track.applyConstraints({ advanced: [{ zoom: r.hw.base, ...(torchRef.current ? { torch: true } : {}) } as MediaTrackConstraintSet] }).catch(() => undefined);
+      const v = videoRef.current;
+      const d = v ? digitalZoom(v.videoWidth, v.videoHeight) : DIGITAL_ZOOM;
+      rangeRef.current = d;
+      setRange(d);
+      const z = clampZoom(zoomRef.current, d);
+      zoomRef.current = z;
+      setZoom(z);
+    } finally {
+      hwBusyRef.current = false;
+    }
+  };
+
+  const zoomTo = (z: number) => {
+    const r = rangeRef.current;
+    const nz = clampZoom(Math.round(z * 100) / 100, r);
+    if (nz === zoomRef.current) return;
+    zoomRef.current = nz;
+    setZoom(nz);
+    if (r.hw) {
+      hwWantRef.current = nz;
+      void pushHwZoom();
+    }
+  };
+  const zoomToRef = useRef(zoomTo);
+  zoomToRef.current = zoomTo;
+
+  /** 뒤쪽 렌즈 목록(카메라 허락 뒤라야 이름이 보임) */
+  const findLenses = async (stream: MediaStream) => {
+    try {
+      const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+      if (all.some((d) => !d.label)) return;
+      const back = all.filter((d) => isBackCameraLabel(d.label)).map((d) => ({ id: d.deviceId, label: d.label }));
+      if (back.length < 2 || !aliveRef.current) return;
+      const curId = (stream.getVideoTracks()[0]?.getSettings?.() as { deviceId?: string } | undefined)?.deviceId;
+      setLenses(back);
+      setLensIdx(Math.max(0, back.findIndex((l) => l.id === curId)));
+    } catch {
+      /* 목록을 못 읽으면 렌즈 바꾸기 없이 */
+    }
+  };
+
+  const switchLens = async () => {
+    if (state !== 'ready' || closing || closedRef.current || lenses.length < 2) return;
+    const next = (lensIdx + 1) % lenses.length;
+    setState('opening');
+    stop();
+    try {
+      await attach(await openCameraById(lenses[next].id));
+      setLensIdx(next);
+    } catch {
+      // 그사이 닫았으면 카메라를 다시 켜지 않는다
+      if (!aliveRef.current || closedRef.current) return;
+      toast('그 렌즈를 열지 못했어요. 처음 렌즈로 돌아가요.', true);
+      // 못 여는 렌즈는 목록에서 뺀다(다음 렌즈로 넘어갈 수 있게)
+      const rest = lenses.filter((_, i) => i !== next);
+      try {
+        const s = await openBackCamera();
+        if (await attach(s)) {
+          const curId = (s.getVideoTracks()[0]?.getSettings?.() as { deviceId?: string } | undefined)?.deviceId;
+          setLenses(rest.length > 1 ? rest : []);
+          setLensIdx(Math.max(0, rest.findIndex((l) => l.id === curId)));
+        }
+      } catch (e) {
+        if (!aliveRef.current || closedRef.current) return;
+        setState('error');
+        setMessage(cameraErrorText(e));
+      }
+    }
+  };
+
   useEffect(() => {
-    let alive = true;
+    aliveRef.current = true;
     openBackCamera()
       .then(async (stream) => {
-        if (!alive || closedRef.current) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        streamRef.current = stream;
-        const track = stream.getVideoTracks()[0] as MediaStreamTrack | undefined;
-        track?.addEventListener('ended', () => {
-          if (closedRef.current) return;
-          setState('error');
-          setMessage('카메라가 꺼졌어요. 「다 찍었어요」로 닫고 다시 열어 주세요.');
-        });
-        try {
-          if ((track?.getCapabilities?.() as { torch?: boolean } | undefined)?.torch) setTorch(false);
-        } catch {
-          /* 불 켜기 없는 기기 */
-        }
-        const v = videoRef.current;
-        if (!v) return;
-        v.srcObject = stream;
-        await v.play().catch(() => undefined);
-        setState('ready');
+        if (await attach(stream)) void findLenses(stream);
       })
       .catch((e) => {
-        if (!alive) return;
+        if (!aliveRef.current) return;
         setState('error');
         setMessage(cameraErrorText(e));
       });
@@ -127,9 +278,13 @@ export function LiveCamera(props: Props) {
       bodyRef.current = bodyAngle(g.x * sign, g.y * sign, bodyRef.current);
     };
     window.addEventListener('devicemotion', onMotion);
+    // 카메라가 열린 동안 아이폰 사파리가 페이지 전체를 키우지 않게(두 손가락 확대는 미리 보기만)
+    const noPageZoom = (e: Event) => e.preventDefault();
+    document.addEventListener('gesturestart', noPageZoom);
     return () => {
-      alive = false;
+      aliveRef.current = false;
       window.removeEventListener('devicemotion', onMotion);
+      document.removeEventListener('gesturestart', noPageZoom);
       stop();
       if (lastUrlRef.current) URL.revokeObjectURL(lastUrlRef.current);
     };
@@ -188,6 +343,61 @@ export function LiveCamera(props: Props) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  // 두 손가락으로 벌리고 오므려 확대·축소(마우스는 휠). 한 손가락 누름은 그냥 지나간다.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const pts = new Map<number, { x: number; y: number }>();
+    let start: { d: number; z: number } | null = null;
+    const dist = () => {
+      const [a, b] = [...pts.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    };
+    // 이 칸이 아닌 것(다시 쓰인 칸·단추)은 건드리지 않는다 — 손가락을 잡으면 단추 누름이 사라지므로
+    const mine = (e: Event) => el.classList.contains('cam-stage') && !(e.target as Element | null)?.closest?.('button, a, input');
+    const onDown = (e: PointerEvent) => {
+      if (!mine(e)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* 못 잡아도 확대는 됨 */
+      }
+      if (pts.size === 2) start = { d: dist(), z: zoomRef.current };
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2 && start) zoomToRef.current(start.z * (dist() / start.d));
+    };
+    const onUp = (e: PointerEvent) => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) start = null;
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (!mine(e)) return;
+      e.preventDefault();
+      zoomToRef.current(zoomRef.current * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * 0.002));
+    };
+    const stopGesture = (e: Event) => e.preventDefault();
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onUp);
+    el.addEventListener('lostpointercapture', onUp);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('gesturestart', stopGesture);
+    return () => {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('lostpointercapture', onUp);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('gesturestart', stopGesture);
+    };
+  }, [stuck]);
+
   // 기다리던 저장이 다 끝나고 실패도 없으면 닫는다(「다시 저장」 뒤, 늦게 끝난 저장 뒤)
   useEffect(() => {
     if (stuck && pending === 0 && failed === 0) closeNow();
@@ -237,6 +447,8 @@ export function LiveCamera(props: Props) {
       return;
     }
     const ccw = shotRotation(bodyRef.current, screenAngle());
+    // 화면 확대면 보이는 만큼만 잘라 찍는다(카메라 자체 확대면 들어온 그림이 이미 확대돼 있음)
+    const crop = rangeRef.current.hw ? undefined : digitalCrop(v.clientWidth, v.clientHeight, v.videoWidth, v.videoHeight, zoomRef.current);
     const at = Date.now();
     const n = ++seqRef.current;
     begin();
@@ -246,7 +458,7 @@ export function LiveCamera(props: Props) {
     } catch {
       /* 진동 없는 기기 */
     }
-    grabFrame(v, ccw)
+    grabFrame(v, ccw, crop)
       .then((blob) => {
         const url = URL.createObjectURL(blob);
         if (lastUrlRef.current) URL.revokeObjectURL(lastUrlRef.current);
@@ -294,11 +506,24 @@ export function LiveCamera(props: Props) {
     }
   };
 
+  /** 휴대폰 카메라 앱으로(넓게 0.5×·광학 확대) — 찍은 사진 저장이 다 끝난 뒤에만. 이 누름 안에서 열어야 열린다. */
+  const openPhoneCamera = () => {
+    if (pendingRef.current > 0 || failedRef.current.length || closedRef.current) return;
+    closedRef.current = true;
+    doneRef.current = true;
+    stop();
+    props.onFallback();
+  };
+
   const toggleTorch = async () => {
     const track = streamRef.current?.getVideoTracks()[0];
     if (!track || torch === null) return;
     try {
-      await track.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] });
+      // 확대를 함께 넣어 둔다(기기에 따라 조건을 새로 주면 앞서 준 확대가 풀릴 수 있어서)
+      const r = rangeRef.current;
+      const set = { torch: !torch, ...(r.hw ? { zoom: hwZoomValue(zoomRef.current, r) } : {}) };
+      await track.applyConstraints({ advanced: [set as MediaTrackConstraintSet] });
+      torchRef.current = !torch;
       setTorch(!torch);
     } catch {
       toast('불을 켜지 못했어요.', true);
@@ -377,7 +602,16 @@ export function LiveCamera(props: Props) {
         </button>
       </div>
       <div class="cam-view">
-        <video ref={videoRef} autoplay playsInline muted />
+        {/* key: 「저장 못 한 사진」 화면으로 바뀔 때 이 칸(손가락 잡기가 붙은 칸)이 안내 상자로 다시 쓰이지 않게 */}
+        <div class="cam-stage" key="stage" ref={stageRef}>
+          <video ref={videoRef} autoplay playsInline muted style={!range.hw && zoom > 1 ? { transform: `scale(${zoom})` } : undefined} />
+        </div>
+        {state === 'ready' && zoom !== 1 && (
+          <span class="cam-zoom-now num" data-testid="cam-zoom-now">
+            {zoomLabel(zoom)}
+            {!range.hw && zoom > 1 ? ' 화면 확대' : ''}
+          </span>
+        )}
         {flash > 0 && <div key={flash} class="cam-flash" />}
         {state === 'opening' && <p class="cam-msg">카메라를 여는 중…</p>}
         {state === 'error' && (
@@ -391,6 +625,28 @@ export function LiveCamera(props: Props) {
         )}
         {failBox}
       </div>
+      {state === 'ready' && (
+        <div class="cam-zoom" role="group" aria-label="확대·축소">
+          {zoomChips(range).map((z) => (
+            <button
+              key={z}
+              type="button"
+              class="cam-chip num"
+              aria-pressed={Math.abs(zoom - z) < 0.05}
+              aria-label={z < 1 ? `넓게 ${zoomLabel(z)}` : `${zoomLabel(z)} 확대`}
+              onClick={() => zoomTo(z)}
+            >
+              {zoomLabel(z)}
+            </button>
+          ))}
+          {lenses.length > 1 && (
+            <button type="button" class="cam-chip cam-lens" aria-label="렌즈 바꾸기" onClick={() => void switchLens()}>
+              렌즈 {lensIdx + 1}/{lenses.length}
+              {lensName(lenses[lensIdx]?.label ?? '') ? ` ${lensName(lenses[lensIdx].label)}` : ''}
+            </button>
+          )}
+        </div>
+      )}
       <div class="cam-bottom">
         <span class="cam-last">{lastUrl ? <img src={lastUrl} alt="방금 찍은 사진" /> : null}</span>
         <button class="cam-shutter" type="button" aria-label="찍기" onClick={shoot} disabled={state !== 'ready' || closing}>
@@ -404,7 +660,20 @@ export function LiveCamera(props: Props) {
           )}
         </span>
       </div>
-      <p class="cam-hint">누를 때마다 한 장씩 저장돼요</p>
+      <p class="cam-hint">
+        누를 때마다 한 장씩 저장 · 두 손가락으로 확대
+        <br />
+        {!range.hw && zoom > 1
+          ? '화면 확대는 사진이 작아져요 — 선명하게는 '
+          : range.min < 0.95
+            ? `더 넓게는 「${zoomLabel(range.min)}」, 그래도 모자라면 `
+            : lenses.length > 1
+              ? '더 넓게는 「렌즈」, 그래도 모자라면 '
+              : '더 넓게(0.5×)는 '}
+        <button class="link cam-app" type="button" onClick={openPhoneCamera} disabled={pending > 0 || failed > 0 || closing || state === 'opening'}>
+          휴대폰 카메라 앱으로
+        </button>
+      </p>
     </div>
   );
 }
