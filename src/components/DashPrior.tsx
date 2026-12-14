@@ -35,6 +35,9 @@ export function PriorPanel(props: { pid: string; view: ProjectView; onChanged():
           ))}
         </ul>
       )}
+      <p class="small muted" style="margin:8px 0 0">
+        지난 보고서 사진은 「서류·사진 올리기」에서 제목을 「지난 점검 3.1.1 …」처럼 항목 번호로 시작해 올리면 휴대폰 「지난번 지적」의 그 항목에 보여요(세움터 순서로 받기에는 안 들어가요).
+      </p>
       <button class="btn btn-secondary" type="button" data-testid="prior-edit" style="margin-top:8px" onClick={() => setEditing(true)}>
         {items.length ? '지난번 지적 고치기' : '지난번 지적 적기'}
       </button>

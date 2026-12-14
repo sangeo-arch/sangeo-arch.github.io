@@ -65,9 +65,9 @@ export async function putFile(url: string, headers: Record<string, string>, blob
 }
 
 /** 받기 주소에서 파일을 메모리로 받는다(디스크 캐시에 남기지 않게 no-store) */
-export async function fetchFile(url: string): Promise<Blob> {
+export async function fetchFile(url: string, timeoutMs = FILE_TIMEOUT_MS): Promise<Blob> {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), FILE_TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { cache: 'no-store', signal: ctl.signal });
     if (!res.ok) throw new StatusError(res.status, 'download');

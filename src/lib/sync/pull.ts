@@ -17,6 +17,7 @@ import { SYNC, serverKey } from './config';
 import { hashKey, sha256Hex } from './files';
 import { markVerified, putHash } from './localdb';
 import { refreshPrior } from './prior';
+import { refreshPriorDocsIfAny } from './priorDocs';
 
 /** 받을 수 없는 까닭(화면에 그대로 보여 줄 쉬운 말) */
 export class PullError extends Error {}
@@ -142,6 +143,6 @@ export async function pullProject(pid: string, onProgress?: (done: number, total
   }
   emitChange(pid);
   // 지난번 지적(글 몇 줄) — 기다리지 않는다
-  void refreshPrior(pid, 0);
+  void refreshPrior(pid, 0).then(() => refreshPriorDocsIfAny(pid, 0));
   return { projectId: pid, name: project.name, sheets: sheets.length, plans: plans.length };
 }

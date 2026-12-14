@@ -9,6 +9,7 @@ import { extFromMime, formatDate, formatDuration, photoFileName } from '../lib/n
 import { fileLocation, locationLabel, recordText } from '../lib/record';
 import { docCaption, groupBySeumteo, photoExt, seumteoCaption, seumteoFileName } from '../lib/seumteo';
 import { docPageName } from '../lib/docs';
+import { isPriorDoc, priorItemCodes } from '../lib/priorDocs';
 import { api, fetchFile } from '../lib/sync/api';
 import { isLoggedIn, logout, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
@@ -442,6 +443,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
   const { pid, view, urls } = props;
   const ctx = useCtx(view);
   const docs = view.docs ?? [];
+  const priorCodes = useMemo(() => new Set((view.prior?.items ?? []).flatMap(priorItemCodes)), [view.prior]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [onlyUntagged, setOnlyUntagged] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -648,6 +650,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
         onRemoveTag={removeTag}
         onView={(d, p, n) => setViewing({ kind: 'page', id: p.id, name: docPageName(d.title, n, extFromMime(p.mime, '')) })}
         onChanged={() => void props.onChanged()}
+        priorCodes={priorCodes}
       />
       {selected.size > 0 && (
         <div class="bottombar">
@@ -785,7 +788,8 @@ function orderEntries(view: ProjectView, ctx: Ctx): OrderEntry[] {
     const pin = ctx.pinOf.get(p.pinId);
     return { kind: 'photo', id: p.id, tags: p.tags, caption: pin ? seumteoCaption(pin, ctx.sheetName.get(pin.sheetId) ?? '') : '', ext: photoExt(p), uploaded: p.uploaded, thumb: thumbFile(p) };
   });
-  const pages = (view.docs ?? []).flatMap((d: ViewDoc) =>
+  // 「지난 점검 …」 자료(지난 보고서 사진)는 올해 사진이 아니므로 넣지 않는다(항목을 붙여도) — lib/priorDocs.ts
+  const pages = (view.docs ?? []).filter((d: ViewDoc) => !isPriorDoc(d.title)).flatMap((d: ViewDoc) =>
     d.pages.map((p: ViewDocPage): OrderEntry => ({ kind: 'page', id: p.id, tags: p.tags, caption: docCaption(d), ext: extFromMime(p.mime, ''), uploaded: p.uploaded, thumb: pageThumbFile(p) })),
   );
   return [...photos, ...pages];

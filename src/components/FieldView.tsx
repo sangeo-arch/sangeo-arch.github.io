@@ -7,10 +7,13 @@ import { nextPinNumber } from '../lib/numbering';
 import { isNoPlan, type Pin, type ProjectData } from '../lib/types';
 import { defaultPlace, locationLabel } from '../lib/record';
 import { localPrior, onPriorChange, refreshPrior } from '../lib/sync/prior';
+import { localPriorDocs, onPriorDocsChange, refreshPriorDocs, type PriorDoc } from '../lib/sync/priorDocs';
+import { priorItemCodes } from '../lib/priorDocs';
 import type { PriorItem, PriorList } from '../shared/sync-model';
 import { go } from '../hooks';
 import { PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
+import { PriorDocViewer } from './PriorDocViewer';
 import { BottomSheet, confirmDialog, toast } from './ui';
 
 type Mode = { kind: 'view' } | { kind: 'place' } | { kind: 'move'; pinId: string } | { kind: 'list' } | { kind: 'menu' } | { kind: 'prior' };
@@ -36,6 +39,25 @@ function usePrior(pid: string): PriorList | null {
   return prior;
 }
 
+/** 사무실에서 올린 「지난 점검 <번호>」 그림(이 휴대폰에 받아 둔 것 — 인터넷 없는 곳에서도 보임, 2026-12-14) */
+function usePriorDocs(pid: string, hasPrior: boolean): PriorDoc[] {
+  const [docs, setDocs] = useState<PriorDoc[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => localPriorDocs(pid).then((d) => alive && setDocs(d), () => {});
+    load();
+    const off = onPriorDocsChange(load);
+    // 지난번 지적이 있는 점검만(그림은 지적 줄 아래에만 보이고, 아직 서버에 없는 점검을 묻지 않게).
+    // 현장 화면을 열 때 물어본다(3분 안에 물었으면 건너뜀). 새로 생긴·바뀐 그림만 받는다. 「지난번 지적」 목록을 열 때 한 번 더(30초)
+    if (hasPrior) void refreshPriorDocs(pid, 3 * 60_000).then(load);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [pid, hasPrior]);
+  return docs;
+}
+
 export function FieldView(props: { data: ProjectData; sheetParam: string | null; pinParam: string | null }) {
   const { data } = props;
   const { project, sheets, pins, photos, audios } = data;
@@ -50,6 +72,16 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   const prior = usePrior(project.id);
   // 「지난번 지적」을 눌러 기록할 곳을 고르는 중(층을 바꿔도 이어짐)
   const [pendingPrior, setPendingPrior] = useState<PriorItem | null>(null);
+  const priorDocs = usePriorDocs(project.id, !!prior && prior.items.length > 0);
+  // 「지난 점검 사진 보기」로 보고 있는 지적
+  const [priorShow, setPriorShow] = useState<PriorItem | null>(null);
+  useEffect(() => {
+    if (mode.kind === 'prior') void refreshPriorDocs(project.id, 30_000);
+  }, [mode.kind, project.id]);
+  const docsFor = (it: PriorItem) => {
+    const codes = priorItemCodes(it);
+    return priorDocs.filter((d) => codes.includes(d.code));
+  };
 
   useEffect(() => {
     setOpenPinId(props.pinParam);
@@ -387,10 +419,12 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         <BottomSheet title={`지난번 지적 ${prior.items.length}개`} onClose={() => setMode({ kind: 'view' })}>
           <p class="field-note" style="margin-top:0">
             누르면 그 지적을 기록할 곳을 골라요. 사무실에서 고른 세움터 항목이 기록 사진에 저절로 붙어요.
+            {prior.items.some((it) => docsFor(it).length > 0) && ' 「지난 점검 사진 보기」로 지난 보고서의 사진·위치를 볼 수 있어요.'}
           </p>
           <ul class="list">
             {prior.items.map((it) => {
               const n = priorPins(it.id);
+              const shown = docsFor(it);
               return (
                 <li key={it.id}>
                   <button
@@ -411,11 +445,30 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
                     </span>
                     <span class="go">기록하기 ›</span>
                   </button>
+                  {shown.length > 0 && (
+                    <button class="link prior-photos" type="button" data-testid="prior-photos" onClick={() => setPriorShow(it)}>
+                      지난 점검 사진 보기 ›
+                    </button>
+                  )}
                 </li>
               );
             })}
           </ul>
         </BottomSheet>
+      )}
+
+      {priorShow && (
+        <PriorDocViewer
+          pid={project.id}
+          title={priorLine(priorShow)}
+          docs={docsFor(priorShow)}
+          onClose={() => setPriorShow(null)}
+          onRecord={() => {
+            setPendingPrior(priorShow);
+            setPriorShow(null);
+            setMode(noPlan ? { kind: 'view' } : { kind: 'place' });
+          }}
+        />
       )}
 
       {mode.kind === 'menu' && (

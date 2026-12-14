@@ -8,6 +8,7 @@ import { importProjectPackage } from '../lib/pkg';
 import { isLoggedIn, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
 import { forgetProject } from '../lib/sync/localdb';
+import { forgetPriorDocs } from '../lib/sync/priorDocs';
 import { deleteFromPhoneOnly, kick, onSyncChange, projectSyncSummary, summaryLine, type SyncSummary } from '../lib/sync/uploader';
 import type { Project } from '../lib/types';
 import { go, useRoute } from '../hooks';
@@ -267,6 +268,7 @@ function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; 
                   if (!ok) return;
                   await deleteProject(project.id);
                   await forgetProject(project.id);
+                  await forgetPriorDocs(project.id);
                   toast('지웠어요');
                   if (only) go('/');
                 }}
@@ -290,6 +292,7 @@ function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; 
                   if (ok) {
                     await deleteProject(project.id);
                     await forgetProject(project.id);
+                    await forgetPriorDocs(project.id);
                     toast('지웠어요');
                     if (only) go('/');
                   }

@@ -359,3 +359,20 @@ label.field > span, .group-label { font-size: 16px; }
 .save-state { margin: 20px 0 0; padding: 12px; border-radius: var(--r-btn); background: var(--paper-2); color: var(--ink); font-size: 16px; line-height: 1.5; }
 .save-state.saving { color: var(--ink-2); }
 .save-state.failed { color: var(--danger); font-weight: 600; }
+
+/* ── 지난 점검 사진 보기(2026-12-14) — 「지난번 지적」 줄 아래 링크 → 세로로 긴 그림(지난 보고서 의견·위치·현황사진). 두 손가락 확대는 브라우저에 맡김 ── */
+.list .prior-photos { display: flex; align-items: center; min-height: 44px; margin: 0 0 8px 16px; padding: 0 4px; font-size: 16px; }
+.prior-viewer { position: fixed; inset: 0; z-index: 60; background: var(--paper); display: flex; flex-direction: column; }
+.prior-viewer .pv-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: calc(8px + var(--safe-t)) 16px 8px; border-bottom: 1px solid var(--line); }
+.prior-viewer .pv-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; color: var(--brand); line-height: 1.4; }
+.prior-viewer .pv-close { flex: none; min-height: 44px; }
+.prior-viewer { touch-action: pan-x pan-y; }
+.prior-viewer .pv-zoom { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.prior-viewer .pv-zoom-label { flex: 1; min-width: 0; font-size: 15px; color: var(--ink-2); }
+.prior-viewer .pv-zoom-btn { flex: none; min-width: 56px; min-height: 44px; font-size: 20px; }
+.prior-viewer .pv-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 8px; touch-action: pan-x pan-y; }
+.prior-viewer .pv-hint { margin: 0 8px 12px; font-size: 15px; color: var(--ink-2); }
+.prior-viewer .pv-img { display: block; width: 100%; height: auto; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.prior-viewer .pv-missing { margin: 0 8px 12px; padding: 12px; border-radius: var(--r-btn); background: var(--paper-2); font-size: 16px; }
+.prior-viewer .pv-foot { flex: none; padding: 8px 16px calc(12px + var(--safe-b)); border-top: 1px solid var(--line); }
+.prior-viewer .pv-foot .btn { width: 100%; min-height: 48px; }

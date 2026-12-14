@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { defaultPages, docFileName, findSameDoc, pickedKind, prepareDoc, titleFromName, uploadDoc, uploadErrorText, type PickedKind, type PreparedDoc } from '../lib/docs';
 import { pdfPreview } from '../lib/images';
+import { isPriorDoc, priorDocCode } from '../lib/priorDocs';
 import { api, fetchFile } from '../lib/sync/api';
 import { sha256Hex } from '../lib/sync/files';
 import { DOC_METHODS, DOC_PAGES_MAX, DOC_TITLE_MAX, MAX_BYTES, type DocMethod, type ViewDoc, type ViewDocPage } from '../shared/sync-model';
@@ -247,6 +248,13 @@ export function DocUploadButton(props: { pid: string; docs: ViewDoc[]; trashDocs
 }
 
 /** 「사진에 항목 붙이기」 아래: 사무실에서 올린 자료(쪽마다 현장 사진처럼 골라 항목을 붙임) */
+/** 지난 점검 자료가 휴대폰 어디에 보이는지(안 보이면 왜인지) */
+function priorNote(code: string | null, priorCodes: ReadonlySet<string>): string {
+  if (!code) return '제목에 항목 번호(예: 3.1.1)가 없어 휴대폰에는 안 보여요. ';
+  if (!priorCodes.has(code)) return `「지난번 지적」에 ${code} 항목 줄이 없어 휴대폰에는 아직 안 보여요(그 줄을 더하면 보여요). `;
+  return `휴대폰 「지난번 지적」 ${code} 항목에 보여요. `;
+}
+
 export function DocsSection(props: {
   pid: string;
   docs: ViewDoc[];
@@ -257,6 +265,8 @@ export function DocsSection(props: {
   onRemoveTag(id: string, tag: string): void;
   onView(doc: ViewDoc, page: ViewDocPage, n: number): void;
   onChanged(): void;
+  /** 「지난번 지적」 줄에 붙은 항목 번호(지난 점검 자료가 휴대폰에 보일지 알려 주려고) */
+  priorCodes: ReadonlySet<string>;
 }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<ViewDoc | null>(null);
@@ -286,6 +296,12 @@ export function DocsSection(props: {
               <h3>
                 {d.title} <span class="cap num">{methodLabel(d.method)} · {d.pages.length}쪽</span>
               </h3>
+              {isPriorDoc(d.title) && (
+                <p class="small muted" style="margin:0" data-testid="dash-doc-prior">
+                  {priorNote(priorDocCode(d.title), props.priorCodes)}
+                  지난 점검 자료라 세움터 순서로 받기에는 안 들어가요.
+                </p>
+              )}
               <div class="link-row">
                 {d.file && d.fileUp && (
                   <button class="link" type="button" onClick={() => download(d)}>

@@ -14,6 +14,7 @@ import { SYNC, serverKey } from './config';
 import { getHashes, hashOf, isVerified, knownHash, localFiles, sendable, type LocalFile } from './files';
 import { AuthError, NetError, StatusError } from './http';
 import { forgetProject, getState, markVerified, setFieldSynced, unmarkVerified, verifiedFiles } from './localdb';
+import { forgetPriorDocs, refreshPriorDocsIfAny } from './priorDocs';
 import { refreshPrior } from './prior';
 
 /** 서버와 말하는 부분(시험에서 바꿔 끼움) */
@@ -266,6 +267,7 @@ export async function deleteFromPhoneOnly(pid: string, client: SyncClient = http
     // 확인하는 사이에 새 기록·사진이 생겼으면 지우지 않는다(확인과 지우기를 한 거래로 — 다른 탭에서 고쳐도)
     if (!(await deleteProject(pid, { ifUpdatedAt: r.startedAt }))) return { deleted: false, reason: 'changed' };
     await forgetProject(pid);
+    await forgetPriorDocs(pid);
     return { deleted: true };
   });
 }
@@ -416,7 +418,7 @@ async function runAll() {
       failedAt.delete(p.id);
       // 사무실 화면에서 적은 지난번 지적도 받아 둔다(10분에 한 번까지, 오류는 무시). 기다리지 않는다 —
       // 느린 연결에서 다음 점검의 사진 올리기가 밀리지 않게(같은 점검은 동시에 두 번 묻지 않음, 2026-12-11 2차 검토)
-      void refreshPrior(p.id, 10 * 60_000);
+      void refreshPrior(p.id, 10 * 60_000).then(() => refreshPriorDocsIfAny(p.id, 10 * 60_000));
     } catch (e) {
       if (e instanceof AuthError) throw e;
       // 이 점검만 서버가 받지 않음(모양 틀림 등) → 바뀔 때까지 건너뛰고 다른 점검은 계속
