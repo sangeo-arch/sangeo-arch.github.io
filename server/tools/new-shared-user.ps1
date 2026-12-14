@@ -203,18 +203,18 @@ try {
         }
         if ($cut -eq 'NotAuthorizedException') {
           $probe = $null
-          Write-Host "  통과  로그아웃 전에 들어가 둔 기기(흉내)가 끊김 — $cut ($msg)" -ForegroundColor Green
+          Write-Host "  통과  로그아웃 전에 들어가 둔 기기(흉내)가 끊김: $cut ($msg)" -ForegroundColor Green
         } elseif ($cut -eq '아직 갱신됨') {
           # 로그아웃 명령은 됐다는데 들어가 있던 기기가 그대로 — 성공이라고 하지 않는다
-          Write-Host "  실패  로그아웃 전에 들어가 둔 기기(흉내)가 끊기지 않음 — 10초 넘게 갱신됨" -ForegroundColor Red
+          Write-Host "  실패  로그아웃 전에 들어가 둔 기기(흉내)가 끊기지 않음: 10초 넘게 갱신됨" -ForegroundColor Red
           throw $signOutFail
         } else {
           $probeOk = $false
-          Write-Host "  실패  끊겼는지 확인하지 못함 — $cut" -ForegroundColor Red
+          Write-Host "  실패  끊겼는지 확인하지 못함: $cut" -ForegroundColor Red
         }
       } else {
         $probeOk = $false
-        Write-Host "  실패  끊김 확인 준비 — $why" -ForegroundColor Red
+        Write-Host "  실패  끊김 확인 준비: $why" -ForegroundColor Red
       }
     }
   }
@@ -227,7 +227,7 @@ try {
     # 이 서버에 아이디가 여럿이면, 다른 아이디로 들어가 있는 기기는 그대로다(개수만 읽음 — 아이디 이름은 안 읽음)
     $n = aws cognito-idp list-users --user-pool-id $pool --region $region --query 'length(Users)' --output text
     if ($LASTEXITCODE -eq 0 -and "$n" -match '^\d+$' -and [int]$n -gt 1) {
-      Write-Host "  알림  이 서버의 아이디 $n 개 — 다른 아이디로 들어가 있는 기기는 그대로" -ForegroundColor Yellow
+      Write-Host "  알림  이 서버의 아이디 $n 개: 다른 아이디로 들어가 있는 기기는 그대로" -ForegroundColor Yellow
       $more += "`n`n※ 이 서버에는 아이디가 $n개 있습니다. 다른 아이디로 들어가 있는 기기는 로그아웃되지 않았습니다. 쓰지 않는 아이디는 정리해 주세요(Claude 에게 부탁)."
     }
     if ($probeWanted) { $more += "`n`n확인을 누르면 서버 확인이 이어서 돌아갑니다(1분쯤)." }
