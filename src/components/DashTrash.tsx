@@ -6,17 +6,21 @@ import { useEffect, useState } from 'preact/hooks';
 import { go } from '../hooks';
 import { listPath } from '../lib/classify';
 import { formatDate, formatDateTime } from '../lib/naming';
+import { isUnplaced } from '../lib/officePhotos';
 import { locationLabel } from '../lib/record';
 import { api } from '../lib/sync/api';
 import { DOC_METHODS, type ProjectListItem, type ProjectView, type ViewDoc, type ViewPhoto, type WirePin } from '../shared/sync-model';
 import { confirmDialog, runBusy, toast } from './ui';
+
+/** 「3. 방화문」 · 자리 없는 기록은 「층 사진」 */
+const recordName = (p: WirePin) => (isUnplaced(p) ? locationLabel(p) || '층 사진' : `${p.number}. ${locationLabel(p) || '(위치 이름 없음)'}`);
 
 const KEEP = '휴지통에서 언제든 되살릴 수 있어요. 휴대폰에 있는 기록은 그대로예요.';
 
 /** 기록 하나를 휴지통으로 */
 export async function trashPin(pid: string, pin: WirePin, photos: number): Promise<boolean> {
   const ok = await confirmDialog({
-    title: `「${pin.number}. ${locationLabel(pin) || '위치 이름 없음'}」 기록을 지울까요?`,
+    title: `「${recordName(pin)}」 기록을 지울까요?`,
     message: `${photos ? `사진 ${photos}장도 함께 휴지통으로 가요. ` : ''}${KEEP}`,
     confirmLabel: '휴지통으로',
     danger: true,
@@ -85,7 +89,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
             {pins.map((p) => (
               <li key={p.id} class="dash-trash-row">
                 <span>
-                  {props.sheetName.get(p.sheetId) ?? ''} {p.number}. {locationLabel(p) || '(위치 이름 없음)'}
+                  {props.sheetName.get(p.sheetId) ?? ''} {recordName(p)}
                   {p.photos ? <span class="cap num"> · 사진 {p.photos}장</span> : null}
                   <span class="cap"> · {formatDateTime(p.hiddenAt)} 지움</span>
                   {p.newPhotos ? (
@@ -104,7 +108,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
               return (
                 <li key={p.id} class="dash-trash-row">
                   <span>
-                    사진 · {pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${pin.number}. ${locationLabel(pin)}` : ''}
+                    사진 · {pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${recordName(pin)}` : ''}
                     <span class="cap"> · {formatDateTime(p.hiddenAt)} 지움</span>
                   </span>
                   <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore('photo', p.id)}>

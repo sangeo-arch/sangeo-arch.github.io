@@ -105,3 +105,63 @@
 .dash-check-edit { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .dash-check-edit .field { flex: 1 1 220px; margin-bottom: 8px; }
 .dash-check-edit .link { min-height: 52px; }
+
+/* 층별로 보기 (2026-12-15) — 왼쪽 층 · 가운데 도면 · 오른쪽 사진. 좁으면 위아래로 */
+.dash-tabs { flex-wrap: wrap; overflow: visible; }
+.dash-office { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; }
+.dash-office .dash-item-head, .dash-office h2 { margin-top: 0; }
+.dash-floors { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.dash-floors button {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; cursor: pointer; text-align: left;
+}
+.dash-floors button[aria-pressed="true"] { background: var(--paper-2); border: 2px solid var(--brand); padding: 0 13px; color: var(--brand); font-weight: 700; }
+.dash-floors .cnt { font-size: 16px; font-weight: 400; color: var(--ink-2); white-space: nowrap; }
+.dash-floors .cnt.none { color: var(--danger); font-weight: 600; }
+.dash .dash-plan { margin: 0; min-height: 240px; max-height: 70vh; aspect-ratio: 4 / 3; }
+.dash-plan .pin.selected { width: 52px; height: 52px; margin: -26px 0 0 -26px; background: var(--danger); color: #fff; border-color: #fff; font-size: 20px; box-shadow: 0 0 0 3px var(--danger); z-index: 1; }
+.dash-pin-card { margin-top: 12px; padding: 12px 16px; border: 2px solid var(--danger); border-radius: var(--r-btn); background: var(--surface); }
+.dash-pin-card p { margin: 0; }
+.dash-pin-card .t { font-size: 18px; font-weight: 700; }
+.dash-pin-card .dash-memo { margin-top: 4px; }
+.dash-group { margin: 0 0 16px; padding: 12px 16px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
+.dash-group.hot { border: 2px solid var(--danger); padding: 11px 15px 15px; }
+.dash-hot-label { display: inline-block; margin-left: 8px; color: var(--danger); font-size: 15px; font-weight: 700; }
+.dash-group .link-row { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.dash-group .link { min-height: 44px; }
+.dash-floor-photos { min-width: 0; }
+.dash-floor-plan { min-width: 0; }
+.dash-floor-photos .dash-thumbs { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.dash-moved { margin-top: 16px; }
+.dash-moved .link-row { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.dash-floor-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.dash-floor-pick .btn { justify-content: space-between; white-space: normal; text-align: left; }
+.dash-bar .inner { max-width: 1000px; flex-wrap: wrap; }
+.dash-bar .inner > .btn-primary { flex: 0 1 auto; }
+.dash-bar .hint { flex: 1 1 200px; }
+.dash-bar-space { height: 24px; }
+.dash-bundle-floor { margin-top: 4px; }
+.dash-not-yet { margin-left: 12px; color: var(--danger); font-size: 16px; font-weight: 600; }
+.dash .dash-small-thumbs { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); margin-top: 12px; }
+.dash-small-thumbs .thumb .cap { position: absolute; inset: 4px; overflow: hidden; word-break: break-all; text-align: left; }
+.dash-local-photo { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; border-radius: var(--r-btn); }
+.dash-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 12px; }
+.dash-compare figure { margin: 0; min-width: 0; }
+.dash-compare figcaption { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+.dash-mini-plan { position: relative; width: fit-content; max-width: 100%; border: 1px solid var(--line); border-radius: var(--r-btn); overflow: hidden; background: #fff; }
+.dash-mini-plan img { display: block; max-width: 100%; max-height: 420px; width: auto; height: auto; }
+.dash-mini-plan .pin { background: var(--danger); }
+@media (max-width: 600px) {
+  .dash-bar .inner > .btn { flex: 1 1 45%; padding: 0 8px; }
+  .dash-bar .inner > .btn-primary { flex: 1 1 100%; order: 3; }
+  .dash-bar .hint { flex: 1 1 100%; }
+  .dash-bar-space { height: 140px; }
+  .dash-tools .btn { width: 100%; }
+}
+@media (min-width: 1000px) {
+  .dash-office { grid-template-columns: 168px minmax(0, 1fr) minmax(340px, 0.8fr); gap: 24px; align-items: start; }
+  .dash-floors { flex-direction: column; overflow: visible; }
+  .dash-floor-plan { position: sticky; top: 16px; }
+  .dash .dash-plan { min-height: 320px; max-height: calc(100vh - 200px); }
+  .dash-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+}

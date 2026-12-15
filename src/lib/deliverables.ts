@@ -11,7 +11,7 @@ import { buildDocx, type DocxImage, type DocxInput } from './docx';
 import { buildHwpx } from './hwpx';
 import { renderPinnedPlan, resizeToJpeg } from './images';
 import { formatDate, projectFileStem } from './naming';
-import { buildCsv, buildReport, type ReportSheet } from './report';
+import { buildCsv, buildReport, rowNumber, type ReportSheet } from './report';
 import { isNoPlan, type ProjectData } from './types';
 import { locationLabel, recordText } from './record';
 import { buildStoredZip, type ZipInput } from './zip';
@@ -31,7 +31,7 @@ export function deliverableNames(data: ProjectData) {
 }
 
 function pinMarks(rs: ReportSheet) {
-  return rs.rows.map((r) => ({ number: r.pin.number, x: r.pin.x, y: r.pin.y }));
+  return rs.rows.filter((r) => !r.unplaced).map((r) => ({ number: r.pin.number, label: r.label, x: r.pin.x, y: r.pin.y }));
 }
 
 export async function buildPlanImages(report: ReportSheet[], onProgress?: Progress): Promise<ZipInput[]> {
@@ -117,17 +117,17 @@ export async function buildReportDoc(data: ProjectData, fullReport: ReportSheet[
         onProgress?.('보고서 문서 만드는 중', ++done, totalPhotos);
       }
       rows.push({
-        number: String(r.pin.number),
+        number: rowNumber(r),
         location: locationLabel(r.pin),
         // 메모 + 잰 값 + 확인 방법(직접이 아니면) + 위치 낱말
         memo: recordText(r.pin),
-        fileNames: r.photos.map((p) => (noPreview.includes(p.fileName) ? `${p.fileName} (미리보기 없음 — 원본 사진 폴더에서 확인)` : p.fileName)),
+        fileNames: r.photos.map((p) => (noPreview.includes(p.fileName) ? `${p.fileName} (${p.photo.blob.size ? '미리보기 없음 — 원본 사진 폴더에서 확인' : '사진 파일을 받지 못함'})` : p.fileName)),
         images,
       });
     }
     sections.push({ title: rs.sheet.name, plan, rows });
   }
-  const pinCount = report.reduce((s, rs) => s + rs.rows.length, 0);
+  const pinCount = report.reduce((s, rs) => s + rs.rows.filter((r) => !r.unplaced).length, 0);
   const photoCount = totalPhotos - report.length;
   return {
     title: `${data.project.name} 정기 점검 기록`,

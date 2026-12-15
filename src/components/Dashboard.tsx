@@ -1,15 +1,16 @@
 /**
- * 사무실 PC 화면(같은 앱 주소, 들어가면 봄) — P1 점검 목록 · P2 사진에 세움터 항목 붙이기 · P3 세움터 순서로 받기 · P4 녹음 듣기.
+ * 사무실 PC 화면(같은 앱 주소, 들어가면 봄) — 점검 목록 · 층별로 보기(DashFloor) · 사진에 세움터 항목 붙이기 · 세움터 순서로 받기 · 건물 정보·서류.
  * 서버에서 받은 사진·녹음은 메모리에만 둔다(받기 주소는 15분, 저장 안 함). 직접 받은 파일만 내려받기 폴더에 남는다.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { go } from '../hooks';
 import { copyTable } from '../lib/browser';
-import { extFromMime, formatDate, formatDuration, photoFileName } from '../lib/naming';
-import { fileLocation, locationLabel, recordText } from '../lib/record';
-import { docCaption, groupBySeumteo, photoExt, seumteoCaption, seumteoFileName } from '../lib/seumteo';
+import { extFromMime, formatDate } from '../lib/naming';
+import { officeFloors, orderEntries, photoPlaces, type OrderEntry, type PinGroup } from '../lib/officePhotos';
+import { locationLabel, recordText } from '../lib/record';
+import { groupBySeumteo, seumteoFileName } from '../lib/seumteo';
 import { docPageName } from '../lib/docs';
-import { isPriorDoc, priorItemCodes } from '../lib/priorDocs';
+import { priorItemCodes } from '../lib/priorDocs';
 import { api, fetchFile } from '../lib/sync/api';
 import { isLoggedIn, logout, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
@@ -18,8 +19,6 @@ import { EMPTY_FILTER, NO_DATE, applyFilter, countWithout, facet, filterQuery, i
 import {
   SEUMTEO_GROUPS,
   STAGES,
-  TAGS_MAX,
-  byTaken,
   stageLabel,
   stageOf,
   tagCode,
@@ -29,19 +28,17 @@ import {
   type ProjectView,
   type SeumteoItem,
   type Stage,
-  type ViewAudio,
-  type ViewDoc,
-  type ViewDocPage,
-  type ViewPhoto,
   type WirePin,
 } from '../shared/sync-model';
 import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, isTouchOnly, runBusy, toast } from './ui';
 import { BuildingPanel } from './DashBuilding';
 import { ListTrash, ProjectTrash, trashPhoto, trashPin } from './DashTrash';
 import { DocUploadButton, DocsSection } from './DashDocs';
+import { FloorTab, Thumb } from './DashFloor';
+import { AudioPlay, BigPhoto } from './DashParts';
 import { PriorPanel } from './DashPrior';
 import { CheckPanel } from './DashCheck';
-import { fetchUrls, pageThumbFile, saveBlob, thumbFile, ukey, type UrlMap } from './dashUtil';
+import { fetchUrls, pageThumbFile, patchTags, saveBlob, thumbFile, ukey, type UrlMap } from './dashUtil';
 import './dashboard.css';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
@@ -310,6 +307,14 @@ async function copyText(text: string) {
   }
 }
 
+type DashTab = 'floor' | 'tag' | 'order' | 'info';
+const TABS: { key: DashTab; label: string }[] = [
+  { key: 'floor', label: '층별로 보기' },
+  { key: 'tag', label: '사진에 항목 붙이기' },
+  { key: 'order', label: '세움터 순서로 받기' },
+  { key: 'info', label: '건물 정보·서류' },
+];
+
 // ── 점검 하나 ────────────────────────────────────────────
 export function DashProject(props: { pid: string }) {
   const loggedIn = useLoggedIn();
@@ -318,7 +323,7 @@ export function DashProject(props: { pid: string }) {
   const [urls, setUrls] = useState<UrlMap>(new Map());
   const urlsRef = useRef<UrlMap>(new Map());
   const urlsAt = useRef(0);
-  const [tab, setTab] = useState<'tag' | 'order'>('tag');
+  const [tab, setTab] = useState<DashTab>('floor');
 
   const refresh = useCallback(
     async (opts: { quiet?: boolean; urls?: boolean } = {}) => {
@@ -368,39 +373,50 @@ export function DashProject(props: { pid: string }) {
       {view && !view.project && <p class="empty">서버에 없는 점검이에요.</p>}
       {view?.project && (
         <>
-          <h1>{view.project.name || '(이름 없음)'}</h1>
-          <p class="dash-sub num">
-            {formatDate(view.project.date)} · 사진 {view.counts.photosUp}/{view.counts.photos}
-          </p>
-          <StagePicker
-            pid={pid}
-            stage={stageOf(view.project.stage)}
-            onChanged={(s) =>
-              setLoad((l) => (l.state === 'ok' && l.data.project ? { state: 'ok', data: { ...l.data, project: { ...l.data.project, stage: s, stageAt: Date.now() } } } : l))
-            }
-          />
-          <BuildingPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />
-          {/* 지난번 지적·받을 서류는 이 칸을 아는 서버(2026-12-11~)일 때만 */}
-          {view.prior !== undefined && <PriorPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
-          {view.check !== undefined && <CheckPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
-          <div class="tabs" role="tablist" style="padding-left:0;padding-right:0">
-            <button class="tab" role="tab" type="button" aria-selected={tab === 'tag'} onClick={() => setTab('tag')}>
-              사진에 항목 붙이기
-            </button>
-            <button
-              class="tab"
-              role="tab"
-              type="button"
-              aria-selected={tab === 'order'}
-              onClick={() => {
-                setTab('order');
-                refresh({ quiet: true });
-              }}
-            >
-              세움터 순서로 받기
-            </button>
+          <div class="dash-head">
+            <div>
+              <h1>{view.project.name || '(이름 없음)'}</h1>
+              <p class="dash-sub num">
+                {formatDate(view.project.date)} · 사진 {view.counts.photosUp}/{view.counts.photos}
+              </p>
+            </div>
+            <StagePicker
+              pid={pid}
+              stage={stageOf(view.project.stage)}
+              onChanged={(s) =>
+                setLoad((l) => (l.state === 'ok' && l.data.project ? { state: 'ok', data: { ...l.data, project: { ...l.data.project, stage: s, stageAt: Date.now() } } } : l))
+              }
+            />
           </div>
-          {tab === 'tag' ? <TagTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} /> : <OrderTab pid={pid} view={view} urls={urls} />}
+          <div class="tabs dash-tabs" role="tablist" style="padding-left:0;padding-right:0">
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                class="tab"
+                role="tab"
+                type="button"
+                aria-selected={tab === t.key}
+                onClick={() => {
+                  setTab(t.key);
+                  // 다른 탭에서 바꾼 것·그사이 올라온 사진이 보이게
+                  if (t.key !== tab) refresh({ quiet: true });
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          {tab === 'floor' && <FloorTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} />}
+          {tab === 'tag' && <TagTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} />}
+          {tab === 'order' && <OrderTab pid={pid} view={view} urls={urls} />}
+          {tab === 'info' && (
+            <div style="margin-top:16px">
+              <BuildingPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />
+              {/* 지난번 지적·받을 서류는 이 칸을 아는 서버(2026-12-11~)일 때만 */}
+              {view.prior !== undefined && <PriorPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
+              {view.check !== undefined && <CheckPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
+            </div>
+          )}
           <ProjectTrash pid={pid} view={view} sheetName={new Map(view.sheets.map((s) => [s.id, s.name]))} onChanged={() => refresh({ quiet: true })} />
         </>
       )}
@@ -408,41 +424,14 @@ export function DashProject(props: { pid: string }) {
   );
 }
 
-interface Ctx {
-  sheetName: Map<string, string>;
-  pinOf: Map<string, WirePin>;
-  /** 그 기록 안에서 몇 번째 사진인지(1부터) */
-  indexInPin: Map<string, number>;
-}
-function useCtx(view: ProjectView): Ctx {
-  return useMemo(() => {
-    const sheetName = new Map(view.sheets.map((s) => [s.id, s.name]));
-    const pinOf = new Map(view.pins.map((p) => [p.id, p]));
-    const indexInPin = new Map<string, number>();
-    const seen = new Map<string, number>();
-    // 휴지통에 간 사진도 번호를 차지한다(지워도 뒤 사진 번호·파일 이름이 휴대폰·PC 표와 같게)
-    for (const ph of [...view.photos, ...(view.trash?.photos ?? [])].sort(byTaken)) {
-      const n = (seen.get(ph.pinId) ?? 0) + 1;
-      seen.set(ph.pinId, n);
-      indexInPin.set(ph.id, n);
-    }
-    return { sheetName, pinOf, indexInPin };
-  }, [view]);
-}
-
-/** 크게 볼 때·받을 때 이름: 1층_03_남자화장실천장_1.jpg (지금 앱의 사진 이름 규칙) */
-function plainName(ctx: Ctx, p: ViewPhoto): string {
-  const pin = ctx.pinOf.get(p.pinId);
-  return photoFileName(ctx.sheetName.get(pin?.sheetId ?? '') ?? '', pin?.number ?? 0, pin ? fileLocation(pin) : '', ctx.indexInPin.get(p.id) ?? 1, photoExt(p));
-}
-
 // ── P2 사진에 항목 붙이기 ────────────────────────────────
 type Viewing = { kind: 'photo' | 'page'; id: string; name: string };
 
 function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged(): void | Promise<void> }) {
   const { pid, view, urls } = props;
-  const ctx = useCtx(view);
   const docs = view.docs ?? [];
+  const floors = useMemo(() => officeFloors(view), [view]);
+  const names = useMemo(() => photoPlaces(view, floors), [view, floors]);
   const priorCodes = useMemo(() => new Set((view.prior?.items ?? []).flatMap(priorItemCodes)), [view.prior]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [onlyUntagged, setOnlyUntagged] = useState(false);
@@ -462,23 +451,12 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
       return n;
     });
 
-  const patch = async (body: { add?: { photoId: string; tag: string }[]; remove?: { photoId: string; tag: string }[] }) => {
-    const list = [...(body.add ?? []).map((x) => ({ ...x, op: 'add' as const })), ...(body.remove ?? []).map((x) => ({ ...x, op: 'remove' as const }))];
-    for (let i = 0; i < list.length; i += TAGS_MAX) {
-      const part = list.slice(i, i + TAGS_MAX);
-      await api.tags(pid, {
-        add: part.filter((x) => x.op === 'add').map(({ photoId, tag }) => ({ photoId, tag })),
-        remove: part.filter((x) => x.op === 'remove').map(({ photoId, tag }) => ({ photoId, tag })),
-      });
-    }
-  };
-
   const addItem = async (item: SeumteoItem) => {
     const tag = tagOf(item);
     const ids = [...selected];
     setPicking(false);
     const ok = await runBusy('항목 붙이는 중', async () => {
-      await patch({ add: ids.map((photoId) => ({ photoId, tag })) });
+      await patchTags(pid, { add: ids.map((photoId) => ({ photoId, tag })) });
       return true;
     });
     if (!ok) return;
@@ -491,7 +469,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
     const ok = await confirmDialog({ title: `이 사진에서 「${tag}」을 뺄까요?`, message: '사진은 그대로 있어요. 항목만 빠져요.', confirmLabel: '이 항목 빼기' });
     if (!ok) return;
     const done = await runBusy('항목 빼는 중', async () => {
-      await patch({ remove: [{ photoId: id, tag }] });
+      await patchTags(pid, { remove: [{ photoId: id, tag }] });
       return true;
     });
     if (done) {
@@ -513,7 +491,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
     });
     if (!ok) return;
     const done = await runBusy('항목 빼는 중', async () => {
-      await patch({ remove: ops });
+      await patchTags(pid, { remove: ops });
       return true;
     });
     if (done) {
@@ -530,11 +508,8 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
     requestAnimationFrame(() => document.getElementById(`doc-${firstDocId}`)?.scrollIntoView({ block: 'start' }));
   };
 
-  const photosOf = (pinId: string) => view.photos.filter((p) => p.pinId === pinId && (!onlyUntagged || p.tags.length === 0));
-  const audiosOf = (pinId: string) => view.audios.filter((a) => a.pinId === pinId);
-  const sections = view.sheets
-    .map((s) => ({ sheet: s, pins: view.pins.filter((p) => p.sheetId === s.id && (photosOf(p.id).length > 0 || (!onlyUntagged && audiosOf(p.id).length > 0))) }))
-    .filter((x) => x.pins.length > 0);
+  const shownOf = (g: PinGroup) => g.photos.filter((p) => !onlyUntagged || p.tags.length === 0);
+  const sections = floors.map((f) => ({ sheet: f.sheet, groups: f.groups.filter((g) => shownOf(g).length > 0 || (!onlyUntagged && g.audios.length > 0)) })).filter((x) => x.groups.length > 0);
   const docsShown = docs.some((d) => d.pages.some((p) => !onlyUntagged || p.tags.length === 0));
 
   return (
@@ -555,24 +530,24 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
         항목 없는 사진만
       </label>
       {sections.length === 0 && !docsShown && <p class="empty">{onlyUntagged ? '항목 없는 사진이 없어요.' : '아직 올라온 기록이 없어요.'}</p>}
-      {sections.map(({ sheet, pins }) => (
+      {sections.map(({ sheet, groups }) => (
         <section key={sheet.id}>
           <h2>{sheet.name}</h2>
-          {pins.map((pin) => {
+          {groups.map((g) => {
+            const { pin, audios: auds } = g;
             const text = recordText(pin);
-            const auds = audiosOf(pin.id);
+            // 휴지통에 간 사진도 번호를 차지한다(지워도 뒤 사진 번호가 받을 이름과 같게)
+            const nth = (id: string) => Number(names.get(id)?.name.match(/_(\d+)\.[^.]*$/)?.[1] ?? 0);
             const priorOn = !!pin.prior?.tags.length && view.photos.some((p) => p.pinId === pin.id && pin.prior!.tags.some((t) => p.tags.includes(t)));
             return (
               <div class="dash-pin" key={pin.id} data-testid="dash-pin">
                 <div class="dash-pin-head">
-                  <h3>
-                    {pin.number}. {locationLabel(pin) || '(위치 이름 없음)'}
-                  </h3>
+                  <h3>{g.placed ? `${g.label}. ${locationLabel(pin) || '(위치 이름 없음)'}` : g.title}</h3>
                   <button
                     class="link danger"
                     type="button"
                     onClick={async () => {
-                      if (await trashPin(pid, pin, view.photos.filter((p) => p.pinId === pin.id).length)) props.onChanged();
+                      if (await trashPin(pid, pin, g.photos.length)) props.onChanged();
                     }}
                   >
                     이 기록 지우기
@@ -597,15 +572,15 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
                   </div>
                 )}
                 <div class="thumbs dash-thumbs">
-                  {photosOf(pin.id).map((p) => {
+                  {shownOf(g).map((p) => {
                     const f = thumbFile(p);
                     const src = f ? urls.get(ukey(f.kind, f.id)) : null;
                     const sel = selected.has(p.id);
                     return (
                       <div class="dash-photo" key={p.id} data-testid="dash-photo">
-                        <button class="thumb" type="button" aria-pressed={sel} aria-label={`${pin.number}번 사진 ${ctx.indexInPin.get(p.id)} ${sel ? '고름' : '고르기'}`} onClick={() => toggle(p.id)}>
-                          {src ? <img src={src} alt="" loading="lazy" /> : <span class="cap">{p.uploaded ? '불러오는 중…' : '아직 안 올라옴'}</span>}
-                          <span class="n num">{ctx.indexInPin.get(p.id)}</span>
+                        <button class="thumb" type="button" aria-pressed={sel} aria-label={`${g.placed ? `${g.label}번` : g.title} 사진 ${nth(p.id)} ${sel ? '고름' : '고르기'}`} onClick={() => toggle(p.id)}>
+                          <Thumb src={src} uploaded={p.uploaded} />
+                          <span class="n num">{nth(p.id)}</span>
                           {sel && <span class="dash-check">고름</span>}
                         </button>
                         {p.tags.length > 0 && (
@@ -618,14 +593,14 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
                           </div>
                         )}
                         <div class="link-row">
-                          <button class="link" type="button" disabled={!p.uploaded} onClick={() => setViewing({ kind: 'photo', id: p.id, name: plainName(ctx, p) })}>
+                          <button class="link" type="button" disabled={!p.uploaded} onClick={() => setViewing({ kind: 'photo', id: p.id, name: names.get(p.id)?.name ?? '' })}>
                             크게 보기
                           </button>
                           <button
                             class="link danger"
                             type="button"
                             onClick={async () => {
-                              if (await trashPhoto(pid, p, `${pin.number}번 기록의 ${ctx.indexInPin.get(p.id)}번째`)) props.onChanged();
+                              if (await trashPhoto(pid, p, `${g.placed ? `${g.label}번 기록` : g.title}의 ${nth(p.id)}번째`)) props.onChanged();
                             }}
                           >
                             지우기
@@ -690,115 +665,10 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
   );
 }
 
-/** 크게 보기(원본) — 여기서 이 사진 하나 받기. 현장 사진(photo)·올린 자료의 쪽(page) */
-function BigPhoto(props: { pid: string; kind: 'photo' | 'page'; id: string; name: string; onClose(): void }) {
-  const [blob, setBlob] = useState<Blob | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let alive = true;
-    let made: string | null = null;
-    (async () => {
-      try {
-        const u = (await api.urls(props.pid, [{ kind: props.kind, id: props.id }])).urls[0]?.url;
-        if (!u) throw new Error('none');
-        const b = await fetchFile(u);
-        if (!alive) return;
-        made = URL.createObjectURL(b);
-        setBlob(b);
-        setUrl(made);
-      } catch {
-        if (alive) setError('사진을 받지 못했어요. 닫고 다시 해 주세요.');
-      }
-    })();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
-    window.addEventListener('keydown', onKey);
-    return () => {
-      alive = false;
-      window.removeEventListener('keydown', onKey);
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [props.kind, props.id]);
-  return (
-    <div class="viewer" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
-      <div class="vbar">
-        <span class="name">{props.name}</span>
-        <button type="button" disabled={!blob} onClick={() => blob && saveBlob(blob, props.name)}>
-          이 사진 받기
-        </button>
-        <button type="button" onClick={props.onClose}>
-          닫기
-        </button>
-      </div>
-      <div class="vimg">{url ? <img src={url} alt={props.name} /> : <p style="color:#f8f7f2">{error || '불러오는 중…'}</p>}</div>
-    </div>
-  );
-}
-
-// ── P4 녹음 듣기 ─────────────────────────────────────────
-function AudioPlay(props: { pid: string; audio: ViewAudio; index: number }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => () => void (src && URL.revokeObjectURL(src)), [src]);
-  const label = `녹음 ${props.index} 듣기${props.audio.durationMs ? ` (${formatDuration(props.audio.durationMs)})` : ''}`;
-  if (!props.audio.uploaded)
-    return (
-      <button class="btn btn-secondary btn-sm" type="button" disabled>
-        녹음 {props.index} — 아직 안 올라옴
-      </button>
-    );
-  if (src) return <audio controls autoPlay src={src} aria-label={`녹음 ${props.index}`} />;
-  return (
-    <button
-      class="btn btn-secondary btn-sm"
-      type="button"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          const u = (await api.urls(props.pid, [{ kind: 'audio', id: props.audio.id }])).urls[0]?.url;
-          if (!u) throw new Error('none');
-          setSrc(URL.createObjectURL(await fetchFile(u)));
-        } catch {
-          toast('녹음을 받지 못했어요. 다시 눌러 주세요.', true);
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      {busy ? '받는 중…' : label}
-    </button>
-  );
-}
-
 // ── P3 세움터 순서로 받기 ─────────────────────────────────
-/** 세움터 순서에 들어갈 한 장 — 현장 사진 먼저(찍은 순서), 그다음 사무실에서 올린 자료의 쪽(올린 순서) */
-interface OrderEntry {
-  kind: 'photo' | 'page';
-  id: string;
-  tags: string[];
-  caption: string;
-  ext: string;
-  uploaded: boolean;
-  thumb: { kind: FileKind; id: string } | null;
-}
-
-function orderEntries(view: ProjectView, ctx: Ctx): OrderEntry[] {
-  const photos = view.photos.map((p): OrderEntry => {
-    const pin = ctx.pinOf.get(p.pinId);
-    return { kind: 'photo', id: p.id, tags: p.tags, caption: pin ? seumteoCaption(pin, ctx.sheetName.get(pin.sheetId) ?? '') : '', ext: photoExt(p), uploaded: p.uploaded, thumb: thumbFile(p) };
-  });
-  // 「지난 점검 …」 자료(지난 보고서 사진)는 올해 사진이 아니므로 넣지 않는다(항목을 붙여도) — lib/priorDocs.ts
-  const pages = (view.docs ?? []).filter((d: ViewDoc) => !isPriorDoc(d.title)).flatMap((d: ViewDoc) =>
-    d.pages.map((p: ViewDocPage): OrderEntry => ({ kind: 'page', id: p.id, tags: p.tags, caption: docCaption(d), ext: extFromMime(p.mime, ''), uploaded: p.uploaded, thumb: pageThumbFile(p) })),
-  );
-  return [...photos, ...pages];
-}
-
 function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap }) {
   const { pid, view, urls } = props;
-  const ctx = useCtx(view);
-  const groups = useMemo(() => groupBySeumteo(orderEntries(view, ctx)), [view, ctx]);
+  const groups = useMemo(() => groupBySeumteo(orderEntries(view)), [view]);
 
   const download = async (code: string, entries: OrderEntry[]) => {
     const ready = entries.map((x, i) => ({ x, name: seumteoFileName(code, x.caption, i + 1, x.ext) })).filter((r) => r.x.uploaded);

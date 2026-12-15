@@ -91,8 +91,11 @@ await page.getByLabel('비밀번호').fill(PASS);
 await page.getByRole('button', { name: '들어가기' }).last().click();
 await page.getByTestId('dash-row').first().waitFor({ timeout: 15000 });
 await page.getByTestId('dash-row').first().click();
-await page.getByRole('heading', { name: '건물 정보' }).waitFor();
+await page.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
+await page.getByTestId('dash-pin').first().waitFor({ timeout: 8000 });
 check('부위가 기록 제목에 보임', await page.getByText('1. 로비 (벽·천정)').isVisible());
+await page.getByRole('tab', { name: '건물 정보·서류' }).click();
+await page.getByRole('heading', { name: '건물 정보' }).waitFor();
 
 // ① 건축물대장
 const chooser = page.waitForEvent('filechooser');
@@ -134,6 +137,7 @@ check('받은 건축물대장이 올린 파일과 바이트까지 같음', pdfBy
 await page.screenshot({ path: resolve(out, '2-building.png'), fullPage: true });
 
 // ② 사진·기록 지우기 → 휴지통 → 되살리기
+await page.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
 await page.getByTestId('dash-photo').first().getByRole('button', { name: '지우기' }).click();
 await page.getByRole('button', { name: '휴지통으로' }).click();
 await page.getByText('휴지통으로 옮겼어요.').waitFor();

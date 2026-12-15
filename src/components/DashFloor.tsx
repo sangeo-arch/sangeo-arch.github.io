@@ -1,0 +1,440 @@
+/**
+ * 사무실 화면 「층별로 보기」(2026-12-15 사장님 「핀 위치를 제대로 알기 어렵게 되어 있어」「한 번에 내려받기가 없어서」).
+ * 왼쪽 층 목록 · 가운데 도면과 핀 · 오른쪽 사진. 핀을 누르면 그 사진이 맨 앞으로, 사진을 누르면 그 핀이 빨갛게.
+ * 받기 네 가지(전체·이 층·고른 사진·한 장)와 다른 층으로 옮기기도 여기서.
+ */
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { hasContent, hasText, notMoved, officeFloors, photoPlaces, pinWord, planMove, planMoveBack, wireProjectOf, type MovePlan, type OfficeFloor, type PinGroup } from '../lib/officePhotos';
+import { officeClient, sendItems } from '../lib/officeUpload';
+import { recordText } from '../lib/record';
+import { api } from '../lib/sync/api';
+import { tagCode, type ProjectView } from '../shared/sync-model';
+import { AudioPlay, BigPhoto, FloorPicker, friendly, receivePhotos, toPlace, usePlanImages, type AnyFloor, type PlanImage } from './DashParts';
+import { ImportPanel } from './DashImport';
+import { MergePanel } from './DashMerge';
+import { PlanViewer } from './PlanViewer';
+import { patchTags, thumbFile, ukey, type UrlMap } from './dashUtil';
+import { confirmDialog, runBusy, toast } from './ui';
+
+interface Moved {
+  plan: MovePlan;
+  to: AnyFloor;
+}
+
+export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged(): void | Promise<void> }) {
+  const { pid, view, urls } = props;
+  const floors = useMemo(() => officeFloors(view), [view]);
+  const names = useMemo(() => photoPlaces(view, floors), [view, floors]);
+  // 도면 없는 곳은 무엇이라도 들어 있을 때만(사무실에서 잘못 만든 빈 층이 목록에 남지 않게)
+  const listed = floors.filter((f) => f.sheet.kind === 'plan' || f.groups.some((g) => g.placed || hasContent(g)));
+  const [floorId, setFloorId] = useState<string>('');
+  const floor = listed.find((f) => f.sheet.id === floorId) ?? listed.find((f) => f.photos.length > 0) ?? listed[0];
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** 도면에서 누른 핀 — 그 사진 묶음이 맨 앞으로 온다 */
+  const [topPin, setTopPin] = useState<string | null>(null);
+  /** 빨갛게 보이는 핀(핀을 누르거나 사진을 누르면) */
+  const [hotPin, setHotPin] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ id: string; nonce: number; keep: boolean } | null>(null);
+  const [viewing, setViewing] = useState<{ id: string; name: string } | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [moved, setMoved] = useState<Moved | null>(null);
+  const [panel, setPanel] = useState<'import' | 'merge' | null>(null);
+  const photosRef = useRef<HTMLElement>(null);
+  const { plans, load } = usePlanImages(pid);
+
+  const sheet = floor?.sheet;
+  useEffect(() => {
+    if (!panel && sheet?.kind === 'plan' && sheet.uploaded) void load(sheet.id);
+  }, [sheet?.id, sheet?.uploaded, panel]);
+  // 화면에서 사라진 사진은 고른 것에서도 뺀다
+  useEffect(() => {
+    const ids = new Set(view.photos.map((p) => p.id));
+    setSelected((s) => ([...s].every((id) => ids.has(id)) ? s : new Set([...s].filter((id) => ids.has(id)))));
+  }, [view]);
+
+  if (panel === 'import') return <ImportPanel pid={pid} view={view} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
+  if (panel === 'merge') return <MergePanel pid={pid} view={view} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
+
+  const openFloor = (id: string) => {
+    setFloorId(id);
+    setTopPin(null);
+    setHotPin(null);
+    setFocus(null);
+  };
+  const showPin = (id: string, keep: boolean) => {
+    setHotPin(id);
+    setFocus((f) => ({ id, nonce: (f?.nonce ?? 0) + 1, keep }));
+  };
+  const tapPin = (id: string) => {
+    setTopPin(id);
+    setHotPin(id);
+    // 사진을 아래까지 내려 보던 중이면 맨 앞으로 온 묶음이 보이게
+    requestAnimationFrame(() => {
+      const el = photosRef.current;
+      if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' });
+    });
+  };
+  const toggle = (ids: string[], on?: boolean) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      const add = on ?? !ids.every((id) => n.has(id));
+      for (const id of ids) if (add) n.add(id); else n.delete(id);
+      return n;
+    });
+
+  const move = async (to: AnyFloor) => {
+    setPicking(false);
+    const ids = new Set(selected);
+    const from = floors.map((f) => ({ name: f.sheet.name, id: f.sheet.id, n: f.photos.filter((p) => ids.has(p.id)).length })).filter((x) => x.n > 0 && x.id !== to.id);
+    const n = from.reduce((s, x) => s + x.n, 0);
+    if (!n) return toast(`고른 사진은 이미 「${to.name}」에 있어요.`);
+    const ok = await confirmDialog({
+      title: `사진 ${n}장을 「${to.name}」${toPlace(to.name).slice(to.name.length)} 옮길까요?`,
+      message: `${from.map((x) => `${x.name} ${x.n}장`).join(', ')}을 옮겨요. 핀과 메모는 원래 자리에 남아요. 찍은 휴대폰의 화면은 바뀌지 않아요. 옮긴 뒤 그 휴대폰에서 원래 핀이나 층을 지우면 이 사진도 같이 지워져요. 지우지 않게 알려 주세요.`,
+      confirmLabel: '옮기기',
+    });
+    if (!ok) return;
+    // 많이 옮기다 끊기면 앞부분만 옮겨질 수 있다 → 보낸 것을 적어 두고, 몇 장이 옮겨졌는지는 다시 읽은 점검으로 센다
+    let sent: MovePlan | null = null;
+    const ok2 = await runBusy('사진 옮기는 중', () =>
+      friendly(async () => {
+        const now = (await api.get(pid)).view;
+        const plan = planMove(now, ids, to, Date.now());
+        if (plan.tags.length) await patchTags(pid, { add: plan.tags });
+        sent = plan;
+        await sendItems(pid, wireProjectOf(now.project!), plan, officeClient);
+        return true;
+      }),
+    );
+    await props.onChanged();
+    if (sent) setMoved({ plan: sent, to });
+    if (ok2) setSelected(new Set());
+  };
+  const undoMove = async () => {
+    if (!moved) return;
+    const n = await runBusy('되돌리는 중', () =>
+      friendly(async () => {
+        const now = (await api.get(pid)).view;
+        const back = planMoveBack(now, moved.plan, Date.now());
+        await sendItems(pid, wireProjectOf(now.project!), back, officeClient);
+        const there = new Set(now.photos.filter((p) => moved.plan.from.get(p.id) === p.pinId).map((p) => p.id));
+        return { n: back.photos.length, stay: moved.plan.photos.filter((p) => !there.has(p.id)).length - back.photos.length };
+      }),
+    );
+    await props.onChanged();
+    if (!n) return;
+    setMoved(null);
+    const stay = n.stay > 0 ? ` ${n.stay}장은 원래 핀이 휴지통에 있거나 그사이 다른 곳으로 옮겨져 그대로예요.` : '';
+    toast(n.n ? `사진 ${n.n}장을 원래 자리로 되돌렸어요.${stay}` : '되돌릴 사진이 없어요. 원래 핀이 휴지통에 있거나, 이미 다른 곳으로 옮겨졌어요.', !n.n || n.stay > 0);
+  };
+
+  // 아래쪽에서 골라 옮기면 안내와 「되돌리기」가 화면 위로 벗어나 있다 → 그리로 올린다
+  const movedRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (moved) movedRef.current?.scrollIntoView({ block: 'center' });
+  }, [moved]);
+
+  const total = view.photos.length;
+  // 화면을 다시 읽을 때마다 센다 — 휴대폰 시계가 빠르면 휴대폰이 다음에 올릴 때 원래 자리로 되돌아갈 수 있다
+  const back = moved ? notMoved(view, moved.plan).length : 0;
+  const went = moved ? moved.plan.photos.length - back : 0;
+  return (
+    <>
+      <div class="dash-tools">
+        <button class="btn btn-primary" type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
+          전체 받기 <span class="num">(사진 {total}장)</span>
+        </button>
+        <button class="btn btn-secondary" type="button" onClick={() => setPanel('import')}>
+          휴대폰 사진 넣기
+        </button>
+        <button class="btn btn-secondary" type="button" onClick={() => setPanel('merge')}>
+          다른 점검에서 사진 가져오기
+        </button>
+      </div>
+      {moved && (
+        <div class="box dash-moved" role="status" data-testid="moved" ref={movedRef}>
+          {went > 0 && (
+            <p>
+              사진 {went}장을 「{moved.to.name}」{toPlace(moved.to.name).slice(moved.to.name.length)} 옮겼어요. <strong>휴대폰에서 원래 핀을 지우지 마세요.</strong> 옮긴 사진도 같이 지워져요.
+            </p>
+          )}
+          {back > 0 && <p style="color:var(--danger)">사진 {back}장은 「{moved.to.name}」에 없어요. 다시 골라 옮겨 주세요.</p>}
+          <div class="link-row">
+            {went > 0 && (
+              <button class="link" type="button" onClick={undoMove}>
+                되돌리기
+              </button>
+            )}
+            <button class="link" type="button" onClick={() => (openFloor(moved.to.id), setMoved(null))}>
+              「{moved.to.name}」 보기
+            </button>
+            <button class="link" type="button" onClick={() => setMoved(null)}>
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
+      {!floor ? (
+        <p class="empty">아직 올라온 층이 없어요. 휴대폰에서 도면을 넣으면 여기에 보여요.</p>
+      ) : (
+        <div class="dash-office">
+          <nav class="dash-floors" aria-label="층 고르기" data-testid="floor-list">
+            {listed.map((f) => (
+              <button key={f.sheet.id} type="button" aria-pressed={f === floor} onClick={() => openFloor(f.sheet.id)}>
+                <span>{f.sheet.name || '(이름 없음)'}</span>
+                {f.photos.length ? <span class="cnt num">{f.photos.length}장</span> : <span class="cnt none">없음</span>}
+              </button>
+            ))}
+          </nav>
+          <FloorPlan floor={floor} plan={plans.get(floor.sheet.id)} hotPin={hotPin} focus={focus} onTap={tapPin} onRetry={() => load(floor.sheet.id, true)} onReceive={() => receivePhotos(pid, { kind: 'floor', sheetId: floor.sheet.id })} />
+          <section class="dash-floor-photos" ref={photosRef} data-testid="floor-photos">
+            <div class="dash-item-head">
+              <h2>
+                사진 <span class="cap num">{floor.photos.length}장</span>
+              </h2>
+              {floor.photos.length > 0 && (
+                <button class="link" type="button" onClick={() => toggle(floor.photos.map((p) => p.id))}>
+                  {floor.photos.every((p) => selected.has(p.id)) ? '고르기 취소' : '이 층 모두 고르기'}
+                </button>
+              )}
+            </div>
+            {floor.photos.length > 0 && <p class="small muted">사진을 누르면 골라져요. 고른 사진은 한 번에 받거나 다른 층으로 옮길 수 있어요.</p>}
+            {orderGroups(floor.groups, topPin).map((g) => (
+              <Group
+                key={g.pin.id}
+                pid={pid}
+                group={g}
+                noplan={floor.sheet.kind === 'noplan'}
+                hot={g.pin.id === hotPin}
+                urls={urls}
+                selected={selected}
+                nameOf={(id) => names.get(id)?.name ?? ''}
+                onToggle={(id) => {
+                  toggle([id]);
+                  if (g.placed) showPin(g.pin.id, true);
+                  else setHotPin(g.pin.id);
+                }}
+                onToggleAll={() => toggle(g.photos.map((p) => p.id))}
+                onShow={() => showPin(g.pin.id, false)}
+                onView={(id, name) => setViewing({ id, name })}
+                onReceive={(id) => receivePhotos(pid, { kind: 'photos', ids: new Set([id]) })}
+              />
+            ))}
+            {floor.photos.length === 0 && <p class="empty">이 층에는 사진이 없어요.</p>}
+          </section>
+        </div>
+      )}
+      {selected.size > 0 && (
+        <>
+          <div class="dash-bar-space" />
+          <div class="bottombar dash-bar">
+            <div class="inner">
+              <span class="hint num">사진 {selected.size}장 골랐어요{otherFloors(floors, floor, selected)}</span>
+              <button class="btn btn-secondary" type="button" onClick={() => setSelected(new Set())}>
+                고르기 취소
+              </button>
+              <button class="btn btn-secondary" type="button" onClick={() => setPicking(true)}>
+                다른 층으로 옮기기
+              </button>
+              <button class="btn btn-primary" type="button" onClick={() => receivePhotos(pid, { kind: 'photos', ids: selected })}>
+                고른 사진 받기
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      {picking && (
+        <FloorPicker
+          title={`사진 ${selected.size}장을 어느 층으로 옮길까요?`}
+          floors={view.sheets}
+          note={(f) => `${floors.find((x) => x.sheet.id === f.id)?.photos.length ?? 0}장`}
+          onPick={move}
+          onClose={() => setPicking(false)}
+        />
+      )}
+      {viewing && <BigPhoto pid={pid} kind="photo" id={viewing.id} name={viewing.name} onClose={() => setViewing(null)} />}
+    </>
+  );
+}
+
+/** 다른 층에서 고른 사진도 있으면 알린다(안 보이는 사진까지 옮기는 일이 없게) */
+function otherFloors(floors: OfficeFloor[], now: OfficeFloor | undefined, selected: ReadonlySet<string>): string {
+  const n = floors.filter((f) => f !== now).reduce((s, f) => s + f.photos.filter((p) => selected.has(p.id)).length, 0);
+  return n ? ` (다른 층 ${n}장 포함)` : '';
+}
+
+/** 누른 핀의 묶음을 맨 앞으로. 아무것도 없는 핀은 눌렀을 때만 보인다 */
+function orderGroups(groups: PinGroup[], topPin: string | null): PinGroup[] {
+  const shown = groups.filter((g) => g.pin.id === topPin || hasContent(g));
+  const top = shown.find((g) => g.pin.id === topPin);
+  return top ? [top, ...shown.filter((g) => g !== top)] : shown;
+}
+
+// ── 가운데: 도면과 핀 ──────────────────────────────────────
+function FloorPlan(props: {
+  floor: OfficeFloor;
+  plan: PlanImage | 'error' | undefined;
+  hotPin: string | null;
+  focus: { id: string; nonce: number; keep: boolean } | null;
+  onTap(id: string): void;
+  onRetry(): void;
+  onReceive(): void;
+}) {
+  const { floor, plan } = props;
+  const { sheet } = floor;
+  const placed = floor.groups.filter((g) => g.placed);
+  const hot = floor.groups.find((g) => g.pin.id === props.hotPin);
+  const any = floor.photos.length > 0 || floor.groups.some((g) => g.audios.length > 0);
+  return (
+    <section class="dash-floor-plan">
+      <div class="dash-item-head">
+        <h2>
+          {sheet.name} {sheet.kind === 'plan' ? '도면' : ''}
+        </h2>
+        <button class="btn btn-secondary" type="button" disabled={!any && !placed.length} onClick={props.onReceive}>
+          이 층 받기 <span class="num">({floor.photos.length}장)</span>
+        </button>
+      </div>
+      {sheet.kind === 'noplan' ? (
+        <div class="box">
+          <p>도면이 없는 곳이에요. 사진은 기록 순서대로 보여요.</p>
+        </div>
+      ) : !sheet.uploaded ? (
+        <div class="box">
+          <p>도면이 아직 휴대폰에서 올라오지 않았어요. 휴대폰을 와이파이에 연결하고 앱을 열어 두세요.</p>
+        </div>
+      ) : plan === 'error' ? (
+        <div class="box">
+          <p style="margin-bottom:12px">도면을 불러오지 못했어요.</p>
+          <button class="btn btn-secondary" type="button" onClick={props.onRetry}>
+            다시 불러오기
+          </button>
+        </div>
+      ) : (
+        <div class="plan-wrap dash-plan" data-testid="floor-plan" style={plan ? { aspectRatio: `${plan.width} / ${plan.height}` } : undefined}>
+          {plan ? (
+            <PlanViewer
+              key={sheet.id}
+              src={plan.src}
+              width={plan.width}
+              height={plan.height}
+              label={`${sheet.name} 도면`}
+              pins={placed.map((g) => ({ id: g.pin.id, number: g.pin.number, label: g.label, x: g.pin.x, y: g.pin.y, hasPhoto: g.photos.length > 0 }))}
+              selectedId={props.hotPin}
+              focus={props.focus}
+              resetKey={sheet.id}
+              onPinTap={props.onTap}
+            />
+          ) : (
+            <p class="empty">도면 불러오는 중…</p>
+          )}
+        </div>
+      )}
+      {hot ? (
+        <div class="dash-pin-card" data-testid="pin-card" aria-live="polite">
+          <p class="t">{hot.title}</p>
+          <p class="num">
+            사진 {hot.photos.length}장{hot.audios.length ? ` · 녹음 ${hot.audios.length}개` : ''}
+          </p>
+          {recordText(hot.pin) && <p class="dash-memo">{recordText(hot.pin)}</p>}
+        </div>
+      ) : sheet.kind === 'plan' ? (
+        <p class="small muted" style="margin:12px 0 0">
+          {placed.length
+            ? '도면의 핀을 누르면 그 자리에서 찍은 사진이 맨 앞에 나와요. 사진을 누르면 찍은 자리가 빨간 핀으로 보여요. 흰 핀은 사진이 없는 곳이에요.'
+            : '이 층에는 도면에 찍은 핀이 없어요.'}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+// ── 오른쪽: 사진 묶음 ──────────────────────────────────────
+function Group(props: {
+  pid: string;
+  group: PinGroup;
+  noplan: boolean;
+  hot: boolean;
+  urls: UrlMap;
+  selected: ReadonlySet<string>;
+  nameOf(id: string): string;
+  onToggle(id: string): void;
+  onToggleAll(): void;
+  onShow(): void;
+  onView(id: string, name: string): void;
+  onReceive(id: string): void;
+}) {
+  const { group: g, hot } = props;
+  const text = hasText(g.pin) ? recordText(g.pin) : '';
+  const onPlan = g.placed && !props.noplan;
+  return (
+    <div class={`dash-group${hot ? ' hot' : ''}`} data-testid="photo-group" data-pin={g.pin.id}>
+      <div class="dash-pin-head">
+        <h3>
+          {g.title} <span class="cap num">사진 {g.photos.length}장</span>
+          {hot && onPlan && <span class="dash-hot-label">도면의 빨간 핀</span>}
+        </h3>
+        <span class="link-row">
+          {onPlan && !hot && (
+            <button class="link" type="button" onClick={props.onShow}>
+              도면에서 보기
+            </button>
+          )}
+          {g.photos.length > 1 && (
+            <button class="link" type="button" onClick={props.onToggleAll}>
+              {g.photos.every((p) => props.selected.has(p.id)) ? '고르기 취소' : '모두 고르기'}
+            </button>
+          )}
+        </span>
+      </div>
+      {g.pin.prior && (
+        <p class="dash-prior">
+          <span class="dash-prior-label">지난번 지적</span> {[g.pin.prior.tags.map(tagCode).join(', '), g.pin.prior.text].filter(Boolean).join(' · ')}
+        </p>
+      )}
+      {text && <p class="dash-memo">{text}</p>}
+      {g.audios.length > 0 && (
+        <div class="dash-audio">
+          {g.audios.map((a, i) => (
+            <AudioPlay key={a.id} pid={props.pid} audio={a} index={i + 1} />
+          ))}
+        </div>
+      )}
+      {g.photos.length > 0 && (
+        <div class="thumbs dash-thumbs">
+          {g.photos.map((p, i) => {
+            const f = thumbFile(p);
+            const src = f ? props.urls.get(ukey(f.kind, f.id)) : null;
+            const sel = props.selected.has(p.id);
+            const name = props.nameOf(p.id);
+            return (
+              <div class="dash-photo" key={p.id} data-testid="floor-photo" data-photo={p.id}>
+                <button class="thumb" type="button" aria-pressed={sel} aria-label={`${g.placed ? `${pinWord({ kind: props.noplan ? 'noplan' : 'plan' })} ${g.label} ` : ''}사진 ${i + 1} ${sel ? '고름' : '고르기'}`} onClick={() => props.onToggle(p.id)}>
+                  <Thumb src={src} uploaded={p.uploaded} />
+                  <span class="n num">{i + 1}</span>
+                  {sel && <span class="dash-check">고름</span>}
+                </button>
+                <div class="link-row">
+                  <button class="link" type="button" disabled={!p.uploaded} onClick={() => props.onView(p.id, name)}>
+                    크게 보기
+                  </button>
+                  <button class="link" type="button" disabled={!p.uploaded} onClick={() => props.onReceive(p.id)}>
+                    받기
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 작은 그림. 이 화면이 못 여는 형식(아이폰 HEIC)은 글로 */
+export function Thumb(props: { src: string | null | undefined; uploaded: boolean }) {
+  const [bad, setBad] = useState(false);
+  useEffect(() => setBad(false), [props.src]);
+  if (props.src && !bad) return <img src={props.src} alt="" loading="lazy" onError={() => setBad(true)} />;
+  return <span class="cap">{bad ? '미리보기 없음' : props.uploaded ? '불러오는 중…' : '아직 안 올라옴'}</span>;
+}

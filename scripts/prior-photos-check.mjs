@@ -181,6 +181,7 @@ await pc.getByRole('heading', { name: '한빛빌딩 지난 사진 확인' }).wai
 const tall = await drawTall(pc, 'PRIOR 3.2.2');
 const plain = await drawTall(pc, 'RECEIPT');
 const other = await drawTall(pc, 'PRIOR 3.4.3');
+await pc.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
 const chooser = pc.waitForEvent('filechooser');
 await pc.getByTestId('doc-upload').click();
 await (

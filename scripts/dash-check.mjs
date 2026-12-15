@@ -207,6 +207,7 @@ await a.screenshot({ path: resolve(out, 'p1-1366.png'), fullPage: true });
 console.log('P2 사진에 세움터 항목 붙이기');
 await a.locator('[data-testid="dash-row"]').filter({ hasText: '2026.12.01' }).getByRole('button').click();
 await a.locator('h1', { hasText: '한빛빌딩' }).waitFor();
+await a.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
 await a.locator('[data-testid="dash-photo"] img').first().waitFor();
 await sleep(500);
 const heads = await a.locator('.dash h2').allTextContents();
@@ -253,7 +254,7 @@ const bigOk = await a.locator('.viewer img').evaluate((e) => e.complete && e.nat
 const [d1] = await Promise.all([a.waitForEvent('download'), a.getByRole('button', { name: '이 사진 받기' }).click()]);
 const big = resolve(out, 'downloads', d1.suggestedFilename());
 await d1.saveAs(big);
-check('「크게 보기」 원본 + 이 사진 받기', bigOk && d1.suggestedFilename() === '지하1층_01_집수정_1.jpg' && sha(readFileSync(big)) === sha(imgs.photos[0]), d1.suggestedFilename());
+check('「크게 보기」 원본 + 이 사진 받기', bigOk && d1.suggestedFilename() === '지하1층_핀1_집수정_1.jpg' && sha(readFileSync(big)) === sha(imgs.photos[0]), d1.suggestedFilename());
 await a.getByRole('button', { name: '닫기' }).click();
 
 console.log('P4 녹음 듣기');
@@ -277,8 +278,10 @@ await b.goto(`${APP}#/login?back=${encodeURIComponent(`/d/${P1}`)}`);
 await b.getByLabel('아이디').fill(USER);
 await b.getByLabel('비밀번호').fill(PASS);
 await b.getByRole('button', { name: '들어가기' }).click();
+await b.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
 await b.locator('[data-testid="dash-photo"] img').first().waitFor();
 await a.reload();
+await a.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
 await a.locator('[data-testid="dash-photo"] img').first().waitFor();
 const target = 4; // 기계실 벽 두 번째 사진(항목 없음)
 await a.locator('[data-testid="dash-photo"] button.thumb').nth(target).click();
@@ -291,6 +294,7 @@ const v = (await api('GET', `/p/${P1}`)).view;
 const tagsX = v.photos.find((p) => p.id === PH[4]).tags;
 check('두 PC가 동시에 붙여도 둘 다 남음', tagsX.includes('3.4.2 담장') && tagsX.includes('3.4.3 지반침하'), tagsX.join(', '));
 await a.reload();
+await a.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
 await a.locator('[data-testid="dash-photo"] img').first().waitFor();
 await sleep(300);
 const shown = await a.locator('[data-testid="dash-photo"]').nth(target).locator('.dash-tag').allTextContents();
@@ -346,6 +350,7 @@ const overflow = async () => n.evaluate(() => document.documentElement.scrollWid
 const o1 = await overflow();
 await n.screenshot({ path: resolve(out, 'p1-375.png'), fullPage: true });
 await n.goto(`${APP}#/d/${P1}`);
+await n.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
 await n.locator('[data-testid="dash-photo"] img').first().waitFor();
 const o2 = await overflow();
 await n.screenshot({ path: resolve(out, 'p2-375.png'), fullPage: true });

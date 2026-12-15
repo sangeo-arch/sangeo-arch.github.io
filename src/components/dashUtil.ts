@@ -1,6 +1,7 @@
 /**
  * 사무실 화면 여러 곳이 같이 쓰는 것: 받기 주소(15분) 묶음 받기, 작은 그림 고르기, 내려받기 폴더로 저장.
  */
+import { officeClient, sendTags, type TagOp } from '../lib/officeUpload';
 import { api } from '../lib/sync/api';
 import { URLS_MAX, type FileKind, type ViewDocPage, type ViewPhoto } from '../shared/sync-model';
 
@@ -15,6 +16,9 @@ export async function fetchUrls(pid: string, files: { kind: FileKind; id: string
   }
   return out;
 }
+
+/** 세움터 항목 붙이기·빼기(한 번에 보낼 수 있는 만큼씩) */
+export const patchTags = (pid: string, body: { add?: TagOp[]; remove?: TagOp[] }): Promise<void> => sendTags(pid, body, officeClient);
 
 /** 화면에 보일 작은 그림(없으면 원본) */
 export const thumbFile = (p: ViewPhoto): { kind: FileKind; id: string } | null => (p.thumb ? { kind: 'thumb', id: p.id } : p.uploaded ? { kind: 'photo', id: p.id } : null);

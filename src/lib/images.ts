@@ -142,6 +142,8 @@ async function renderPdf(file: Blob, o: RenderOpts, onProgress?: (done: number, 
 
 export interface PinMark {
   number: number;
+  /** 번호 대신 쓸 글자(「1-2」) */
+  label?: string;
   x: number;
   y: number;
 }
@@ -177,7 +179,7 @@ export function drawPins(ctx: CanvasRenderingContext2D, w: number, h: number, pi
     ctx.lineWidth = Math.max(2, r * 0.18);
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
-    const label = String(p.number);
+    const label = p.label ?? String(p.number);
     const size = label.length >= 3 ? r * 0.85 : label.length === 2 ? r * 1.0 : r * 1.15;
     ctx.font = `700 ${Math.round(size)}px "Noto Sans KR", "Malgun Gothic", sans-serif`;
     ctx.fillStyle = '#ffffff';

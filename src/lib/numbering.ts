@@ -26,11 +26,12 @@ export function renumberSheet(pins: Pin[], sheetId: string): Map<string, number>
  * 다른 기기에서 가져온 핀이 이미 있는 핀과 같은 층·같은 번호를 쓰면
  * 가져온 핀의 번호를 그 층 맨 뒤로 옮긴다. (같은 핀(id)끼리는 충돌이 아님)
  */
-export function resolveNumberConflicts(existing: Pin[], incoming: Pin[]): { pins: Pin[]; changed: number } {
+type Numbered = Pick<Pin, 'id' | 'sheetId' | 'number' | 'createdAt'>;
+export function resolveNumberConflicts<T extends Numbered>(existing: readonly Numbered[], incoming: readonly T[]): { pins: T[]; changed: number } {
   const incomingIds = new Set(incoming.map((p) => p.id));
   const taken = new Map<string, Set<number>>();
   const maxBySheet = new Map<string, number>();
-  const note = (p: Pin) => {
+  const note = (p: Numbered) => {
     if (!taken.has(p.sheetId)) taken.set(p.sheetId, new Set());
     taken.get(p.sheetId)!.add(p.number);
     maxBySheet.set(p.sheetId, Math.max(maxBySheet.get(p.sheetId) ?? 0, p.number));
@@ -40,7 +41,7 @@ export function resolveNumberConflicts(existing: Pin[], incoming: Pin[]): { pins
   for (const p of incoming) maxBySheet.set(p.sheetId, Math.max(maxBySheet.get(p.sheetId) ?? 0, p.number));
 
   let changed = 0;
-  const out: Pin[] = [];
+  const out: T[] = [];
   for (const p of [...incoming].sort((a, b) => a.number - b.number || a.createdAt - b.createdAt)) {
     const set = taken.get(p.sheetId);
     if (set && set.has(p.number)) {

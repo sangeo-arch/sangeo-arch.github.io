@@ -25,7 +25,12 @@ export interface ReportRow {
   pin: Pin;
   photos: ReportPhoto[];
   audios: ReportAudio[];
+  /** 번호 칸에 쓸 글자(사무실 화면: 「1-2」, 자리 없는 사진은 빈 칸). 없으면 핀 번호 */
+  label?: string;
+  /** 도면에 자리가 없는 기록 — 핀 평면도에 그리지 않고 가로·세로 위치도 비운다 */
+  unplaced?: boolean;
 }
+export const rowNumber = (r: ReportRow): string => r.label ?? String(r.pin.number);
 
 export interface ReportSheet {
   sheet: Sheet;
@@ -105,7 +110,8 @@ export const TABLE_HEADERS = ['층', '번호', '위치', '부위', '메모', '�
 function rowValues(r: ReportRow): string[] {
   return [
     r.sheet.name,
-    String(r.pin.number),
+    // 엑셀이 「1-2」를 1월 2일로 바꾸지 않게 글자를 붙인다
+    rowNumber(r).includes('-') ? `핀 ${rowNumber(r)}` : rowNumber(r),
     r.pin.location,
     (r.pin.parts ?? []).join('·'),
     r.pin.memo,
@@ -116,8 +122,8 @@ function rowValues(r: ReportRow): string[] {
     String(r.photos.length),
     r.photos.map((p) => p.fileName).join('\n'),
     r.audios.map((a) => a.fileName).join('\n'),
-    isNoPlan(r.sheet) ? '' : (r.pin.x * 100).toFixed(1),
-    isNoPlan(r.sheet) ? '' : (r.pin.y * 100).toFixed(1),
+    isNoPlan(r.sheet) || r.unplaced ? '' : (r.pin.x * 100).toFixed(1),
+    isNoPlan(r.sheet) || r.unplaced ? '' : (r.pin.y * 100).toFixed(1),
     formatDateTime(r.pin.createdAt),
   ];
 }
@@ -130,8 +136,10 @@ function csvCell(v: string): string {
 
 /** 엑셀에서 한글이 깨지지 않게 BOM을 붙인 CSV */
 export function buildCsv(sheets: ReportSheet[]): Blob {
-  const lines = [TABLE_HEADERS.map(csvCell).join(',')];
-  for (const s of sheets) for (const r of s.rows) lines.push(rowValues(r).map(csvCell).join(','));
+  return csvBlob([TABLE_HEADERS, ...sheets.flatMap((s) => s.rows.map(rowValues))]);
+}
+export function csvBlob(rows: string[][]): Blob {
+  const lines = rows.map((r) => r.map(csvCell).join(','));
   return new Blob(['﻿' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
 }
 

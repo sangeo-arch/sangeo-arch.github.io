@@ -7,6 +7,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 export interface PlanPin {
   id: string;
   number: number;
+  /** 번호 대신 쓸 글자(사무실 화면 「1-2」) */
+  label?: string;
   x: number;
   y: number;
   hasPhoto: boolean;
@@ -22,8 +24,8 @@ interface Props {
   placing?: boolean;
   onPlace?(x: number, y: number): void;
   onPinTap?(id: string): void;
-  /** 이 값이 바뀌면 그 핀이 가운데 오게 */
-  focus?: { id: string; nonce: number } | null;
+  /** 이 값이 바뀌면 그 핀이 가운데 오게. keep 이면 확대는 그대로 두고, 화면 밖에 있을 때만 옮긴다 */
+  focus?: { id: string; nonce: number; keep?: boolean } | null;
   /** 이 값이 바뀌면 도면 전체가 보이게 다시 맞춤 */
   resetKey?: string;
   hint?: string;
@@ -113,7 +115,13 @@ export function PlanViewer(props: Props) {
     if (!pin) return;
     const { w, h } = size.current;
     const { max } = limits();
-    const s = Math.min(max, Math.max(view.current.s, fitScale() * 2.5));
+    if (f.keep) {
+      const v = view.current;
+      const px = v.tx + pin.x * W * v.s;
+      const py = v.ty + pin.y * H * v.s;
+      if (px >= PIN_HIT && px <= w - PIN_HIT && py >= PIN_HIT && py <= h - PIN_HIT) return;
+    }
+    const s = f.keep ? view.current.s : Math.min(max, Math.max(view.current.s, fitScale() * 2.5));
     view.current = { s, tx: w / 2 - pin.x * W * s, ty: h / 2 - pin.y * H * s };
     render();
   }, [props.focus?.nonce]);
@@ -251,9 +259,9 @@ export function PlanViewer(props: Props) {
             key={p.id}
             class={`pin${p.hasPhoto ? '' : ' nophoto'}${p.id === props.selectedId ? ' selected' : ''}${p.id === props.movingId ? ' moving' : ''}`}
             style={{ left: `${v.tx + p.x * W * v.s}px`, top: `${v.ty + p.y * H * v.s}px` }}
-            aria-label={`핀 ${p.number}`}
+            aria-label={`핀 ${p.label ?? p.number}`}
           >
-            {p.number}
+            {p.label ?? p.number}
           </span>
         ))}
       </div>

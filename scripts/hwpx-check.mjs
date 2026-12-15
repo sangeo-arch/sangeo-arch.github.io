@@ -53,7 +53,7 @@ await p.getByPlaceholder('예: 한빛빌딩').fill('한빛빌딩 사진대지 �
 await p.getByRole('button', { name: '만들고 도면 넣기' }).click();
 await p.locator('[data-testid="sheet-input"]').setInputFiles(plans);
 await p.getByText('도면 2장을 넣었어요').waitFor();
-await p.getByRole('button', { name: '도면에 핀 찍으러 가기' }).click();
+await p.getByRole('button', { name: '기록하러 가기' }).click();
 
 const pins = [
   { floor: '지하1층', at: [0.45, 0.45], location: '기계실 천장', memo: '누수 흔적 <확인> & "보수"\n두 번째 줄 — 폭 0.3mm', photos: pick(2, 0) },

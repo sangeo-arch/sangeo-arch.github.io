@@ -285,7 +285,9 @@ async function run(label, ctxOpts, phone) {
 
   // 점검 하나
   await pg.getByTestId('dash-row').filter({ hasText: '한빛빌딩 별관' }).click();
-  await pg.getByRole('heading', { name: '건물 정보' }).waitFor({ timeout: 15000 });
+  await pg.getByTestId('floor-photo').first().waitFor({ timeout: 15000 });
+  await measure('project-floor');
+  await pg.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
   await pg.locator('.dash-photo img').first().waitFor({ timeout: 15000 });
   h = await headInfo(pg);
   check(`[${label}] 점검 화면 머리: 「‹ 점검 목록」과 같은 줄 오른쪽에 「현장 앱 ›」`, h?.text === '현장 앱 ›' && h.sameRow && h.inView && h.minH >= 48, JSON.stringify(h));
@@ -315,6 +317,9 @@ async function run(label, ctxOpts, phone) {
   check(`[${label}] 크게 보기 위 줄(받기·닫기)이 화면 안에`, vbar <= 0 && (await overflow(pg)) <= 0, `${vbar}`);
   await pg.locator('.viewer').getByRole('button', { name: '닫기' }).click();
   // 건물 정보 고치기 칸
+  await pg.getByRole('tab', { name: '건물 정보·서류' }).click();
+  await pg.getByRole('heading', { name: '건물 정보' }).waitFor({ timeout: 15000 });
+  await measure('project-info');
   await pg.locator('.dash-building').getByRole('button', { name: '고치기' }).click();
   await pg.getByRole('dialog').getByLabel('도로명주소').waitFor();
   const formOv = await pg.getByRole('dialog').evaluate((e) => e.scrollWidth - e.clientWidth);
