@@ -121,20 +121,25 @@ export function ConfirmHost() {
 }
 
 // ── 진행 표시 ───────────────────────────────────────────
-const busyStore = createStore<{ label: string; done: number; total: number } | null>(null);
-export function setBusy(label: string, done = 0, total = 0): void {
-  busyStore.set({ label, done, total });
+/** 기다리지 않고 넘어가기(꼭 필요하지 않은 일에만) */
+export interface BusySkip {
+  label: string;
+  run(): void;
+}
+const busyStore = createStore<{ label: string; done: number; total: number; skip?: BusySkip } | null>(null);
+export function setBusy(label: string, done = 0, total = 0, skip?: BusySkip): void {
+  busyStore.set({ label, done, total, skip });
 }
 export function clearBusy(): void {
   busyStore.set(null);
 }
 /** 오래 걸리는 일을 진행 표시와 함께 실행. 오류는 알림으로 */
-export async function runBusy<T>(label: string, fn: (progress: (label: string, done: number, total: number) => void) => Promise<T>): Promise<T | undefined> {
+export async function runBusy<T>(label: string, fn: (progress: (label: string, done: number, total: number, skip?: BusySkip) => void) => Promise<T>): Promise<T | undefined> {
   setBusy(label);
   // 끝난 뒤에 늦게 온 진행 알림이 「진행 중」 창을 다시 띄우지 않게(그러면 화면이 멈춘 것처럼 됨)
   let running = true;
   try {
-    return await fn((l, d, t) => running && setBusy(l, d, t));
+    return await fn((l, d, t, s) => running && setBusy(l, d, t, s));
   } catch (e) {
     console.error(e);
     toast(errorText(e), true);
@@ -159,6 +164,11 @@ export function BusyHost() {
         <div class="progress" aria-hidden="true">
           <div style={{ width: pct === null ? '30%' : `${pct}%` }} />
         </div>
+        {b.skip && (
+          <button class="btn btn-secondary btn-block" type="button" style="margin-top:16px" onClick={b.skip.run}>
+            {b.skip.label}
+          </button>
+        )}
       </div>
     </>
   );

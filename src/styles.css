@@ -112,6 +112,8 @@ label.field > span { display: block; font-size: 14px; font-weight: 600; margin-b
 .textarea:focus { padding: 11px 15px; }
 .field-note { font-size: 13px; color: var(--ink-2); margin: 6px 0 0; }
 .field-error { font-size: 14px; color: var(--danger); margin: 6px 0 0; }
+.input.check-name { border-color: var(--danger); }
+.check-name-note { display: block; margin-top: 4px; font-size: 14px; color: var(--danger); }
 
 /* ── 목록 ───────────────────────── */
 .list { list-style: none; margin: 0; padding: 0; }

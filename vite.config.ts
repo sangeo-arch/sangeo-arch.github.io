@@ -112,9 +112,36 @@ function pdfjsAssets(): Plugin {
 }
 
 /**
+ * 도면 제목에서 층 이름을 읽는 부품(tesseract.js, 한글)을 앱 안 `ocr/` 에 둔다 — 도면도 부품도 바깥 서버를 거치지 않는다.
+ * 도면을 넣을 때만 받는다(처음 열 때 받는 목록에는 넣지 않음).
+ */
+const OCR_FILES: Record<string, string> = {
+  'worker.min.js': 'node_modules/tesseract.js/dist/worker.min.js',
+  'tesseract-core-simd-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+  'tesseract-core-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',
+  'kor.traineddata.gz': 'node_modules/@tesseract.js-data/kor/4.0.0_best_int/kor.traineddata.gz',
+};
+function ocrAssets(): Plugin {
+  return {
+    name: 'inspection-ocr-assets',
+    configureServer(server) {
+      server.middlewares.use('/ocr', (req, res, next) => {
+        const file = OCR_FILES[(req.url ?? '').split('?')[0].replace(/^\/+/, '')];
+        if (!file) return next();
+        res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'application/octet-stream');
+        res.end(readFileSync(resolve(file)));
+      });
+    },
+    generateBundle() {
+      for (const [name, file] of Object.entries(OCR_FILES)) this.emitFile({ type: 'asset', fileName: `ocr/${name}`, source: readFileSync(resolve(file)) });
+    },
+  };
+}
+
+/**
  * 오프라인용 서비스 워커(sw.js)를 빌드 결과에 맞춰 만든다.
  * - 앱 파일은 처음 열 때 모두 저장해 두고, 인터넷이 없어도 저장본으로 연다.
- * - 글꼴 조각(.woff2)·pdf.js 부품은 크므로 처음에 다 받지 않고, 쓸 때 받아 저장해 둔다.
+ * - 글꼴 조각(.woff2)·pdf.js 부품·글자 읽기 부품(ocr/)은 크므로 처음에 다 받지 않고, 쓸 때 받아 저장해 둔다.
  * - 새 버전은 사용자가 「다시 열기」를 눌렀을 때만 바뀐다(녹음·입력 중 갑자기 새로고침되지 않게).
  * - 다른 주소(API·사진 저장소·로그인) 요청은 건드리지 않는다.
  */
@@ -124,7 +151,7 @@ function serviceWorker(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const built = Object.keys(bundle).filter((f) => !f.endsWith('.map') && f !== 'sw.js');
-      const precache = built.filter((f) => !f.startsWith('pdfjs/') && !f.endsWith('.woff2'));
+      const precache = built.filter((f) => !f.startsWith('pdfjs/') && !f.startsWith('ocr/') && !f.endsWith('.woff2'));
       // index.html 은 이 단계 뒤에 만들어지므로 직접 넣는다
       const assets = Array.from(new Set(['./', './index.html', ...precache.map((f) => './' + f), ...PUBLIC_FILES.map((f) => './' + f)]));
       const hash = createHash('sha256');
@@ -176,8 +203,8 @@ self.addEventListener('fetch', (event) => {
     })());
     return;
   }
-  // 글꼴 조각·pdf.js 부품: 쓸 때 받아 저장(다음부터는 인터넷 없이도)
-  if (url.pathname.includes('/pdfjs/') || url.pathname.endsWith('.woff2')) {
+  // 글꼴 조각·pdf.js 부품·글자 읽기 부품: 쓸 때 받아 저장(다음부터는 인터넷 없이도)
+  if (url.pathname.includes('/pdfjs/') || url.pathname.includes('/ocr/') || url.pathname.endsWith('.woff2')) {
     event.respondWith((async () => {
       const cache = await caches.open(EXTRA_CACHE);
       const hit = await cache.match(req, { ignoreVary: true });
@@ -233,7 +260,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: './',
     define: { __SYNC_CONFIG__: JSON.stringify(sync) },
-    plugins: [preact(), contentSecurityPolicy(sync), pdfjsAssets(), serviceWorker(), devSaveEndpoint()],
+    plugins: [preact(), contentSecurityPolicy(sync), pdfjsAssets(), ocrAssets(), serviceWorker(), devSaveEndpoint()],
     build: {
       target: 'es2020',
       sourcemap: false,

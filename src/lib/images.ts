@@ -1,6 +1,6 @@
 /** 브라우저에서 그림 다루기: 크기 재기, 작은 그림 만들기, PDF 도면을 그림으로 바꾸기. */
 
-function loadImage(blob: Blob): Promise<HTMLImageElement> {
+export function loadImage(blob: Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();
@@ -60,6 +60,8 @@ export interface RenderedPage {
   blob: Blob;
   width: number;
   height: number;
+  /** 쪽에 들어 있는 글자 줄(캐드에서 바로 만든 PDF 만. 스캔한 PDF 는 빈 목록) */
+  lines?: string[];
 }
 
 /**
@@ -67,7 +69,7 @@ export interface RenderedPage {
  * 아이폰 그림 크기 한도(약 1,670만 화소) 안에 든다.
  */
 export async function pdfToImages(file: Blob, onProgress?: (done: number, total: number) => void): Promise<RenderedPage[]> {
-  return (await renderPdf(file, { maxSide: 4000, maxPixels: 16_000_000, mime: 'image/png' }, onProgress)).pages;
+  return (await renderPdf(file, { maxSide: 4000, maxPixels: 16_000_000, mime: 'image/png', withText: true }, onProgress)).pages;
 }
 
 /**
@@ -89,6 +91,22 @@ interface RenderOpts {
   maxPages?: number;
   /** 이 쪽들만(1부터) */
   only?: number[];
+  /** 글자 줄도 함께(층 이름 찾기용) */
+  withText?: boolean;
+}
+
+/** 같은 높이에 놓인 글자 조각을 왼쪽부터 이어 한 줄로 */
+export function joinTextLines(items: readonly { str: string; transform: number[]; height: number }[]): string[] {
+  const rows: { y: number; h: number; parts: { x: number; s: string }[] }[] = [];
+  for (const it of items) {
+    if (!it.str.trim()) continue;
+    const [, , , , x, y] = it.transform;
+    const h = it.height || Math.hypot(it.transform[2], it.transform[3]) || 1;
+    const row = rows.find((r) => Math.abs(r.y - y) < Math.min(r.h, h) * 0.5);
+    if (row) row.parts.push({ x, s: it.str });
+    else rows.push({ y, h, parts: [{ x, s: it.str }] });
+  }
+  return rows.map((r) => r.parts.sort((a, b) => a.x - b.x).map((p) => p.s).join(' '));
 }
 
 async function renderPdf(file: Blob, o: RenderOpts, onProgress?: (done: number, total: number) => void): Promise<{ pages: RenderedPage[]; total: number }> {
@@ -129,7 +147,13 @@ async function renderPdf(file: Blob, o: RenderOpts, onProgress?: (done: number, 
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvas, viewport, background: '#ffffff' }).promise;
       const blob = await canvasToBlob(canvas, o.mime, o.quality);
-      out.push({ page: i, blob, width: canvas.width, height: canvas.height });
+      let lines: string[] | undefined;
+      if (o.withText) {
+        // 글자를 못 꺼내도 그림은 쓴다
+        const text = await page.getTextContent().catch(() => null);
+        lines = joinTextLines((text?.items ?? []).filter((t) => 'str' in t));
+      }
+      out.push({ page: i, blob, width: canvas.width, height: canvas.height, lines });
       canvas.width = canvas.height = 0;
       page.cleanup();
       onProgress?.(k + 1, list.length);

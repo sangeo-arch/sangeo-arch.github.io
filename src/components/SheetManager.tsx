@@ -1,12 +1,74 @@
 /** 도면 넣기·고치기: 층별 그림·PDF 올리기, 층 이름, 순서, 지우기. */
-import { useRef } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
 import { deleteSheet, newId, putSheet, renameSheet, reorderSheets } from '../lib/db';
 import { imageSize, pdfToImages } from '../lib/images';
+import { floorsInLines, needsFloorName, uniqueName } from '../lib/floorTitle';
 import { floorSortKey, guessFloorName } from '../lib/naming';
 import { isNoPlan, type ProjectData, type Sheet } from '../lib/types';
 import { go } from '../hooks';
 import { confirmDialog, runBusy, toast } from './ui';
+
+/** 아래층부터 순서대로 놓여 있나 */
+const isInOrder = (list: readonly { name: string }[]): boolean => list.every((s, n) => !n || floorSortKey(list[n - 1].name) <= floorSortKey(s.name));
+/** 층 순서대로 늘어놓은 id(같은 자리는 지금 순서 그대로) */
+const floorOrder = (list: readonly { id: string; name: string }[]): string[] =>
+  list
+    .map((s, n) => [s, n] as const)
+    .sort((a, b) => floorSortKey(a[0].name) - floorSortKey(b[0].name) || a[1] - b[1])
+    .map(([s]) => s.id);
+
+const READ_TOTAL_MS = 90_000;
+type ReadItem = { floor?: string; lines?: string[]; blob: Blob };
+/**
+ * 층 이름이 없는 도면의 제목을 읽어 채운다. 읽은 장 수를 돌려준다.
+ * PDF 안에 글자가 있으면 그것으로, 없으면(스캔) 그림에서 읽는다. 못 읽은 도면은 그대로 두고 사람이 적는다.
+ */
+async function readFloorNames(items: ReadItem[], progress: (label: string, done: number, total: number, skip?: { label: string; run(): void }) => void): Promise<number> {
+  let read = 0;
+  const left: ReadItem[] = [];
+  for (const it of items.filter((x) => !x.floor)) {
+    const found = floorsInLines(it.lines ?? []);
+    if (found.length === 1) {
+      it.floor = found[0];
+      read++;
+    } else if (!found.length) left.push(it);
+  }
+  if (!left.length) return read;
+  let stopped = false;
+  let stop = () => {};
+  const skipped = new Promise<'stop'>((resolve) => {
+    stop = () => {
+      stopped = true;
+      resolve('stop');
+    };
+  });
+  const timer = setTimeout(stop, READ_TOTAL_MS);
+  const tell = (done: number) => progress('도면에서 층 이름 읽는 중', done, left.length, { label: '그만 읽고 넣기', run: stop });
+  tell(0);
+  const opening = import('../lib/planOcr').then((m) => m.openFloorReader());
+  try {
+    const reader = await Promise.race([opening, skipped]);
+    if (reader === 'stop') return read;
+    for (const [n, it] of left.entries()) {
+      if (stopped) break;
+      tell(n);
+      const floor = await Promise.race([reader.read(it.blob), skipped]);
+      if (floor === 'stop') break;
+      if (floor) {
+        it.floor = floor;
+        read++;
+      }
+    }
+  } catch (e) {
+    // 인터넷이 없거나 휴대폰이 못 읽어도 도면은 그대로 넣는다
+    console.warn('층 이름 읽기', e);
+  } finally {
+    clearTimeout(timer);
+    void opening.then((r) => r.close()).catch(() => {});
+  }
+  return read;
+}
 
 export function SheetManager({ data }: { data: ProjectData }) {
   const { project, sheets, pins } = data;
@@ -22,34 +84,70 @@ export function SheetManager({ data }: { data: ProjectData }) {
     input.value = '';
     if (!files.length) return;
     const added = await runBusy('도면 넣는 중', async (progress) => {
-      const items: { name: string; blob: Blob; mime: string; width: number; height: number }[] = [];
+      /** floor: 정해진 층 이름 · lines: PDF 안 글자 줄 · 둘 다 없으면 그림에서 읽는다 */
+      const items: { name: string; floor?: string; lines?: string[]; blob: Blob; mime: string; width: number; height: number }[] = [];
       let i = 0;
       for (const f of files) {
         progress('도면 넣는 중', i++, files.length);
         const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
         if (isPdf) {
           const pages = await pdfToImages(f, (d, t) => progress(`PDF 쪽 그림으로 바꾸는 중 (${f.name})`, d, t));
-          const base = guessFloorName(f.name);
-          for (const pg of pages)
-            items.push({ name: pages.length > 1 ? `${base} ${pg.page}쪽` : base, blob: pg.blob, mime: 'image/png', width: pg.width, height: pg.height });
+          const guess = guessFloorName(f.name);
+          const isFloor = floorSortKey(guess) < 2000;
+          for (const pg of pages) {
+            // 여러 쪽이면 파일 이름에 적힌 층은 믿지 않는다(「지하3층~옥상 도면.pdf」) — 쪽마다 제목을 읽는다
+            const many = pages.length > 1;
+            items.push({
+              name: many ? `${isFloor ? '도면' : guess} ${pg.page}쪽` : guess,
+              floor: !many && isFloor ? guess : undefined,
+              lines: pg.lines,
+              blob: pg.blob,
+              mime: 'image/png',
+              width: pg.width,
+              height: pg.height,
+            });
+          }
         } else if (f.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.name)) {
           const { width, height } = await imageSize(f);
-          items.push({ name: guessFloorName(f.name), blob: f, mime: f.type || 'image/png', width, height });
+          const guess = guessFloorName(f.name);
+          items.push({ name: guess, floor: floorSortKey(guess) < 2000 ? guess : undefined, blob: f, mime: f.type || 'image/png', width, height });
         }
+      }
+      if (!items.length) return { count: 0, read: 0 };
+      const read = await readFloorNames(items, progress);
+      const taken = new Set(sheets.map((s) => s.name));
+      for (const it of items) {
+        it.name = uniqueName(it.floor ?? it.name, taken);
+        taken.add(it.name);
       }
       // 층 순서(지하 → 지상 → 옥상)대로 뒤에 붙인다
       items.sort((a, b) => floorSortKey(a.name) - floorSortKey(b.name) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
       const base = sheets.length;
       const now = Date.now();
+      const made: { id: string; name: string }[] = [];
       for (let k = 0; k < items.length; k++) {
-        const it = items[k];
-        const sheet: Sheet = { id: newId(), projectId: project.id, order: base + k, createdAt: now + k, updatedAt: now + k, ...it };
+        const { name, floor, blob, mime, width, height } = items[k];
+        const sheet: Sheet = { id: newId(), projectId: project.id, order: base + k, createdAt: now + k, updatedAt: now + k, name, blob, mime, width, height };
         await putSheet(sheet);
+        made.push({ id: sheet.id, name });
+        if (!floor) setUnsure((u) => new Set(u).add(sheet.id));
       }
-      return items.length;
+      // 있던 층이 층 순서대로였으면 새 도면까지 함께 순서를 맞춘다. 사람이 바꾼 순서면 뒤에 붙인 채로 둔다
+      keepOrder.current = !pulled && isInOrder(sheets);
+      if (sheets.length && keepOrder.current) await reorderSheets(project.id, floorOrder([...sheets, ...made]));
+      return { count: items.length, read };
     });
-    if (added === 0) toast('도면으로 쓸 그림(PNG·JPG)이나 PDF를 골라 주세요.', true);
-    else if (added) toast(`도면 ${added}장을 넣었어요`);
+    if (!added) return;
+    if (added.count === 0) toast('도면으로 쓸 그림(PNG·JPG)이나 PDF를 골라 주세요.', true);
+    else toast(`도면 ${added.count}장을 넣었어요.${added.read ? ' 층 이름이 맞는지 봐 주세요.' : ''}`);
+  };
+
+  // 넣을 때 층 이름을 못 읽은 도면(이름을 적으면 빠진다)
+  const [unsure, setUnsure] = useState<ReadonlySet<string>>(new Set());
+  const needsName = (s: Sheet) => !isNoPlan(s) && !fromServer(s) && (needsFloorName(s.name) || unsure.has(s.id));
+  const rename = (s: Sheet, name: string) => {
+    setUnsure((u) => new Set([...u].filter((id) => id !== s.id)));
+    void renameSheet(s.id, name);
   };
 
   /** 도면 없는 곳 더하기 — 같은 이름이 있으면 「외부 2」처럼 */
@@ -66,7 +164,15 @@ export function SheetManager({ data }: { data: ProjectData }) {
     toast(`「${name}」을 더했어요`);
   };
 
+  // 층 이름을 나중에 적은 도면은 나갈 때 제자리로(적는 동안 줄이 움직이지 않게). ▲▼ 로 순서를 바꿨으면 건드리지 않는다
+  const keepOrder = useRef(false);
+  const leave = async () => {
+    if (keepOrder.current && !isInOrder(sheets)) await reorderSheets(project.id, floorOrder(sheets));
+    go(`/p/${project.id}`);
+  };
+
   const move = async (idx: number, dir: -1 | 1) => {
+    keepOrder.current = false;
     const ids = sheets.map((s) => s.id);
     const j = idx + dir;
     if (j < 0 || j >= ids.length) return;
@@ -75,8 +181,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
   };
 
   const sortByFloor = async () => {
-    const ids = [...sheets].sort((a, b) => floorSortKey(a.name) - floorSortKey(b.name) || a.order - b.order).map((s) => s.id);
-    await reorderSheets(project.id, ids);
+    await reorderSheets(project.id, floorOrder(sheets));
     toast('층 순서대로 정리했어요');
   };
 
@@ -144,13 +249,13 @@ export function SheetManager({ data }: { data: ProjectData }) {
   return (
     <div class="page">
       <div class="topbar" style="padding-left:0;padding-right:0">
-        <button class="back" type="button" onClick={() => go(`/p/${project.id}`)}>
+        <button class="back" type="button" onClick={() => void leave()}>
           ‹ 도면
         </button>
         <span class="title">{project.name}</span>
       </div>
       <h1>도면 넣기</h1>
-      <p class="lead">층별 평면도 그림(PNG·JPG)이나 PDF를 한꺼번에 골라 주세요. 파일 이름으로 층 이름을 먼저 채워요(예: B1 → 지하1층). 이름은 사진 파일 이름 앞에 붙어요.</p>
+      <p class="lead">층별 평면도 그림(PNG·JPG)이나 PDF를 한꺼번에 골라 주세요. 도면에 적힌 제목이나 파일 이름에서 층 이름을 채워요. 이름은 사진 파일 이름 앞에 붙어요.</p>
       <button class="btn btn-secondary btn-block" type="button" onClick={() => fileRef.current?.click()}>
         도면 파일 고르기
       </button>
@@ -182,6 +287,11 @@ export function SheetManager({ data }: { data: ProjectData }) {
               사무실(서버)에서 받은 점검이에요. 받은 층의 이름·순서·그림은 여기서 고치지 않아요. 고칠 것이 있으면 사무실 화면에서 고쳐 주세요. 새 도면·도면 없는 곳은 더할 수 있어요.
             </p>
           )}
+          {sheets.some(needsName) && (
+            <p class="notice" data-testid="check-names" style="margin:0 0 8px">
+              층 이름을 적어야 할 도면이 {sheets.filter(needsName).length}장 있어요.
+            </p>
+          )}
           <ul class="list">
             {sheets.map((s, i) => {
               const locked = fromServer(s);
@@ -198,7 +308,12 @@ export function SheetManager({ data }: { data: ProjectData }) {
                       {s.name}
                     </strong>
                   ) : (
-                    <input class="input" aria-label="층 이름" value={s.name} onChange={(e) => renameSheet(s.id, e.currentTarget.value)} />
+                    <input class={`input${needsName(s) ? ' check-name' : ''}`} aria-label="층 이름" value={s.name} onChange={(e) => rename(s, e.currentTarget.value)} />
+                  )}
+                  {needsName(s) && (
+                    <span class="check-name-note" data-testid="check-name">
+                      층 이름을 못 읽었어요. 적어 주세요.
+                    </span>
                   )}
                   <span class="cap num">
                     {isNoPlan(s) ? '도면 없는 곳' : `${s.width.toLocaleString()}×${s.height.toLocaleString()}px`} · {isNoPlan(s) ? '기록' : '핀'} {pins.filter((p) => p.sheetId === s.id).length}개
@@ -236,7 +351,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
 
       <div class="bottombar">
         <div class="inner">
-          <button class="btn btn-primary" type="button" disabled={!sheets.length} onClick={() => go(`/p/${project.id}`)}>
+          <button class="btn btn-primary" type="button" disabled={!sheets.length} onClick={() => void leave()}>
             {sheets.length ? '기록하러 가기' : '도면이나 도면 없는 곳을 먼저 더해 주세요'}
           </button>
         </div>

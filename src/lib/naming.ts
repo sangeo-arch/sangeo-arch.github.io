@@ -17,13 +17,21 @@ export function guessFloorName(fileName: string): string {
   return cleaned || '도면';
 }
 
-/** 층 순서: 지하 깊은 층 → 지상 → 옥상 → 그 밖 */
+/** 층 순서: 지하 깊은 층 → 지상 → 옥상 → 옥탑 → 지붕 → 그 밖(2000). 「1층 (2)」는 「1층」 바로 뒤, 「4~7층」은 4층 자리 */
 export function floorSortKey(name: string): number {
-  let m = name.match(/^지하(\d+)층$/);
-  if (m) return -Number(m[1]);
-  m = name.match(/^(\d+)층$/);
-  if (m) return Number(m[1]);
+  const dup = name.match(/^(.+) \((\d{1,2})\)$/);
+  if (dup) {
+    const k = floorSortKey(dup[1]);
+    return k < 2000 ? k + Number(dup[2]) / 100 : k;
+  }
+  let m = name.match(/^지하(\d+)(?:~(?:지하)?\d+)?층$/);
+  if (m) return -Number(m[1]) + (name.includes('~') ? 0.005 : 0);
+  m = name.match(/^(\d+)(?:~\d+)?층$/);
+  if (m) return Number(m[1]) + (name.includes('~') ? 0.005 : 0);
   if (name === '옥상') return 1000;
+  m = name.match(/^옥탑(?:(\d+)층|층)?$/);
+  if (m) return 1010 + Number(m[1] ?? 0);
+  if (/^지붕층?$/.test(name)) return 1100;
   return 2000;
 }
 
