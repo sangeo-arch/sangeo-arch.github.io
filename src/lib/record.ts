@@ -1,4 +1,5 @@
 /** 기록 하나의 세움터용 정보(위치 낱말·확인 방법·잰 값)를 글로 만들기. 화면과 무관한 순수 함수. */
+import { partsText } from './fieldClass';
 import { CHECK_METHODS, type CheckMethod, type Measure, type Pin } from './types';
 
 /**
@@ -32,14 +33,14 @@ export function defaultPlace(sheetName: string): string {
 /** 화면·표용 위치: 「남자 화장실 (천정·벽)」, 위치 이름이 없으면 「천정·벽」 */
 export function locationLabel(p: Pick<Pin, 'location' | 'parts'>): string {
   const loc = p.location.trim();
-  const parts = (p.parts ?? []).filter(Boolean).join('·');
+  const parts = partsText(p.parts);
   if (loc && parts) return `${loc} (${parts})`;
   return loc || parts;
 }
 
 /** 파일 이름용 위치: 「남자화장실_천정·벽」(빈칸은 파일 이름 만들 때 빠짐) */
 export function fileLocation(p: Pick<Pin, 'location' | 'parts'>): string {
-  return [p.location.trim(), (p.parts ?? []).filter(Boolean).join('·')].filter(Boolean).join('_');
+  return [p.location.trim(), partsText(p.parts)].filter(Boolean).join('_');
 }
 
 export function methodLabel(m: CheckMethod | undefined): string {

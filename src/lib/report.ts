@@ -2,6 +2,7 @@
  * 보고서용 자료 정리 — 층·핀 순서, 사진·녹음 파일 이름, 표(CSV·복사용 HTML).
  * 화면·캔버스와 무관한 순수 함수만 둔다.
  */
+import { partsText } from './fieldClass';
 import { isUnplaced } from './floorPin';
 import { audioFileName, cleanForFileName, extFromMime, formatDateTime, makeUniquePaths, padNumber, photoFileName } from './naming';
 import { isNoPlan, type AudioNote, type Photo, type Pin, type ProjectData, type Sheet } from './types';
@@ -119,7 +120,7 @@ function rowValues(r: ReportRow): string[] {
     // 엑셀이 「1-2」를 1월 2일로 바꾸지 않게 글자를 붙인다
     rowNumber(r).includes('-') ? `핀 ${rowNumber(r)}` : rowNumber(r),
     r.pin.location,
-    (r.pin.parts ?? []).join('·'),
+    partsText(r.pin.parts),
     r.pin.memo,
     r.pin.place ?? '',
     methodLabel(r.pin.method),

@@ -4,13 +4,14 @@
  * 고칠 땐 복사해서 세움터에서 고친다(앱에서 설명을 고치는 기능은 1차에 없음).
  */
 import { SEUMTEO_ITEMS, tagOf, type SeumteoItem } from '../shared/sync-model';
+import { partsText } from './fieldClass';
 import { extFromMime } from './naming';
 import { filledMeasures, formatMeasure } from './record';
 import type { Pin } from './types';
 
 export function seumteoCaption(pin: Pick<Pin, 'location' | 'parts' | 'place' | 'measures' | 'method'>, sheetName: string): string {
   // 위치 이름 + 부위(「남자 화장실 천정·벽」), 둘 다 없으면 층 이름
-  const parts = (pin.parts ?? []).filter(Boolean).join('·');
+  const parts = partsText(pin.parts);
   const where = [pin.location.trim(), parts].filter(Boolean).join(' ') || sheetName.trim() || '기록';
   let s = `${where} 현황`;
   if (pin.place?.trim()) s += `(위치: ${pin.place.trim()})`;
