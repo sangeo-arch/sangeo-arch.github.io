@@ -7,6 +7,7 @@
 //   ⑥ 안드로이드 「뒤로」는 덮은 화면만 닫고, 카메라는 그대로
 //   ⑦ 층 화면 사진 줄에서 나중에 핀, 핀 지우기 → 사진이 남는지
 //   ⑧ 도면에 핀 찍고 찍기 → 바로 카메라(핀 모드)
+//   ⑩ 「목록」을 누르면 나가기 전 확인: 사진 없는 층, 열 가지, 「지금 찍기」, 다 확인하면 다시 안 뜸
 //   ⑨ 저장이 실패한 사진을 층을 바꾼 뒤 다시 저장해도 찍은 층으로
 // 사용: npm run dev (다른 창, 5180) → node scripts/fast-capture-check.mjs [주소] [그림 폴더]
 // 휴대폰 실제 기기 확인(카메라 화질·방향·아이폰에서 말로 적은 뒤 카메라)은 이 스크립트로 대신할 수 없다.
@@ -280,6 +281,48 @@ await page.waitForTimeout(300);
 await pic('14-noplan');
 d = await load();
 ok('도면 없는 곳도 바로 기록', realPins(d).some((p) => p.sheetId === ids.out), JSON.stringify(d.pins));
+
+// ⑩ 나가기 전 확인
+const floorsLine = () => page.getByTestId('leave-floors').textContent();
+await page.locator('.field-screen .back').click();
+await page.getByTestId('leave-check').waitFor();
+await page.waitForTimeout(300);
+await pic('15-leave');
+ok('⑩ 사진 없는 층만 나옴', (await floorsLine()).includes('지하1층') && !(await floorsLine()).includes('8층') && !(await floorsLine()).includes('외부'), await floorsLine());
+ok('⑩ 로그인 안 했으면 「이 휴대폰 사진만」이라고 알림', (await page.getByTestId('leave-scope').textContent()).includes('이 휴대폰 사진만'));
+ok('⑩ 열 가지', (await page.locator('.leave-item').count()) === 10);
+await page.getByTestId('leave-lift').getByRole('button', { name: '이 건물에 없음' }).click();
+await page.getByTestId('leave-water').getByRole('button', { name: '지금 찍기' }).click();
+await page.locator('.floor-grid').getByRole('button', { name: /^지하1층/ }).click();
+await ready();
+ok('⑩ 「지금 찍기」 → 고른 층 카메라', /^지하1층/.test((await page.locator('.cam-title').textContent()).trim()));
+await shutter.click();
+await saved('1장 저장됨');
+await btn('다 찍었어요').click();
+await page.getByTestId('leave-check').waitFor();
+await page.waitForTimeout(400);
+const pressed = (id, name) => page.getByTestId(`leave-${id}`).getByRole('button', { name }).getAttribute('aria-pressed');
+ok('⑩ 찍고 오면 확인 화면으로 돌아와 「찍었어요」', (await pressed('water', '찍었어요')) === 'true' && (await pressed('lift', '이 건물에 없음')) === 'true');
+ok('⑩ 찍은 층은 빠짐', !(await floorsLine()).includes('지하1층'), await floorsLine());
+await page.getByTestId('leave-tank').getByRole('button', { name: '지금 찍기' }).click();
+await page.locator('.floor-grid').getByRole('button', { name: /^지하1층/ }).click();
+await ready();
+await btn('다 찍었어요').click();
+await page.getByTestId('leave-check').waitFor();
+ok('⑩ 안 찍고 돌아오면 표시하지 않음', (await pressed('tank', '찍었어요')) === 'false');
+await btn('나중에 보고 목록으로').click();
+await page.locator('.list, .card').first().waitFor();
+await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}`);
+await page.locator('.field-screen .back').click();
+await page.getByTestId('leave-check').waitFor();
+ok('⑩ 나중에 보기로 나가면 다음에 또 나옴, 답은 그대로', (await pressed('lift', '이 건물에 없음')) === 'true');
+await btn('다 확인했어요').click();
+await page.getByTestId('leave-check').waitFor({ state: 'detached' });
+await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}`);
+await page.locator('.field-screen .back').click();
+await page.waitForTimeout(400);
+ok('⑩ 다 확인했으면 다시 안 뜸', (await page.getByTestId('leave-check').count()) === 0 && !page.url().includes(ids.pid), page.url());
+d = await load();
 ok('사진은 모두 원본 그림(jpeg)', d.photos.every((p) => p.mime === 'image/jpeg' && p.size > 1000));
 ok('화면 오류 없음', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 통과`);

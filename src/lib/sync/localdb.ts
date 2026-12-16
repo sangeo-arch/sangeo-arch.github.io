@@ -5,6 +5,7 @@
  */
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { FileKind, PriorList } from '../../shared/sync-model';
+import { clearLeave } from '../leaveCheck';
 
 export interface VerifiedFile {
   /** `${server}|${pid}|${kind}|${id}` */
@@ -144,6 +145,7 @@ export async function markPriorChecked(server: string, pid: string, checkedAt: n
 
 /** 점검을 이 휴대폰에서 지울 때 — 모든 서버 주소의 기록을 같이 지운다 */
 export async function forgetProject(pid: string): Promise<void> {
+  clearLeave(pid);
   const d = await db();
   const tx = d.transaction(['verified', 'hashes', 'state'], 'readwrite');
   for await (const c of tx.objectStore('verified').iterate()) if (c.value.sp.endsWith(`|${pid}`)) await c.delete();

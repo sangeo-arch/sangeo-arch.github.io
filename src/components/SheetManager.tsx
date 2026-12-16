@@ -312,7 +312,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
                   )}
                   {needsName(s) && (
                     <span class="check-name-note" data-testid="check-name">
-                      층 이름을 못 읽었어요. 적어 주세요.
+                      층 이름을 적어 주세요.
                     </span>
                   )}
                   <span class="cap num">

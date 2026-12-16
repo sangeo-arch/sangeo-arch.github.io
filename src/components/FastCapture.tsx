@@ -162,7 +162,7 @@ export function FastCapture(props: {
 }
 
 /** 어느 층인가요? */
-function FloorCover(props: { data: ProjectData; currentId: string; onPick(id: string): void; onBack(): void }) {
+export function FloorCover(props: { data: ProjectData; currentId: string; title?: string; onPick(id: string): void; onBack(): void }) {
   const { sheets, pins, photos } = props.data;
   const sheetOfPin = new Map(pins.map((p) => [p.id, p.sheetId]));
   const n = new Map<string, number>();
@@ -176,7 +176,7 @@ function FloorCover(props: { data: ProjectData; currentId: string; onPick(id: st
         <button class="back" type="button" onClick={props.onBack}>
           ‹ 뒤로
         </button>
-        <span class="title">어느 층인가요?</span>
+        <span class="title">{props.title ?? '어느 층인가요?'}</span>
       </div>
       <div class="cover-body">
         <div class="floor-grid">

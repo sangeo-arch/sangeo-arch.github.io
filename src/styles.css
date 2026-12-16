@@ -416,6 +416,13 @@ label.field > span, .group-label { font-size: 16px; }
 .cam-cover .topbar { flex: none; }
 .cover-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 16px; }
 .cover-foot { flex: none; display: flex; flex-direction: column; gap: 8px; align-items: center; padding: 12px 20px calc(8px + var(--safe-b)); border-top: 1px solid var(--line); }
+.leave-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 17px; }
+.leave-row .miss { color: var(--danger); font-weight: 600; text-align: right; }
+.leave-row .btn { flex: none; }
+.leave-item { padding: 8px 0 12px; border-top: 1px solid var(--line); }
+.leave-item p { margin: 0 0 8px; font-size: 17px; font-weight: 600; }
+.leave-btns { display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 8px; }
+.leave-btns .chip { min-width: 0; padding: 0 4px; justify-content: center; font-size: 16px; }
 .cover-lead { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 20px 12px; font-size: 18px; color: var(--brand); }
 .cover-lead img { flex: none; width: 72px; height: 60px; object-fit: cover; border-radius: var(--r-btn); }
 .floor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 8px; }

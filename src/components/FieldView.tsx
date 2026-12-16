@@ -7,6 +7,7 @@ import { blobUrl } from '../lib/browser';
 import { countPinFiles, deletePhoto, deletePin, getPin, newId, pinPhoto, putPhotoInPin, putPin, updatePin, type PhotoTarget } from '../lib/db';
 import { askMotionPermission, canLiveCamera } from '../lib/camera';
 import { isUnplaced } from '../lib/floorPin';
+import { loadLeave, saveLeave } from '../lib/leaveCheck';
 import { savePhotoFiles } from '../lib/savePhotos';
 import { filledMeasures } from '../lib/record';
 import { nextPinNumber } from '../lib/numbering';
@@ -18,6 +19,7 @@ import { priorItemCodes } from '../lib/priorDocs';
 import type { PriorItem, PriorList } from '../shared/sync-model';
 import { go } from '../hooks';
 import { ClassCover, FastCapture, PlaceCover, pinWord } from './FastCapture';
+import { LeaveCheck } from './LeaveCheck';
 import { PhotoViewer } from './PhotoViewer';
 import { CAMERA_MARK, PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
@@ -100,6 +102,9 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
 
   /** 바로 찍기(카메라가 화면 전체) — 처음 찍을 층과, 핀부터 찍었으면 그 핀 */
   const [capture, setCapture] = useState<{ sheetId: string; pin?: Pin } | null>(null);
+  /** 나가기 전 확인 화면. item = 그 화면에서 「지금 찍기」로 찍으러 간 항목(찍고 오면 「찍었어요」) */
+  const [leaving, setLeaving] = useState(false);
+  const leaveItem = useRef<string | null>(null);
   /** 아래 줄에서 크게 보는 사진 */
   const [showPhoto, setShowPhoto] = useState<string | null>(null);
   /** 크게 본 사진에 핀: 자리 누르기 → 분류 */
@@ -236,15 +241,29 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     try {
       const n = await savePhotoFiles(files, to);
       clearMark();
+      markLeaveItem(n);
       toast(n ? `${sheets.find((s) => s.id === to.sheetId)?.name ?? ''} 사진 ${n}장 저장됨` : '사진 파일이 아니에요.', !n);
     } catch (err) {
       toast(errorText(err), true);
     }
   };
-  const startCapture = () => {
+  const startCapture = (sheetId: string = sheet.id) => {
     askMotionPermission();
-    if (canLiveCamera()) setCapture({ sheetId: sheet.id });
-    else openPicker({ sheetId: sheet.id }, true);
+    if (canLiveCamera()) setCapture({ sheetId });
+    else openPicker({ sheetId }, true);
+  };
+  /** 「지금 찍기」로 나가서 사진을 찍고 왔으면 그 항목은 「찍었어요」 */
+  const markLeaveItem = (saved: number) => {
+    const id = leaveItem.current;
+    leaveItem.current = null;
+    if (!id || !saved) return;
+    const st = loadLeave(project.id);
+    saveLeave(project.id, { ...st, answers: { ...st.answers, [id]: 'done' } });
+  };
+  /** 점검 목록으로. 찍은 사진이 있으면 나가기 전에 한 번 여쭌다 */
+  const leave = () => {
+    if (photos.length > 0 && !loadLeave(project.id).doneAt) setLeaving(true);
+    else go('/');
   };
 
   /** 이미 찍은 층 사진에 핀 */
@@ -353,6 +372,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         start={capture}
         onClose={(sheetId, n) => {
           setCapture(null);
+          markLeaveItem(n);
           if (sheetId !== sheet.id) go(`/p/${project.id}?sheet=${sheetId}`);
           if (n) toast(`사진 ${n}장 저장됨`);
         }}
@@ -371,7 +391,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     {inputs}
     <div class="field-screen">
       <div class="topbar">
-        <button class="back" type="button" onClick={() => go('/')} aria-label="점검 목록으로">
+        <button class="back" type="button" onClick={leave} aria-label="점검 목록으로">
           ‹ 목록
         </button>
         <span class="title">{project.name}</span>
@@ -493,7 +513,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           </>
         ) : (
           <>
-            <button class="btn btn-primary btn-big" type="button" data-testid="capture-start" onClick={startCapture}>
+            <button class="btn btn-primary btn-big" type="button" data-testid="capture-start" onClick={() => startCapture()}>
               사진 찍기
             </button>
             <button class="btn btn-secondary" type="button" onClick={() => (noPlan ? void placePin(0.5, 0.5) : setMode({ kind: 'place' }))}>
@@ -547,6 +567,24 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           title={`${sheet.name} · ${word} ${pinning.pin.number}`}
           doneLabel="저장하고 닫기"
           onDone={() => setPinning(null)}
+        />
+      )}
+
+      {leaving && (
+        <LeaveCheck
+          data={data}
+          prior={prior}
+          currentId={sheet.id}
+          onShoot={(item, sheetId) => {
+            leaveItem.current = item;
+            startCapture(sheetId);
+          }}
+          onPrior={() => {
+            setLeaving(false);
+            setMode({ kind: 'prior' });
+          }}
+          onBack={() => setLeaving(false)}
+          onLeave={() => go('/')}
         />
       )}
 
@@ -694,6 +732,22 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       {mode.kind === 'menu' && (
         <BottomSheet title="메뉴" onClose={() => setMode({ kind: 'view' })}>
           <ul class="list">
+            <li>
+              <button
+                class="row-btn"
+                type="button"
+                onClick={() => {
+                  setMode({ kind: 'view' });
+                  setLeaving(true);
+                }}
+              >
+                <span class="main">
+                  <span class="name">나가기 전 확인</span>
+                  <span class="sub">사진 없는 층과 꼭 찍어야 할 열 가지를 봐요</span>
+                </span>
+                <span class="go">›</span>
+              </button>
+            </li>
             <li>
               <button class="row-btn" type="button" onClick={() => go(`/p/${project.id}/send`)}>
                 <span class="main">

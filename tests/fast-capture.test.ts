@@ -123,6 +123,33 @@ describe('이 사진에 핀', () => {
   });
 });
 
+describe('이 사진을 있던 핀에', () => {
+  it('같은 층 핀에만 들어가고, 이미 핀에 있는 사진은 옮기지 않는다', async () => {
+    const { pid, s8, b1 } = await seed();
+    await db.addPhotoTo({ sheetId: s8 }, photo('ph-000001'));
+    await db.addPhotoTo({ sheetId: s8 }, photo('ph-000002'));
+    await db.addPhotoTo({ sheetId: b1 }, photo('ph-000003'));
+    const pin = (await db.pinPhoto('ph-000001', { x: 0.5, y: 0.5 }))!;
+    const before = (await load(pid)).photos.find((p) => p.id === 'ph-000002')!;
+    expect((await db.putPhotoInPin('ph-000002', pin.id))?.id).toBe(pin.id);
+    const after = (await load(pid)).photos.find((p) => p.id === 'ph-000002')!;
+    expect(after.pinId).toBe(pin.id);
+    expect(after.updatedAt!).toBeGreaterThan(before.updatedAt ?? before.createdAt);
+    // 다른 층 사진 · 층 사진 묶음으로 · 이미 핀에 있는 사진 · 없는 핀
+    expect(await db.putPhotoInPin('ph-000003', pin.id)).toBeUndefined();
+    expect(await db.putPhotoInPin('ph-000002', floorPinId(s8))).toBeUndefined();
+    expect(await db.putPhotoInPin('ph-000002', pin.id)).toBeUndefined();
+    expect(await db.putPhotoInPin('ph-000001', 'pin-none-1')).toBeUndefined();
+  });
+  it('잇달아 고른 분류가 서로 덮지 않는다(고침을 함수로)', async () => {
+    const { s8 } = await seed();
+    await db.addPhotoTo({ sheetId: s8 }, photo('ph-000001'));
+    const pin = (await db.pinPhoto('ph-000001', { x: 0.5, y: 0.5 }))!;
+    await Promise.all(['가', '나', '다'].map((w) => db.updatePin(pin.id, (p) => ({ parts: [...(p.parts ?? []), w] }))));
+    expect((await db.getPin(pin.id))!.parts).toEqual(['가', '나', '다']);
+  });
+});
+
 describe('핀 지우기', () => {
   it('사진은 층 사진으로 돌아가고, 녹음만 지워진다', async () => {
     const { pid, s8 } = await seed();
