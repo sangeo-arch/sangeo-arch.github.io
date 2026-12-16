@@ -142,7 +142,12 @@ const watch = (pg, who) => {
   pg.on('console', (m) => m.type() === 'error' && consoleErrors.push(`${who}: ${m.text()}`));
   pg.on('pageerror', (e) => consoleErrors.push(`${who}: ${String(e)}`));
 };
-const phoneCtx = () => browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+// 앱 안 카메라가 없는 휴대폰처럼 — 핀을 찍으면 카메라 대신 기록 창이 바로 열린다(카메라 흐름은 fast-capture-check.mjs)
+const phoneCtx = async () => {
+  const c = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await c.addInitScript(() => void delete MediaDevices.prototype.getUserMedia);
+  return c;
+};
 
 console.log('1 PC(기기 A): 점검 만들고 도면 2장 + 도면 없는 곳 「외부」 → 모두 올라감');
 const ctxA = await browser.newContext({ viewport: { width: 1366, height: 900 } });
@@ -224,7 +229,7 @@ check('B 현장 화면: 「지난번 지적 2개 보기」', await seen(b.getByT
 await b.screenshot({ path: resolve(out, 'b-field.png') });
 
 console.log('3 휴대폰 B: 1층에 기록 + 사진 2장 → 모두 올라감, 도면은 다시 안 올림');
-await b.getByRole('button', { name: '+ 핀 찍기' }).click();
+await b.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
 let box = await b.locator('.plan').boundingBox();
 await b.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.5);
 await b.getByPlaceholder('예: 남자 화장실 천장').fill('로비 기둥');
@@ -243,7 +248,7 @@ const rowC = c.locator('[data-testid="pull-row"]', { hasText: '받기 확인 빌
 check('C: 목록에 「다른 기기 사진 2장 올라옴」', await seen(rowC.filter({ hasText: '다른 기기 사진 2장 올라옴' }), 10000), await rowC.first().textContent().catch(() => ''));
 await rowC.getByRole('button', { name: '이 휴대폰으로 받기' }).click();
 await c.waitForURL(new RegExp(`#/p/${pid}`), { timeout: 20000 });
-await c.getByRole('button', { name: '+ 핀 찍기' }).click();
+await c.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
 box = await c.locator('.plan').boundingBox();
 await c.touchscreen.tap(box.x + box.width * 0.6, box.y + box.height * 0.55);
 await c.getByPlaceholder('예: 남자 화장실 천장').fill('계단실 벽');

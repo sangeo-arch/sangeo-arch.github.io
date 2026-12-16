@@ -43,14 +43,32 @@ export function go(path: string): void {
 export function useProjectData(projectId: string | undefined): { data: ProjectData | null | undefined; reload(): void } {
   const [data, setData] = useState<ProjectData | null | undefined>(undefined);
   const seq = useRef(0);
+  /** 읽는 중이면 끝난 뒤 한 번만 더 — 사진을 빠르게 찍는 동안 같은 읽기가 겹겹이 쌓이지 않게(2026-12-16) */
+  const loading = useRef<{ seq: number; again: boolean } | null>(null);
   const reload = useCallback(() => {
     if (!projectId) return;
-    const my = ++seq.current;
-    loadProjectData(projectId).then((d) => {
-      if (my === seq.current) setData(d);
+    if (loading.current?.seq === seq.current) {
+      loading.current.again = true;
+      return;
+    }
+    const job = { seq: seq.current, again: false };
+    loading.current = job;
+    const run = (): Promise<void> => {
+      job.again = false;
+      return loadProjectData(projectId).then((d) => {
+        if (job.seq !== seq.current) return;
+        setData(d);
+        if (job.again) return run();
+      });
+    };
+    run().finally(() => {
+      if (loading.current === job) loading.current = null;
+      // 읽기가 실패한 사이에 바뀐 것이 있으면 다시
+      if (job.again && job.seq === seq.current) reload();
     });
   }, [projectId]);
   useEffect(() => {
+    seq.current += 1;
     setData(undefined);
     reload();
     return onDbChange((id) => {

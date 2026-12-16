@@ -25,6 +25,8 @@ function fixturePhotos() {
 
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, acceptDownloads: true });
+// 앱 안 카메라가 없는 휴대폰처럼 — 핀을 찍으면 카메라 대신 기록 창이 바로 열린다(카메라 흐름은 fast-capture-check.mjs)
+await phone.addInitScript(() => void delete MediaDevices.prototype.getUserMedia);
 const p = await phone.newPage();
 await p.goto(url);
 
@@ -62,7 +64,7 @@ const pins = [
 ];
 for (const pin of pins) {
   await p.getByRole('tab', { name: new RegExp(`^${pin.floor}`) }).click();
-  await p.getByRole('button', { name: '+ 핀 찍기' }).click();
+  await p.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
   const box = await p.locator('.plan').boundingBox();
   await p.touchscreen.tap(box.x + box.width * pin.at[0], box.y + box.height * pin.at[1]);
   await p.getByPlaceholder('예: 남자 화장실 천장').waitFor();

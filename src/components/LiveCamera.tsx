@@ -1,10 +1,13 @@
 /**
  * 앱 안 카메라: 큰 둥근 단추를 누를 때마다 한 장씩 바로 저장, 「다 찍었어요」로 닫는다.
+ * 사진 번호와 갈 곳(층·핀)은 **셔터를 누른 순간** 정해 사진과 함께 다닌다(Shot) — 저장이 밀리거나 다시 저장하는 사이 층을 바꿔도 섞이지 않게.
+ * 층 바꾸기·이 사진에 핀·핀 끝내기 같은 「바로 찍기」 동작은 FastCapture 가 정하고, 이 화면은 자리와 단추만 내준다.
  * 방향·화질 판단은 lib/camera.ts 맨 위 설명. 카메라를 못 열면 휴대폰 카메라 앱으로 찍는 길을 보여 준다.
  * 저장에 실패한 사진(또는 20초 넘게 저장이 안 끝나는 사진)은 버리지 않고 들고 있다가 「다시 저장」·「휴대폰에 내려받기」를 고르게 한다.
  * 그 전에는 「다 찍었어요」·안드로이드 「뒤로」·다른 앱으로 넘어가기 어느 것으로도 그냥 닫히지 않고, 버리려면 두 번 눌러야 한다
  * (내려받기를 눌러도 다 받아졌는지 앱은 모르므로 같음).
  */
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   bodyAngle,
@@ -32,13 +35,38 @@ import {
   type ZoomRange,
 } from '../lib/camera';
 import { useOnHidden } from '../hooks';
+import { newId, type PhotoTarget } from '../lib/db';
 import { errorText, toast } from './ui';
+
+/** 찍은 한 장 — 번호와 갈 곳은 셔터를 누른 순간의 것 */
+export interface Shot {
+  id: string;
+  to: PhotoTarget;
+  file: File;
+}
 
 interface Props {
   /** 위에 보일 이름: 「1층 · 핀 3번」 */
   label: string;
+  /** 이름 아래 작은 줄(핀에 넣는 중일 때 층 이름) */
+  sub?: string;
+  /** 지금 찍는 사진이 갈 곳 */
+  target: PhotoTarget;
   /** 한 장 저장(원본 먼저). 원본을 저장하지 못했을 때만 실패한다. */
-  onShot(file: File): Promise<void>;
+  onShot(shot: Shot): Promise<void>;
+  /** 핀에 넣는 중(위가 빨갛고 「핀 끝내기」) */
+  onPinEnd?(): void;
+  /** 방금 찍은 사진에 핀 — 그 사진 저장이 끝난 뒤에 부른다 */
+  onPinLast?(shot: Pick<Shot, 'id' | 'to'>): void;
+  /** 그 단추 이름(도면 없는 곳이면 「이 사진 기록하기」) */
+  pinLabel?(to: PhotoTarget): string;
+  /** 방금 사진이 이미 핀에 들어갔으면 보일 말(「핀 3에 넣음」) */
+  lastNote?(id: string): string | null;
+  /** 셔터 오른쪽 자리(층 바꾸기) */
+  side?: ComponentChildren;
+  /** 카메라를 켜 둔 채 위에 덮는 화면(층 고르기·도면·분류). 있는 동안 「뒤로」는 onCoverBack */
+  cover?: ComponentChildren;
+  onCoverBack?(): void;
   onClose(saved: number): void;
   /** 휴대폰 카메라 앱으로 찍기(이 단추 누름 안에서 불러야 열림) */
   onFallback(): void;
@@ -63,6 +91,8 @@ function download(f: File) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+const spotKey = (to: PhotoTarget): string => `${to.sheetId}|${to.pinId ?? ''}`;
+
 export function LiveCamera(props: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -73,8 +103,17 @@ export function LiveCamera(props: Props) {
   const lastUrlRef = useRef<string | null>(null);
   const [state, setState] = useState<'opening' | 'ready' | 'error'>('opening');
   const [message, setMessage] = useState('');
-  const [saved, setSaved] = useState(0);
+  /** 갈 곳마다 저장한 장수(층·핀을 바꾸면 그곳 것만 보인다) */
+  const [saved, setSaved] = useState<Record<string, number>>({});
   const savedRef = useRef(0);
+  const here = spotKey(props.target);
+  /** 저장이 끝난 사진 번호(「이 사진에 핀」을 누를 수 있는지) */
+  const savedIds = useRef(new Set<string>());
+  /** 왼쪽 아래에 보이는 방금 사진 */
+  const [last, setLast] = useState<Pick<Shot, 'id' | 'to'> | null>(null);
+  const [pinWait, setPinWait] = useState(false);
+  const propsRef = useRef(props);
+  propsRef.current = props;
   const [pending, setPending] = useState(0);
   const pendingRef = useRef(0);
   const [lastUrl, setLastUrl] = useState<string | null>(null);
@@ -83,7 +122,7 @@ export function LiveCamera(props: Props) {
   const [closing, setClosing] = useState(false);
   const closedRef = useRef(false);
   // 저장 못 한 사진
-  const failedRef = useRef<File[]>([]);
+  const failedRef = useRef<Shot[]>([]);
   const [failed, setFailed] = useState(0);
   const [failMsg, setFailMsg] = useState('');
   /** 카메라는 껐는데 저장 못 한 사진이 있어 닫지 못하고 기다리는 중 */
@@ -91,7 +130,7 @@ export function LiveCamera(props: Props) {
   const [downloaded, setDownloaded] = useState(false);
   const [discardAsk, setDiscardAsk] = useState(false);
   /** 저장 중인 사진(저장이 멈춰 있으면 이것도 내려받게) */
-  const pendingFilesRef = useRef(new Set<File>());
+  const pendingShotsRef = useRef(new Set<Shot>());
   const doneRef = useRef(false);
   const aliveRef = useRef(true);
   // 확대·축소(lib/camera.ts 「확대·축소」 설명)
@@ -126,7 +165,7 @@ export function LiveCamera(props: Props) {
       // 렌즈를 바꾸려고 끈 트랙은 무시
       if (closedRef.current || streamRef.current !== stream) return;
       setState('error');
-      setMessage('카메라가 꺼졌어요. 「다 찍었어요」로 닫고 다시 열어 주세요.');
+      setMessage('카메라가 꺼졌어요.');
     });
     let caps: { torch?: boolean; zoom?: { min?: number; max?: number; step?: number } } | undefined;
     let cur: number | undefined;
@@ -258,17 +297,41 @@ export function LiveCamera(props: Props) {
     }
   };
 
-  useEffect(() => {
-    aliveRef.current = true;
+  /** 카메라 켜기(처음, 꺼진 뒤 「카메라 다시 켜기」) */
+  const open = () => {
+    setState('opening');
     openBackCamera()
       .then(async (stream) => {
         if (await attach(stream)) void findLenses(stream);
       })
       .catch((e) => {
-        if (!aliveRef.current) return;
+        if (!aliveRef.current || closedRef.current) return;
         setState('error');
         setMessage(cameraErrorText(e));
       });
+  };
+
+  // 덮은 화면(도면·분류)이 걷히면 카메라가 살아 있는지 본다 — 아이폰은 말로 적는 동안 카메라를 멈추기도 한다
+  const covered = !!props.cover;
+  const wasCovered = useRef(false);
+  useEffect(() => {
+    const back = wasCovered.current && !covered;
+    wasCovered.current = covered;
+    if (!back) return;
+    const t = setTimeout(() => {
+      if (closedRef.current || !aliveRef.current) return;
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (!track || track.readyState === 'ended' || track.muted) {
+        stop();
+        open();
+      } else if (videoRef.current?.paused) void videoRef.current.play().catch(() => undefined);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [covered]);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    open();
     const onMotion = (e: DeviceMotionEvent) => {
       const g = e.accelerationIncludingGravity;
       if (!g || g.x === null || g.y === null) return;
@@ -304,9 +367,24 @@ export function LiveCamera(props: Props) {
   const closeNow = () => {
     if (doneRef.current) return;
     doneRef.current = true;
-    // 「뒤로」를 막으려고 넣어 둔 기록을 걷어 낸다(주소는 같아서 화면은 안 바뀜)
-    if ((history.state as { liveCamera?: boolean } | null)?.liveCamera) history.back();
-    props.onClose(savedRef.current);
+    const out = () => propsRef.current.onClose(savedRef.current);
+    if (!(history.state as { liveCamera?: boolean } | null)?.liveCamera) {
+      out();
+      return;
+    }
+    // 「뒤로」를 막으려고 넣어 둔 기록을 걷어 낸다(주소는 같아서 화면은 안 바뀜).
+    // 걷어 낸 것이 끝난 뒤에 닫는다 — 닫으면서 층을 바꿔 주소를 고치면 「뒤로」와 엉킨다
+    let called = false;
+    const once = () => {
+      if (called) return;
+      called = true;
+      window.removeEventListener('popstate', once);
+      clearTimeout(t);
+      out();
+    };
+    const t = setTimeout(once, 600);
+    window.addEventListener('popstate', once);
+    history.back();
   };
 
   const finish = async () => {
@@ -337,7 +415,9 @@ export function LiveCamera(props: Props) {
     const onPop = () => {
       if (doneRef.current) return;
       history.pushState(mark, '', location.href);
-      void finishRef.current();
+      // 덮은 화면이 있으면 그것만 닫는다
+      if (propsRef.current.cover) propsRef.current.onCoverBack?.();
+      else void finishRef.current();
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -413,16 +493,17 @@ export function LiveCamera(props: Props) {
   };
 
   /** 저장은 한 줄로 차례차례(원본 먼저 → 작은 그림). 실패하면 들고 있는다. */
-  const enqueue = (file: File) => {
-    pendingFilesRef.current.add(file);
+  const enqueue = (shot: Shot) => {
+    pendingShotsRef.current.add(shot);
     queueRef.current = queueRef.current
-      .then(() => props.onShot(file))
+      .then(() => propsRef.current.onShot(shot))
       .then(() => {
         savedRef.current += 1;
-        setSaved(savedRef.current);
+        savedIds.current.add(shot.id);
+        setSaved((m) => ({ ...m, [spotKey(shot.to)]: (m[spotKey(shot.to)] ?? 0) + 1 }));
       })
       .catch((e) => {
-        failedRef.current.push(file);
+        failedRef.current.push(shot);
         setFailed(failedRef.current.length);
         setFailMsg(errorText(e));
         setDownloaded(false);
@@ -434,14 +515,14 @@ export function LiveCamera(props: Props) {
         }
       })
       .finally(() => {
-        pendingFilesRef.current.delete(file);
+        pendingShotsRef.current.delete(shot);
         end();
       });
   };
 
   const shoot = () => {
     const v = videoRef.current;
-    if (!v || state !== 'ready' || closing || closedRef.current) return;
+    if (!v || state !== 'ready' || closing || closedRef.current || covered) return;
     if (pendingRef.current >= 3) {
       toast('저장하는 중이에요. 잠깐만 기다렸다 눌러 주세요.');
       return;
@@ -451,6 +532,9 @@ export function LiveCamera(props: Props) {
     const crop = rangeRef.current.hw ? undefined : digitalCrop(v.clientWidth, v.clientHeight, v.videoWidth, v.videoHeight, zoomRef.current);
     const at = Date.now();
     const n = ++seqRef.current;
+    // 번호와 갈 곳은 지금 정한다(아래 그림 뜨기·저장이 늦어도 그대로)
+    const id = newId();
+    const to: PhotoTarget = { sheetId: props.target.sheetId, pinId: props.target.pinId ?? null };
     begin();
     setFlash((f) => f + 1);
     try {
@@ -464,8 +548,9 @@ export function LiveCamera(props: Props) {
         if (lastUrlRef.current) URL.revokeObjectURL(lastUrlRef.current);
         lastUrlRef.current = url;
         setLastUrl(url);
+        setLast({ id, to });
         // 위 begin() 은 저장이 끝날 때(enqueue 의 end) 함께 닫힌다
-        enqueue(new File([blob], cameraFileName(at, n), { type: 'image/jpeg', lastModified: at }));
+        enqueue({ id, to, file: new File([blob], cameraFileName(at, n), { type: 'image/jpeg', lastModified: at }) });
       })
       .catch((e) => {
         end();
@@ -473,14 +558,27 @@ export function LiveCamera(props: Props) {
       });
   };
 
-  /** 저장 못 한 사진 다시 저장 */
+  /** 방금 사진에 핀: 그 사진이 저장될 때까지 잠깐 기다렸다가 */
+  const pinLast = async () => {
+    if (!last || pinWait || closing || closedRef.current) return;
+    setPinWait(true);
+    const until = Date.now() + SAVE_WAIT_MS;
+    while (!savedIds.current.has(last.id) && Date.now() < until && !failedRef.current.some((s) => s.id === last.id)) await new Promise((r) => setTimeout(r, 50));
+    if (!aliveRef.current) return;
+    setPinWait(false);
+    if (closedRef.current) return;
+    if (savedIds.current.has(last.id)) propsRef.current.onPinLast?.(last);
+    else toast('이 사진은 아직 저장되지 않았어요. 저장된 뒤에 핀을 찍을 수 있어요.', true);
+  };
+
+  /** 저장 못 한 사진 다시 저장(갈 곳은 찍을 때 정한 그대로) */
   const retry = async () => {
-    const files = failedRef.current.splice(0);
+    const shots = failedRef.current.splice(0);
     setFailed(0);
     setFailMsg('');
-    for (const f of files) {
+    for (const s of shots) {
       begin();
-      enqueue(f);
+      enqueue(s);
     }
   };
 
@@ -489,7 +587,7 @@ export function LiveCamera(props: Props) {
    * 다 받아졌는지는 앱이 알 수 없으므로 닫기는 여전히 두 번 누르게 한다.
    */
   const saveToPhone = async () => {
-    const files = [...failedRef.current, ...pendingFilesRef.current];
+    const files = [...failedRef.current, ...pendingShotsRef.current].map((s) => s.file);
     if (!files.length) return;
     const nav = navigator as Navigator & { canShare?(d: ShareData): boolean };
     try {
@@ -580,26 +678,44 @@ export function LiveCamera(props: Props) {
         <div class="cam-top">
           <span class="cam-title">
             {props.label}
-            <span class="cam-count num">{saved ? ` · ${saved}장 저장됨` : ''}</span>
+            <span class="cam-count num">{saved[here] ? ` · ${saved[here]}장 저장됨` : ''}</span>
           </span>
         </div>
         <div class="cam-view">{failBox}</div>
       </div>
     );
 
+  const count = (
+    <span class="cam-count num" aria-live="polite">
+      {saved[here] ? ` · ${saved[here]}장 저장됨` : ''}
+      {pending ? ' · 저장 중…' : ''}
+    </span>
+  );
+  const lastNote = last ? (props.lastNote?.(last.id) ?? null) : null;
   return (
-    <div class="cam" role="dialog" aria-modal="true" aria-label="사진 여러 장 찍기">
-      <div class="cam-top">
+    <>
+    <div class="cam" role="dialog" aria-modal="true" aria-label="사진 여러 장 찍기" inert={covered}>
+      <div class={`cam-top${props.onPinEnd ? ' pin-mode' : ''}`}>
         <span class="cam-title">
           {props.label}
-          <span class="cam-count num" aria-live="polite">
-            {saved ? ` · ${saved}장 저장됨` : ''}
-            {pending ? ' · 저장 중…' : ''}
-          </span>
+          {props.sub ? (
+            <span class="cam-sub">
+              {props.sub}
+              {count}
+            </span>
+          ) : (
+            count
+          )}
         </span>
-        <button class="btn btn-primary" type="button" onClick={() => void finish()} disabled={closing}>
-          {closing ? '저장 중…' : '다 찍었어요'}
-        </button>
+        {props.onPinEnd ? (
+          <button class="btn cam-pin-end" type="button" onClick={props.onPinEnd} disabled={closing}>
+            핀 끝내기
+          </button>
+        ) : (
+          <button class="btn btn-primary" type="button" onClick={() => void finish()} disabled={closing}>
+            {closing ? '저장 중…' : '다 찍었어요'}
+          </button>
+        )}
       </div>
       <div class="cam-view">
         {/* key: 「저장 못 한 사진」 화면으로 바뀔 때 이 칸(손가락 잡기가 붙은 칸)이 안내 상자로 다시 쓰이지 않게 */}
@@ -613,10 +729,19 @@ export function LiveCamera(props: Props) {
           </span>
         )}
         {flash > 0 && <div key={flash} class="cam-flash" />}
+        {/* 갈 곳이 바뀌면 크게 한 번 보여 준다(어느 층에 들어가는지 헷갈리지 않게) */}
+        {state === 'ready' && !covered && (
+          <span key={here} class={`cam-spot${props.onPinEnd ? ' pin-mode' : ''}`} aria-hidden="true">
+            {props.label}
+          </span>
+        )}
         {state === 'opening' && <p class="cam-msg">카메라를 여는 중…</p>}
         {state === 'error' && (
           <div class="cam-msg">
             <p>{message}</p>
+            <button class="btn btn-primary" type="button" onClick={open} disabled={closing}>
+              카메라 다시 켜기
+            </button>
             <button class="btn btn-secondary" type="button" onClick={props.onFallback} disabled={pending > 0 || failed > 0}>
               휴대폰 카메라 앱으로 찍기
             </button>
@@ -648,32 +773,38 @@ export function LiveCamera(props: Props) {
         </div>
       )}
       <div class="cam-bottom">
-        <span class="cam-last">{lastUrl ? <img src={lastUrl} alt="방금 찍은 사진" /> : null}</span>
+        <span class="cam-left">
+          <span class="cam-last">{lastUrl ? <img src={lastUrl} alt="방금 찍은 사진" /> : null}</span>
+          {lastNote ? (
+            <span class="cam-note">{lastNote}</span>
+          ) : (
+            last &&
+            props.onPinLast &&
+            !last.to.pinId && (
+              <button class="cam-btn" type="button" onClick={() => void pinLast()} disabled={pinWait || closing}>
+                {pinWait ? '저장 중…' : (props.pinLabel?.(last.to) ?? '이 사진에 핀')}
+              </button>
+            )
+          )}
+        </span>
         <button class="cam-shutter" type="button" aria-label="찍기" onClick={shoot} disabled={state !== 'ready' || closing}>
           <span />
         </button>
-        <span class="cam-side">
-          {torch !== null && (
-            <button class="cam-torch" type="button" aria-pressed={torch} onClick={toggleTorch}>
-              {torch ? '불 끄기' : '불 켜기'}
-            </button>
-          )}
-        </span>
+        <span class="cam-side">{props.side}</span>
       </div>
-      <p class="cam-hint">
-        누를 때마다 한 장씩 저장 · 두 손가락으로 확대
-        <br />
-        {!range.hw && zoom > 1
-          ? '화면 확대는 사진이 작아져요 — 선명하게는 '
-          : range.min < 0.95
-            ? `더 넓게는 「${zoomLabel(range.min)}」, 그래도 모자라면 `
-            : lenses.length > 1
-              ? '더 넓게는 「렌즈」, 그래도 모자라면 '
-              : '더 넓게(0.5×)는 '}
-        <button class="link cam-app" type="button" onClick={openPhoneCamera} disabled={pending > 0 || failed > 0 || closing || state === 'opening'}>
+      <div class="cam-foot">
+        {torch !== null && (
+          <button class="cam-link cam-torch" type="button" aria-pressed={torch} onClick={toggleTorch}>
+            {torch ? '불 끄기' : '불 켜기'}
+          </button>
+        )}
+        {!range.hw && zoom > 1 && <span class="cam-warn">화면 확대는 사진이 작아져요</span>}
+        <button class="cam-link cam-app" type="button" onClick={openPhoneCamera} disabled={pending > 0 || failed > 0 || closing || state === 'opening'}>
           휴대폰 카메라 앱으로
         </button>
-      </p>
+      </div>
     </div>
+    {props.cover}
+    </>
   );
 }

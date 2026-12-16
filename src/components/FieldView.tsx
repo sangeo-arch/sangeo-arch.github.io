@@ -1,20 +1,28 @@
-/** 현장 화면: 층 탭 → 도면(확대·축소) → 「핀 찍기」 → 핀 기록. */
+/**
+ * 현장 화면: 층 탭 → 「사진 찍기」(핀 없이 계속 찍기, FastCapture) 또는 「도면에 핀 찍고 찍기」.
+ * 찍은 사진은 도면 아래 줄에 바로 보이고, 눌러서 나중에 「이 사진에 핀」을 할 수 있다(2026-12-16).
+ */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
-import { countPinFiles, deletePin, getPin, newId, putPin, updatePin } from '../lib/db';
+import { countPinFiles, deletePhoto, deletePin, getPin, newId, pinPhoto, putPhotoInPin, putPin, updatePin, type PhotoTarget } from '../lib/db';
+import { askMotionPermission, canLiveCamera } from '../lib/camera';
+import { isUnplaced } from '../lib/floorPin';
+import { savePhotoFiles } from '../lib/savePhotos';
 import { filledMeasures } from '../lib/record';
 import { nextPinNumber } from '../lib/numbering';
-import { isNoPlan, type Pin, type ProjectData } from '../lib/types';
+import { isNoPlan, type Photo, type Pin, type ProjectData } from '../lib/types';
 import { defaultPlace, locationLabel } from '../lib/record';
 import { localPrior, onPriorChange, refreshPrior } from '../lib/sync/prior';
 import { localPriorDocs, onPriorDocsChange, refreshPriorDocs, type PriorDoc } from '../lib/sync/priorDocs';
 import { priorItemCodes } from '../lib/priorDocs';
 import type { PriorItem, PriorList } from '../shared/sync-model';
 import { go } from '../hooks';
-import { PinRecord } from './PinRecord';
+import { ClassCover, FastCapture, PlaceCover, pinWord } from './FastCapture';
+import { PhotoViewer } from './PhotoViewer';
+import { CAMERA_MARK, PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
 import { PriorDocViewer } from './PriorDocViewer';
-import { BottomSheet, confirmDialog, toast } from './ui';
+import { BottomSheet, confirmDialog, errorText, toast } from './ui';
 
 type Mode = { kind: 'view' } | { kind: 'place' } | { kind: 'move'; pinId: string } | { kind: 'list' } | { kind: 'menu' } | { kind: 'prior' };
 
@@ -58,6 +66,9 @@ function usePriorDocs(pid: string, hasPrior: boolean): PriorDoc[] {
   return docs;
 }
 
+/** 아래 줄에 보일 사진 수(나머지는 크게 보기에서 넘겨 본다) */
+const STRIP_MAX = 30;
+
 export function FieldView(props: { data: ProjectData; sheetParam: string | null; pinParam: string | null }) {
   const { data } = props;
   const { project, sheets, pins, photos, audios } = data;
@@ -87,15 +98,44 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     setOpenPinId(props.pinParam);
   }, [props.pinParam]);
 
+  /** 바로 찍기(카메라가 화면 전체) — 처음 찍을 층과, 핀부터 찍었으면 그 핀 */
+  const [capture, setCapture] = useState<{ sheetId: string; pin?: Pin } | null>(null);
+  /** 아래 줄에서 크게 보는 사진 */
+  const [showPhoto, setShowPhoto] = useState<string | null>(null);
+  /** 크게 본 사진에 핀: 자리 누르기 → 분류 */
+  const [pinning, setPinning] = useState<{ photo: string } | { pin: Pin } | null>(null);
+  const camInput = useRef<HTMLInputElement>(null);
+  const albumInput = useRef<HTMLInputElement>(null);
+  /** 휴대폰 카메라 앱·앨범 사진이 갈 곳(고르는 창을 연 때의 층·핀) */
+  const pickTo = useRef<PhotoTarget | null>(null);
+
   const photoCount = useMemo(() => {
     const m = new Map<string, number>();
     for (const p of photos) m.set(p.pinId, (m.get(p.pinId) ?? 0) + 1);
     return m;
   }, [photos]);
+  /** 층마다 사진 수(핀에 있는 것 + 층 사진) */
+  const floorPhotos = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of pins) m.set(p.sheetId, (m.get(p.sheetId) ?? 0) + (photoCount.get(p.id) ?? 0));
+    return m;
+  }, [pins, photoCount]);
 
-  const sheetPins = useMemo(() => (sheet ? pins.filter((p) => p.sheetId === sheet.id) : []), [pins, sheet?.id]);
+  // 「층 사진」 묶음은 핀이 아니다 — 도면·목록·핀 수에서 뺀다
+  const sheetPins = useMemo(() => (sheet ? pins.filter((p) => p.sheetId === sheet.id && !isUnplaced(p)) : []), [pins, sheet?.id]);
+  /** 이 층에서 찍은 사진(나중에 찍은 것부터)과 그 사진이 든 핀 */
+  const strip = useMemo(() => {
+    if (!sheet) return [];
+    const here = new Map(pins.filter((p) => p.sheetId === sheet.id).map((p) => [p.id, p]));
+    return photos
+      .filter((p) => here.has(p.pinId))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((photo) => ({ photo, pin: here.get(photo.pinId)! }));
+  }, [photos, pins, sheet?.id]);
   const noPlan = !!sheet && isNoPlan(sheet);
-  const openPin = pins.find((p) => p.id === openPinId) ?? null;
+  const word = pinWord(sheet);
+  // 층 사진 묶음은 기록 창으로 열지 않는다(옛 주소로 들어와도)
+  const openPin = pins.find((p) => p.id === openPinId && !isUnplaced(p)) ?? null;
   const locationSuggestions = useMemo(
     () => Array.from(new Set(pins.map((p) => p.location.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ko')),
     [pins],
@@ -154,10 +194,88 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       };
       await putPin(pin);
       setPendingPrior(null);
-      setOpenPinId(pin.id);
+      // 핀을 찍었으면 바로 카메라(핀 → 사진 → 다음 핀). 카메라를 못 쓰는 휴대폰이면 예전처럼 기록 창
+      if (canLiveCamera()) setCapture({ sheetId: sheet.id, pin });
+      else setOpenPinId(pin.id);
+    } catch (e) {
+      toast(`핀을 저장하지 못했어요. ${errorText(e)}`, true);
     } finally {
       placingBusy.current = false;
     }
+  };
+
+  const clearMark = () => {
+    try {
+      sessionStorage.removeItem(CAMERA_MARK);
+    } catch {
+      /* 무시 */
+    }
+  };
+  /** 휴대폰 카메라 앱·앨범 열기 — 누른 그 자리에서 바로 열어야 열린다 */
+  const openPicker = (to: PhotoTarget, camera: boolean) => {
+    pickTo.current = to;
+    if (camera) {
+      const s = sheets.find((x) => x.id === to.sheetId) ?? sheet;
+      try {
+        sessionStorage.setItem(CAMERA_MARK, JSON.stringify({ projectId: project.id, sheetId: to.sheetId, pinId: to.pinId ?? '', label: s.name, at: Date.now() }));
+      } catch {
+        /* 저장 못 해도 사진 찍기는 계속 */
+      }
+    }
+    (camera ? camInput : albumInput).current?.click();
+  };
+  const onFiles = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    const to = pickTo.current;
+    if (!files.length || !to) {
+      clearMark();
+      return;
+    }
+    try {
+      const n = await savePhotoFiles(files, to);
+      clearMark();
+      toast(n ? `${sheets.find((s) => s.id === to.sheetId)?.name ?? ''} 사진 ${n}장 저장됨` : '사진 파일이 아니에요.', !n);
+    } catch (err) {
+      toast(errorText(err), true);
+    }
+  };
+  const startCapture = () => {
+    askMotionPermission();
+    if (canLiveCamera()) setCapture({ sheetId: sheet.id });
+    else openPicker({ sheetId: sheet.id }, true);
+  };
+
+  /** 이미 찍은 층 사진에 핀 */
+  const pinThis = async (job: () => Promise<Pin | undefined>, classify: boolean) => {
+    if (placingBusy.current) return;
+    placingBusy.current = true;
+    try {
+      const p = await job();
+      setShowPhoto(null);
+      if (!p) {
+        setPinning(null);
+        toast('이 사진은 이미 옮겨졌거나 지워졌어요.', true);
+        return;
+      }
+      if (classify) setPinning({ pin: p });
+      else {
+        setPinning(null);
+        toast(`핀 ${p.number}에 넣었어요`);
+      }
+    } catch (e) {
+      toast(`핀을 저장하지 못했어요. 사진은 그대로 있어요. ${errorText(e)}`, true);
+    } finally {
+      placingBusy.current = false;
+    }
+  };
+  const removePhoto = async (p: Photo) => {
+    const ok = await confirmDialog({ title: '이 사진을 지울까요?', message: '지운 사진은 되돌릴 수 없어요.', confirmLabel: '사진 지우기', danger: true });
+    if (!ok) return;
+    await deletePhoto(p.id);
+    setShowPhoto(null);
+    toast('사진을 지웠어요');
   };
 
   const movePin = async (pinId: string, x: number, y: number) => {
@@ -188,7 +306,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       const p = await getPin(id);
       if (!p) return;
       const { photos: nPhoto, audios: nAudio } = await countPinFiles(id);
-      const label = `${noPlan ? '기록' : '핀'} ${p.number}번`;
+      const label = `${word} ${p.number}번`;
       const other = !!p.memo.trim() || !!p.parts?.length || (!!p.method && p.method !== 'direct') || !!p.reason?.trim() || filledMeasures(p).length > 0;
       const loc = p.location.trim();
       if (!nPhoto && !nAudio && !loc && !other) toast(`${label}은 아직 비어 있어요 — 사진·메모가 없어요`);
@@ -201,24 +319,56 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   const removePin = async (pin: Pin) => {
     const nPhoto = photoCount.get(pin.id) ?? 0;
     const nAudio = audios.filter((a) => a.pinId === pin.id).length;
-    const extra = nPhoto || nAudio ? ` 사진 ${nPhoto}장·녹음 ${nAudio}개도 함께 지워져요.` : '';
+    // 사진은 층 사진으로 돌아간다(2026-12-16 — 핀을 잘못 찍어도 사진을 잃지 않게)
+    const lost = ['위치 이름·분류·메모', nAudio ? `녹음 ${nAudio}개` : ''].filter(Boolean).join('와 ');
     const ok = await confirmDialog({
-      title: `핀 ${pin.number}번을 지울까요?`,
-      message: `되돌릴 수 없어요.${extra}`,
-      confirmLabel: '핀 지우기',
+      title: `${word} ${pin.number}번을 지울까요?`,
+      message: `${lost}는 지워지고 되돌릴 수 없어요.${nPhoto ? ` 사진 ${nPhoto}장은 지워지지 않고 ${sheet.name} 사진에 남아요.` : ''}`,
+      confirmLabel: `${word} 지우기`,
       danger: true,
     });
     if (!ok) return;
     await stopRef.current();
     await deletePin(pin.id);
     setOpenPinId(null);
-    toast(`핀 ${pin.number}번을 지웠어요`);
+    toast(`${word} ${pin.number}번을 지웠어요${nPhoto ? ` — 사진 ${nPhoto}장은 남아 있어요` : ''}`);
   };
 
   const hint =
     mode.kind === 'place' ? (pendingPrior ? '지난번 지적을 기록할 자리를 누르세요' : '핀을 놓을 자리를 누르세요') : mode.kind === 'move' ? '핀을 옮길 새 자리를 누르세요' : sheetPins.length === 0 ? '두 손가락으로 키우고 줄일 수 있어요' : undefined;
 
+  // 카메라 화면과 층 화면이 바뀌어도 이 두 칸은 그대로 있어야 한다(휴대폰 카메라 앱에서 돌아온 사진을 받는 칸)
+  const inputs = (
+    <>
+      <input ref={camInput} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} onCancel={clearMark} data-testid="floor-camera-input" />
+      <input ref={albumInput} type="file" accept="image/*" multiple hidden onChange={onFiles} data-testid="floor-album-input" />
+    </>
+  );
+  if (capture)
+    return (
+      <>
+      {inputs}
+      <FastCapture
+        data={data}
+        start={capture}
+        onClose={(sheetId, n) => {
+          setCapture(null);
+          if (sheetId !== sheet.id) go(`/p/${project.id}?sheet=${sheetId}`);
+          if (n) toast(`사진 ${n}장 저장됨`);
+        }}
+        onFallback={(to) => {
+          openPicker(to, true);
+          setCapture(null);
+          if (to.sheetId !== sheet.id) go(`/p/${project.id}?sheet=${to.sheetId}`);
+        }}
+      />
+      </>
+    );
+
+  const shown = showPhoto ? strip.findIndex((x) => x.photo.id === showPhoto) : -1;
   return (
+    <>
+    {inputs}
     <div class="field-screen">
       <div class="topbar">
         <button class="back" type="button" onClick={() => go('/')} aria-label="점검 목록으로">
@@ -231,11 +381,15 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       </div>
       <div class="tabs" role="tablist" aria-label="층">
         {sheets.map((s) => {
-          const n = pins.filter((p) => p.sheetId === s.id).length;
+          const n = floorPhotos.get(s.id) ?? 0;
           return (
             <button key={s.id} class="tab" role="tab" type="button" aria-selected={s.id === sheet.id} onClick={() => selectSheet(s.id)}>
               {s.name}
-              {n > 0 && <span class="count num">{n}</span>}
+              {n > 0 && (
+                <span class="count num" aria-label={`사진 ${n}장`}>
+                  {n}
+                </span>
+              )}
             </button>
           );
         })}
@@ -257,7 +411,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         <div class="noplan-list">
           {sheetPins.length === 0 ? (
             <div class="noplan-box">
-              <p style="margin:0">도면 없는 곳이에요. 「+ 기록 더하기」로 사진·메모를 남겨 주세요.</p>
+              <p style="margin:0">도면 없는 곳이에요. 「사진 찍기」로 바로 찍고, 적을 것이 있으면 「기록 더하고 찍기」를 눌러 주세요.</p>
             </div>
           ) : (
             <ul class="list">
@@ -298,7 +452,27 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         />
       </div>
       )}
-      <div class="field-bottom">
+      {mode.kind !== 'place' && mode.kind !== 'move' && (strip.length > 0 || sheetPins.length > 0) && (
+        <div class="photo-strip">
+          <button class="strip-head" type="button" data-testid="strip-head" onClick={() => setMode({ kind: 'list' })}>
+            <span>
+              사진 <strong class="num">{strip.length}장</strong> · {word} <strong class="num">{sheetPins.length}곳</strong>
+            </span>
+            <span class="go">목록 ›</span>
+          </button>
+          {strip.length > 0 && (
+            <div class="strip-row" role="group" aria-label={`${sheet.name} 사진`}>
+              {strip.slice(0, STRIP_MAX).map(({ photo, pin }) => (
+                <button key={photo.id} type="button" class="thumb" onClick={() => setShowPhoto(photo.id)} aria-label={isUnplaced(pin) ? '사진 크게 보기' : `${word} ${pin.number} 사진 크게 보기`}>
+                  <img src={blobUrl(`thumb:${photo.id}`, photo.thumb)} alt="" loading="lazy" />
+                  {!isUnplaced(pin) && <span class="n num">{pin.number}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <div class={`field-bottom${mode.kind === 'place' || mode.kind === 'move' || pendingPrior ? '' : ' stack'}`}>
         {noPlan && pendingPrior ? (
           <>
             <button class="btn btn-secondary" type="button" onClick={() => (setPendingPrior(null), setMode({ kind: 'view' }))}>
@@ -308,10 +482,6 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
               여기에 기록 더하기
             </button>
           </>
-        ) : noPlan ? (
-          <button class="btn btn-primary" type="button" onClick={() => placePin(0.5, 0.5)}>
-            + 기록 더하기
-          </button>
         ) : mode.kind === 'place' || mode.kind === 'move' ? (
           <>
             <span class="hint" style="flex:1;font-weight:600;color:var(--brand)">
@@ -323,19 +493,66 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           </>
         ) : (
           <>
-            <button class="btn btn-secondary" type="button" onClick={() => setMode({ kind: 'list' })}>
-              목록
+            <button class="btn btn-primary btn-big" type="button" data-testid="capture-start" onClick={startCapture}>
+              사진 찍기
             </button>
-            <button class="btn btn-primary" type="button" onClick={() => setMode({ kind: 'place' })}>
-              + 핀 찍기
+            <button class="btn btn-secondary" type="button" onClick={() => (noPlan ? void placePin(0.5, 0.5) : setMode({ kind: 'place' }))}>
+              {noPlan ? '기록 더하고 찍기' : '도면에 핀 찍고 찍기'}
             </button>
           </>
         )}
       </div>
 
+      {shown >= 0 && !pinning && (
+        <PhotoViewer
+          key={showPhoto}
+          items={strip.map(({ photo, pin }, i) => ({ photo, fileName: `${sheet.name} 사진 ${strip.length - i}${isUnplaced(pin) ? '' : ` · ${word} ${pin.number}`}` }))}
+          start={shown}
+          onClose={() => setShowPhoto(null)}
+          onDelete={removePhoto}
+          action={(ph) => {
+            const pin = strip.find((x) => x.photo.id === ph.id)?.pin;
+            if (!pin) return null;
+            if (!isUnplaced(pin))
+              return {
+                label: `${word} ${pin.number} 열기`,
+                run: () => {
+                  setShowPhoto(null);
+                  setOpenPinId(pin.id);
+                },
+              };
+            return noPlan
+              ? { label: '이 사진 기록하기', run: () => void pinThis(() => pinPhoto(ph.id, { x: 0.5, y: 0.5 }), true) }
+              : { label: '이 사진에 핀', run: () => setPinning({ photo: ph.id }) };
+          }}
+        />
+      )}
+      {pinning && 'photo' in pinning && (
+        <PlaceCover
+          sheet={sheet}
+          pins={sheetPins}
+          thumb={(() => {
+            const ph = photos.find((p) => p.id === pinning.photo);
+            return ph ? blobUrl(`thumb:${ph.id}`, ph.thumb) : null;
+          })()}
+          onPlace={(x, y) => void pinThis(() => pinPhoto(pinning.photo, { x, y }), true)}
+          onInto={(id) => void pinThis(() => putPhotoInPin(pinning.photo, id), false)}
+          onBack={() => setPinning(null)}
+        />
+      )}
+      {pinning && 'pin' in pinning && (
+        <ClassCover
+          key={pinning.pin.id}
+          pin={pins.find((p) => p.id === pinning.pin.id) ?? pinning.pin}
+          title={`${sheet.name} · ${word} ${pinning.pin.number}`}
+          doneLabel="저장하고 닫기"
+          onDone={() => setPinning(null)}
+        />
+      )}
+
       {openPin && (
         <BottomSheet
-          title={`${sheet.name} · ${noPlan ? '기록' : '핀'} ${openPin.number}`}
+          title={`${sheet.name} · ${word} ${openPin.number}`}
           onClose={closePin}
           closeLabel={recBusy ? '멈추고 닫기' : noPlan ? '목록으로' : '도면으로'}
         >
@@ -375,16 +592,19 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
               </button>
             )}
             <button class="btn btn-danger" type="button" onClick={() => removePin(openPin)}>
-              {noPlan ? '기록 지우기' : '핀 지우기'}
+              {word} 지우기
             </button>
           </div>
         </BottomSheet>
       )}
 
       {mode.kind === 'list' && (
-        <BottomSheet title={`${sheet.name} 핀 ${sheetPins.length}개`} onClose={() => setMode({ kind: 'view' })}>
+        <BottomSheet title={`${sheet.name} 사진 ${strip.length}장 · ${word} ${sheetPins.length}곳`} onClose={() => setMode({ kind: 'view' })}>
+          <button class="btn btn-secondary btn-block" type="button" onClick={() => openPicker({ sheetId: sheet.id }, false)}>
+            앨범에서 사진 넣기
+          </button>
           {sheetPins.length === 0 ? (
-            <p class="empty">아직 핀이 없어요. 「+ 핀 찍기」로 위치를 표시해 주세요.</p>
+            <p class="empty">아직 {word === '핀' ? '핀이' : '기록이'} 없어요. 사진을 눌러 「{word === '핀' ? '이 사진에 핀' : '이 사진 기록하기'}」을 할 수 있어요.</p>
           ) : (
             <ul class="list">
               {sheetPins.map((p) => (
@@ -511,9 +731,10 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
               </button>
             </li>
           </ul>
-          <p class="field-note">핀(기록) 하나는 핀을 눌러 맨 아래 「핀 지우기」, 사진 한 장은 사진을 눌러 「사진 지우기」로 지워요.</p>
+          <p class="field-note">핀(기록) 하나는 핀을 눌러 맨 아래 「핀 지우기」, 사진 한 장은 사진을 눌러 「사진 지우기」로 지워요. 핀을 지워도 사진은 남아요.</p>
         </BottomSheet>
       )}
     </div>
+    </>
   );
 }

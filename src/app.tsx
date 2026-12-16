@@ -56,10 +56,10 @@ function useCameraRestartCheck() {
     confirmDialog({
       title: '방금 찍은 사진을 확인해 주세요',
       message: `카메라를 쓰는 동안 앱이 다시 시작됐어요. ${m.label}에 사진이 들어갔는지 확인하고, 없으면 다시 찍어 주세요.`,
-      confirmLabel: '그 핀 열기',
+      confirmLabel: m.pinId ? '그 핀 열기' : '그 층 열기',
       cancelLabel: '닫기',
     }).then((ok) => {
-      if (ok) go(`/p/${m.projectId}?sheet=${m.sheetId}&pin=${m.pinId}`);
+      if (ok) go(`/p/${m.projectId}?sheet=${m.sheetId}${m.pinId ? `&pin=${m.pinId}` : ''}`);
     });
   }, []);
 }

@@ -1,0 +1,287 @@
+// 바로 찍기(2026-12-16) 확인: 진짜 Edge + 가짜 카메라로
+//   ① 층 화면 「사진 찍기」 → 핀 없이 3장 → 층 사진에 저장
+//   ② 카메라 안에서 다음 층 → 그 층에 저장(섞이지 않음)
+//   ③ 「이 사진에 핀」 → 도면 누르기 → 분류 → 계속 찍기 → 그 한 장만 핀으로
+//   ④ 「이 핀에 사진 더 찍기」 → 빨간 띠 → 핀에 저장 → 핀 끝내기
+//   ⑤ 있던 핀을 누르면 그 핀에 넣기
+//   ⑥ 안드로이드 「뒤로」는 덮은 화면만 닫고, 카메라는 그대로
+//   ⑦ 층 화면 사진 줄에서 나중에 핀, 핀 지우기 → 사진이 남는지
+//   ⑧ 도면에 핀 찍고 찍기 → 바로 카메라(핀 모드)
+//   ⑨ 저장이 실패한 사진을 층을 바꾼 뒤 다시 저장해도 찍은 층으로
+// 사용: npm run dev (다른 창, 5180) → node scripts/fast-capture-check.mjs [주소] [그림 폴더]
+// 휴대폰 실제 기기 확인(카메라 화질·방향·아이폰에서 말로 적은 뒤 카메라)은 이 스크립트로 대신할 수 없다.
+import { chromium } from 'playwright-core';
+
+const url = process.argv[2] ?? 'http://127.0.0.1:5180/';
+const shots = process.argv[3] ?? 'test-output';
+const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+const ctx = await browser.newContext({ viewport: { width: 375, height: 740 }, permissions: ['camera'], hasTouch: true });
+const page = await ctx.newPage();
+page.setDefaultTimeout(10000);
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+let pass = 0;
+let fail = 0;
+const ok = (name, cond, extra = '') => {
+  if (cond) pass += 1;
+  else fail += 1;
+  console.log(`${cond ? 'OK ' : 'NG '} ${name}${cond ? '' : ` — ${extra}`}`);
+};
+const pic = (name) => page.screenshot({ path: `${shots}/fast-${name}.png` });
+await page.goto(url);
+
+const ids = await page.evaluate(async () => {
+  const db = await import('/src/lib/db.ts');
+  const p = await db.createProject('한빛빌딩', '2026-12-16');
+  const now = Date.now();
+  const out = { pid: p.id };
+  const names = [['지하1층', 'b1'], ['7층', 's7'], ['8층', 's8'], ['외부', 'out']];
+  for (const [i, [name, key]] of names.entries()) {
+    const c = new OffscreenCanvas(1200, 800);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 1200, 800);
+    g.strokeStyle = '#333';
+    g.lineWidth = 6;
+    g.strokeRect(60, 60, 1080, 680);
+    g.strokeRect(60, 60, 400, 340);
+    g.font = '48px sans-serif';
+    g.fillStyle = '#333';
+    g.fillText(name, 560, 420);
+    const noplan = key === 'out';
+    const blob = noplan ? new Blob([]) : await c.convertToBlob({ type: 'image/png' });
+    const id = db.newId();
+    out[key] = id;
+    await db.putSheet({ id, projectId: p.id, name, order: i, kind: noplan ? 'noplan' : 'plan', mime: noplan ? '' : 'image/png', width: noplan ? 0 : 1200, height: noplan ? 0 : 800, blob, createdAt: now, updatedAt: now });
+  }
+  return out;
+});
+const load = () =>
+  page.evaluate(async (pid) => {
+    const db = await import('/src/lib/db.ts');
+    const d = await db.loadProjectData(pid);
+    return { pins: d.pins.map(({ id, sheetId, number, parts, measures, memo }) => ({ id, sheetId, number, parts, measures, memo })), photos: d.photos.sort((a, b) => a.createdAt - b.createdAt).map(({ id, pinId, mime, size }) => ({ id, pinId, mime, size })) };
+  }, ids.pid);
+const onFloor = (d, sheet) => d.photos.filter((p) => p.pinId.startsWith('floor-') && d.pins.find((x) => x.id === p.pinId)?.sheetId === sheet).length;
+const realPins = (d) => d.pins.filter((p) => !p.id.startsWith('floor-'));
+const btn = (name, exact = true) => page.getByRole('button', { name, exact });
+const shutter = btn('찍기');
+const ready = () =>
+  page.waitForFunction(() => {
+    const v = document.querySelector('.cam video');
+    return v && v.videoWidth > 0 && !document.querySelector('.cam-shutter').disabled;
+  });
+const saved = (t) => page.locator('.cam-title', { hasText: t }).waitFor();
+const tapPlan = async (fx, fy) => {
+  const img = await page.locator('.cam-cover .plan img.sheet, .field-screen .plan img.sheet').last().boundingBox();
+  await page.touchscreen.tap(img.x + img.width * fx, img.y + img.height * fy);
+};
+
+await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}`);
+await page.getByTestId('capture-start').waitFor();
+await pic('1-floor-empty');
+ok('① 층 화면 주 단추는 「사진 찍기」 하나', (await page.locator('.field-screen .btn-primary').count()) === 1);
+await page.getByTestId('capture-start').click();
+await ready();
+ok('① 카메라 위에 층 이름', /^8층/.test((await page.locator('.cam-title').textContent()).trim()));
+for (let i = 1; i <= 3; i += 1) {
+  await shutter.click();
+  await saved(`${i}장 저장됨`);
+}
+await pic('2-camera');
+let d = await load();
+ok('① 핀 없이 3장이 8층 사진에', onFloor(d, ids.s8) === 3 && realPins(d).length === 0, JSON.stringify(d));
+
+ok('② 다음 층 단추가 아래층', /7층/.test(await page.getByTestId('cam-next-floor').textContent()));
+await page.getByTestId('cam-next-floor').click();
+await saved('7층');
+await shutter.click();
+await saved('1장 저장됨');
+d = await load();
+ok('② 층을 바꾸면 그 층에', onFloor(d, ids.s7) === 1 && onFloor(d, ids.s8) === 3, JSON.stringify(d.photos));
+ok('② 이어서 더 아래층', /지하1층/.test(await page.getByTestId('cam-next-floor').textContent()));
+await page.getByTestId('cam-next-floor').click();
+await saved('지하1층');
+ok('② 맨 아래면 위로 돌아섬', /7층/.test(await page.getByTestId('cam-next-floor').textContent()));
+await btn('다른 층').click();
+await pic('3-floors');
+await page.locator('.floor-grid').getByRole('button', { name: /^8층/ }).click();
+await saved('8층 · 3장 저장됨');
+ok('② 다른 층으로 고르면 앞에 찍은 수가 그대로', true);
+
+await shutter.click();
+await saved('4장 저장됨');
+await btn('이 사진에 핀').click();
+await page.locator('.cam-cover .plan').waitFor();
+await page.waitForTimeout(300);
+await pic('4-place');
+await tapPlan(0.3, 0.3);
+await page.locator('.class-q').waitFor();
+await pic('5-class');
+ok('③ 분류 8개', (await page.locator('.class-grid .chip').count()) === 8);
+await btn('균열·누수').click();
+await btn('벽').click();
+await btn('0.3~0.5mm').click();
+await btn('자국만').click();
+await btn('말이나 글로 남기기').click();
+await page.locator('.cam-cover textarea').fill('보 옆 세로 균열');
+await page.waitForTimeout(200);
+await pic('6-class-crack');
+await btn('저장하고 계속 찍기').click();
+await page.locator('.cam-cover').waitFor({ state: 'detached' });
+await ready();
+d = await load();
+let p1 = realPins(d)[0];
+ok('③ 그 한 장만 핀으로', realPins(d).length === 1 && d.photos.filter((p) => p.pinId === p1.id).length === 1 && onFloor(d, ids.s8) === 3, JSON.stringify(d));
+ok('③ 분류·낱말·고른 값·메모 저장', JSON.stringify(p1.parts) === '["균열·누수","벽"]' && p1.measures.length === 2 && p1.memo === '보 옆 세로 균열', JSON.stringify(p1));
+ok('③ 방금 사진 아래 「핀 1에 넣음」', (await page.locator('.cam-note').textContent()) === '핀 1에 넣음');
+ok('③ 카메라는 다시 켜지 않고 이어짐', (await page.locator('.cam-title').textContent()).startsWith('8층'));
+
+await shutter.click();
+await page.waitForTimeout(800);
+await btn('이 사진에 핀').click();
+await page.locator('.cam-cover .plan').waitFor();
+await page.waitForTimeout(300);
+await tapPlan(0.7, 0.7);
+await btn('방화문·관통부').click();
+await btn('계단 방화문').click();
+await btn('하나 더하기').click();
+await btn('하나 더하기').click();
+await pic('7-class-door');
+await btn('이 핀에 사진 더 찍기').click();
+await page.locator('.cam-top.pin-mode').waitFor();
+await ready();
+await shutter.click();
+await saved('1장 저장됨');
+await shutter.click();
+await saved('2장 저장됨');
+await page.waitForTimeout(1500);
+await pic('8-pin-mode');
+d = await load();
+const p2 = realPins(d).find((p) => p.number === 2);
+ok('④ 핀 2에 모두 3장', d.photos.filter((p) => p.pinId === p2.id).length === 3, JSON.stringify(d));
+ok('④ 개수 2개', p2.measures?.[0]?.value === '2' && p2.measures[0].unit === '개', JSON.stringify(p2));
+await btn('핀 끝내기').click();
+await page.locator('.cam-cover').waitFor();
+await btn('저장하고 계속 찍기').click();
+await page.locator('.cam-top:not(.pin-mode)').waitFor();
+
+await shutter.click();
+await page.waitForTimeout(800);
+await btn('이 사진에 핀').click();
+await page.locator('.cam-cover .plan').waitFor();
+await page.waitForTimeout(300);
+await tapPlan(0.3, 0.3);
+await btn('핀 1에 넣기').waitFor();
+await pic('9-into-pin');
+await btn('핀 1에 넣기').click();
+await page.locator('.cam-cover').waitFor({ state: 'detached' });
+d = await load();
+p1 = realPins(d).find((p) => p.number === 1);
+ok('⑤ 있던 핀에 넣기', realPins(d).length === 2 && d.photos.filter((p) => p.pinId === p1.id).length === 2, JSON.stringify(d));
+
+await shutter.click();
+await page.waitForTimeout(800);
+await btn('이 사진에 핀').click();
+await page.locator('.cam-cover .plan').waitFor();
+await page.goBack();
+await page.locator('.cam-cover').waitFor({ state: 'detached' });
+ok('⑥ 「뒤로」는 도면만 닫고 카메라는 그대로', await page.locator('.cam video').isVisible());
+ok('⑥ 핀이 생기지 않음', realPins(await load()).length === 2);
+await page.goBack();
+await page.locator('.cam').waitFor({ state: 'detached' });
+await page.getByTestId('capture-start').waitFor();
+ok('⑥ 한 번 더 「뒤로」면 카메라를 닫고 층 화면', page.url().includes(ids.s8), page.url());
+await page.waitForTimeout(400);
+await pic('10-floor');
+const head = await page.getByTestId('strip-head').textContent();
+ok('⑦ 「사진 N장 · 핀 2곳」', /사진 9장 · 핀 2곳/.test(head), head);
+await page.locator('.strip-row .thumb').first().click();
+await pic('11-viewer');
+await btn('이 사진에 핀').click();
+await page.locator('.cam-cover .plan').waitFor();
+await page.waitForTimeout(300);
+await tapPlan(0.5, 0.2);
+await btn('설비').click();
+await btn('저장하고 닫기').click();
+d = await load();
+const p3 = realPins(d).find((p) => p.number === 3);
+ok('⑦ 나중에 핀(층 화면에서)', !!p3 && d.photos.filter((p) => p.pinId === p3.id).length === 1 && p3.parts[0] === '설비', JSON.stringify(d.pins));
+const before = d.photos.length;
+await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}&pin=${p1.id}`);
+await page.getByTestId('pin-save').waitFor();
+await page.waitForTimeout(300);
+await pic('12-record');
+await btn('핀 지우기').click();
+const msg = await page.locator('.dialog').textContent();
+ok('⑦ 지우기 전에 「사진은 남아요」라고 알림', /사진 2장은 지워지지 않고/.test(msg), msg);
+await page.locator('.dialog').getByRole('button', { name: '핀 지우기' }).click();
+await page.locator('.dialog').waitFor({ state: 'detached' });
+await page.waitForTimeout(400);
+d = await load();
+ok('⑦ 핀을 지워도 사진 수 그대로', d.photos.length === before && !d.pins.some((p) => p.id === p1.id), JSON.stringify(d));
+
+await btn('도면에 핀 찍고 찍기').click();
+await tapPlan(0.8, 0.3);
+await page.locator('.cam-top.pin-mode').waitFor();
+await ready();
+ok('⑧ 핀을 찍으면 바로 카메라', /핀 4에 넣는 중/.test(await page.locator('.cam-title').textContent()));
+await shutter.click();
+await saved('1장 저장됨');
+d = await load();
+const p4 = realPins(d).find((p) => p.number === 4);
+ok('⑧ 그 핀에 저장', !!p4 && d.photos.filter((p) => p.pinId === p4.id).length === 1, JSON.stringify(d.pins));
+// 층을 바꾸면 핀은 끝난다
+await page.getByTestId('cam-next-floor').click();
+await page.locator('.cam-top:not(.pin-mode)').waitFor();
+ok('⑧ 층을 바꾸면 핀은 끝남', /^7층/.test((await page.locator('.cam-title').textContent()).trim()));
+
+// ⑨ 저장 실패 → 층 바꾸기 → 다시 저장
+await page.evaluate(() => {
+  const orig = IDBObjectStore.prototype.put;
+  let left = 1;
+  IDBObjectStore.prototype.put = function (...a) {
+    if (this.name === 'photos' && left > 0) {
+      left -= 1;
+      throw new DOMException('full', 'QuotaExceededError');
+    }
+    return orig.apply(this, a);
+  };
+});
+const before7 = onFloor(await load(), ids.s7);
+await shutter.click();
+await page.locator('.cam-fail').waitFor();
+await pic('13-fail');
+await page.getByTestId('cam-next-floor').click();
+await saved('지하1층');
+await btn('다시 저장').click();
+await page.locator('.cam-fail').waitFor({ state: 'detached' });
+await page.waitForTimeout(500);
+d = await load();
+ok('⑨ 다시 저장해도 찍은 층(7층)으로', onFloor(d, ids.s7) === before7 + 1 && onFloor(d, ids.b1) === 0, JSON.stringify(d.photos));
+await btn('다 찍었어요').click();
+await page.locator('.cam').waitFor({ state: 'detached' });
+await page.waitForTimeout(400);
+ok('닫으면 마지막에 찍던 층', page.url().includes(ids.b1), page.url());
+
+// 도면 없는 곳
+await page.locator('.tab', { hasText: '외부' }).click();
+await page.getByTestId('capture-start').click();
+await ready();
+ok('도면 없는 곳은 옆 층 단추 없이 「다른 층」만', (await page.getByTestId('cam-next-floor').count()) === 0);
+await shutter.click();
+await saved('1장 저장됨');
+await btn('이 사진 기록').click();
+await page.locator('.class-q').waitFor();
+await btn('저장하고 계속 찍기').click();
+await btn('다 찍었어요').click();
+await page.locator('.cam').waitFor({ state: 'detached' });
+await page.waitForTimeout(300);
+await pic('14-noplan');
+d = await load();
+ok('도면 없는 곳도 바로 기록', realPins(d).some((p) => p.sheetId === ids.out), JSON.stringify(d.pins));
+ok('사진은 모두 원본 그림(jpeg)', d.photos.every((p) => p.mime === 'image/jpeg' && p.size > 1000));
+ok('화면 오류 없음', errors.length === 0, errors.join(' | '));
+console.log(`\n${pass}/${pass + fail} 통과`);
+await browser.close();
+process.exit(fail ? 1 : 0);

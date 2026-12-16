@@ -9,7 +9,15 @@ export interface ViewerItem {
 }
 
 /** 사진 크게 보기(원본). 지우기·내려받기 단추는 넘겨준 것만 보인다. */
-export function PhotoViewer(props: { items: ViewerItem[]; start: number; onClose(): void; onDelete?(photo: Photo): void; allowSave?: boolean }) {
+export function PhotoViewer(props: {
+  items: ViewerItem[];
+  start: number;
+  onClose(): void;
+  onDelete?(photo: Photo): void;
+  allowSave?: boolean;
+  /** 사진마다 다른 큰 단추(「이 사진에 핀」·「핀 3 열기」) */
+  action?(photo: Photo): { label: string; run(): void } | null;
+}) {
   const [i, setI] = useState(props.start);
   const item = props.items[Math.min(i, props.items.length - 1)];
   useEffect(() => {
@@ -22,6 +30,7 @@ export function PhotoViewer(props: { items: ViewerItem[]; start: number; onClose
     return () => window.removeEventListener('keydown', onKey);
   }, [props.items.length]);
   if (!item) return null;
+  const action = props.action?.(item.photo);
   return (
     <div class="viewer" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
       <div class="vbar">
@@ -43,6 +52,13 @@ export function PhotoViewer(props: { items: ViewerItem[]; start: number; onClose
       <div class="vimg">
         <img src={blobUrl(`orig:${item.photo.id}`, item.photo.blob)} alt={item.fileName} />
       </div>
+      {action && (
+        <div class="vact">
+          <button class="btn btn-primary btn-block" type="button" onClick={action.run}>
+            {action.label}
+          </button>
+        </div>
+      )}
       {props.items.length > 1 && (
         <div class="vnav">
           <button type="button" disabled={i === 0} onClick={() => setI(i - 1)}>

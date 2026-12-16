@@ -282,13 +282,15 @@ export async function getPin(id: string): Promise<Pin | undefined> {
   return (await getDb()).get('pins', id);
 }
 
-export async function updatePin(id: string, patch: Partial<Pick<Pin, 'location' | 'memo' | 'x' | 'y' | 'number' | 'parts' | 'place' | 'method' | 'reason' | 'measures'>>): Promise<Pin | undefined> {
+type PinPatch = Partial<Pick<Pin, 'location' | 'memo' | 'x' | 'y' | 'number' | 'parts' | 'place' | 'method' | 'reason' | 'measures'>>;
+/** patch 를 함수로 주면 저장된 값에서 바꿀 값을 만든다(빠르게 여러 번 눌러도 앞의 누름이 사라지지 않게) */
+export async function updatePin(id: string, patch: PinPatch | ((p: Pin) => PinPatch)): Promise<Pin | undefined> {
   // 읽기와 쓰기를 한 거래 안에서 — 위치·메모가 동시에 저장돼도 서로 덮지 않게(점검 시각도 같은 거래)
   const next = await writeTx(['pins'], async (tx) => {
     const store = tx.objectStore('pins');
     const p = await store.get(id);
     if (!p) return undefined;
-    const n = { ...p, ...patch, updatedAt: Math.max(Date.now(), p.updatedAt + 1) };
+    const n = { ...p, ...(typeof patch === 'function' ? patch(p) : patch), updatedAt: Math.max(Date.now(), p.updatedAt + 1) };
     await store.put(n);
     await touchIn(tx, n.projectId, n.updatedAt);
     return n;
@@ -446,6 +448,22 @@ export async function pinPhoto(photoId: string, spot: { x: number; y: number; pr
     await tx.objectStore('photos').put({ ...ph, pinId: next.id, updatedAt: photoStamp(ph, now) });
     await touchIn(tx, sheet.projectId, now);
     return next;
+  });
+  if (pin) emitChange(pin.projectId);
+  return pin;
+}
+
+/** 「층 사진」에 있는 사진 한 장을 같은 층의 이미 있는 핀에 넣는다. 사진·핀이 없거나 다른 층이면 그대로 두고 undefined. */
+export async function putPhotoInPin(photoId: string, pinId: string): Promise<Pin | undefined> {
+  const pin = await writeTx(['pins', 'photos'], async (tx) => {
+    const ph = await tx.objectStore('photos').get(photoId);
+    const from = ph && (await tx.objectStore('pins').get(ph.pinId));
+    const into = await tx.objectStore('pins').get(pinId);
+    if (!ph || !from || !into || !isUnplaced(from) || isUnplaced(into) || from.sheetId !== into.sheetId) return undefined;
+    const now = Date.now();
+    await tx.objectStore('photos').put({ ...ph, pinId: into.id, updatedAt: photoStamp(ph, now) });
+    await touchIn(tx, into.projectId, now);
+    return into;
   });
   if (pin) emitChange(pin.projectId);
   return pin;

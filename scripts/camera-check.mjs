@@ -1,7 +1,7 @@
 // 앱 안 카메라(여러 장 연속) 확인: 진짜 Edge + 가짜 카메라(640×480 움직이는 그림)로
 //   ① 사진 찍기 → 카메라 화면 → 3장 연속 → 「다 찍었어요」 → 사진 3장이 저장되는지
 //   ② 휴대폰을 왼쪽으로 눕힌 것처럼 센서 값을 보내면(자동 회전 꺼짐) 사진이 세로→가로로 돌아 저장되는지
-//   ③ 부위 단추를 여러 개 누르면 저장되는지
+//   ③ 분류와 이어지는 낱말을 누르면 저장되는지
 //   ④ 저장이 실패하면(일부러 IndexedDB 쓰기를 한 번 막음) 안내가 뜨고, 안드로이드 「뒤로」로도 그냥 닫히지 않으며,
 //      「휴대폰에 내려받기」를 해도 닫기는 두 번 눌러야 하고, 「다시 저장」으로 저장되는지
 //   ⑤ 저장이 끝나지 않으면(일부러 멈춤) 20초 뒤 「아직 저장 중」 안내 + 내려받기, 버리고 닫기는 두 번
@@ -41,7 +41,7 @@ const ids = await page.evaluate(async () => {
   return { pid: p.id, sid: sheet.id, pinId: pin.id };
 });
 await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.sid}&pin=${ids.pinId}`);
-await page.getByRole('button', { name: /^사진 찍기/ }).click();
+await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).click();
 await page.locator('.cam video').waitFor();
 await page.waitForFunction(() => {
   const v = document.querySelector('.cam video');
@@ -76,7 +76,8 @@ const toastText = await page
   .textContent({ timeout: 5000 })
   .catch(() => '');
 
-// ③ 부위 두 개
+// ③ 분류 하나 + 낱말 두 개
+await page.getByRole('button', { name: '균열·누수', exact: true }).click();
 await page.getByRole('button', { name: '천정', exact: true }).click();
 await page.getByRole('button', { name: '벽', exact: true }).click();
 await page.waitForTimeout(300);
@@ -108,7 +109,7 @@ await page.evaluate(() => {
     return orig.apply(this, a);
   };
 });
-await page.getByRole('button', { name: /^사진 찍기/ }).click();
+await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).click();
 await page.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0);
 await page.getByRole('button', { name: '찍기', exact: true }).click();
 const failShown = await page.getByText('사진 1장을 저장하지 못했어요.').waitFor({ timeout: 10000 }).then(() => true, () => false);
@@ -158,7 +159,7 @@ await page.evaluate(() => {
     return orig.apply(this, a);
   };
 });
-await page.getByRole('button', { name: /^사진 찍기/ }).click();
+await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).click();
 await page.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0);
 await page.getByRole('button', { name: '찍기', exact: true }).click();
 await page.waitForTimeout(500);

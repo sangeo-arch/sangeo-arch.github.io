@@ -6,11 +6,13 @@ import { blobUrl, copyTable, saveFile } from '../lib/browser';
 import { applyNumbers, deleteAudio, deletePhoto, deletePin, updatePin, updateProject } from '../lib/db';
 import { buildAllZip, buildDocxBlob, buildHwpxBlob, buildPhotosZip, buildPlansZip, deliverableNames } from '../lib/deliverables';
 import { formatDate, formatDuration } from '../lib/naming';
+import { classOf } from '../lib/fieldClass';
 import { renumberSheet } from '../lib/numbering';
 import { buildCopyTable, buildCsv, buildReport, type ReportRow } from '../lib/report';
 import { isNoPlan, type Photo, type Pin, type ProjectData } from '../lib/types';
 import { filledMeasures, formatMeasure, methodLabel } from '../lib/record';
 import { RecordFields } from './RecordFields';
+import { ClassPicker } from './ClassPicker';
 import { PartChips } from './PartChips';
 import { go, useDebouncedSave } from '../hooks';
 import { PhotoViewer, type ViewerItem } from './PhotoViewer';
@@ -30,7 +32,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
 
   const totals = useMemo(
     () => ({
-      pins: report.reduce((s, r) => s + r.rows.length, 0),
+      pins: report.reduce((s, r) => s + r.rows.filter((x) => !x.unplaced).length, 0),
       photos: report.reduce((s, r) => s + r.rows.reduce((t, x) => t + x.photos.length, 0), 0),
       audios: report.reduce((s, r) => s + r.rows.reduce((t, x) => t + x.audios.length, 0), 0),
     }),
@@ -101,7 +103,10 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
     );
   }
 
-  const pinsOnSheet = current.rows;
+  // 「층 사진」(핀 없이 찍은 사진)은 핀이 아니다 — 도면과 핀 수에서 빼고 목록 맨 뒤에 사진만 보여 준다
+  const pinsOnSheet = current.rows.filter((r) => !r.unplaced);
+  const loose = current.rows.filter((r) => r.unplaced);
+  const openPhoto = (row: ReportRow) => (i: number) => setViewer({ items: row.photos.map((p) => ({ photo: p.photo, fileName: p.fileName })), start: i });
   return (
     <div class="page wide">
       <header class="topbar" style="padding-left:0;padding-right:0">
@@ -162,7 +167,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
             }}
           >
             {r.sheet.name}
-            <span class="count num">{r.rows.length}</span>
+            <span class="count num">{r.rows.filter((x) => !x.unplaced).length}</span>
           </button>
         ))}
       </div>
@@ -200,7 +205,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
               번호 다시 매기기
             </button>
           </div>
-          {pinsOnSheet.length === 0 && <p class="empty">이 층에는 핀이 없어요.</p>}
+          {pinsOnSheet.length === 0 && !loose.length && <p class="empty">이 층에는 핀이 없어요.</p>}
           {pinsOnSheet.map((row) => (
             <PinCard
               key={row.pin.id}
@@ -210,8 +215,16 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
                 setSelected(row.pin.id);
                 setFocus({ id: row.pin.id, nonce: Date.now() });
               }}
-              onOpenPhoto={(i) => setViewer({ items: row.photos.map((p) => ({ photo: p.photo, fileName: p.fileName })), start: i })}
+              onOpenPhoto={openPhoto(row)}
             />
+          ))}
+          {loose.map((row) => (
+            <article class="pin-card" key={row.pin.id} data-testid="floor-photos">
+              <h3>
+                {current.sheet.name} 사진 <span class="num">{row.photos.length}장</span> <span class="cap">핀 없이 찍은 사진</span>
+              </h3>
+              <PhotoGrid row={row} onOpen={openPhoto(row)} />
+            </article>
           ))}
         </section>
       </div>
@@ -261,6 +274,19 @@ function ProjectFields(props: { id: string; name: string; date: string }) {
   );
 }
 
+function PhotoGrid(props: { row: ReportRow; onOpen(i: number): void }) {
+  return (
+    <div class="photo-grid">
+      {props.row.photos.map((p, i) => (
+        <button key={p.photo.id} type="button" class="thumb" onClick={() => props.onOpen(i)} aria-label={`${p.fileName} 크게 보기`}>
+          <img src={blobUrl(`thumb:${p.photo.id}`, p.photo.thumb)} alt={p.fileName} loading="lazy" />
+          <span class="n num">{i + 1}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; onOpenPhoto(i: number): void }) {
   const { pin, photos, audios } = props.row;
   const [location, setLocation] = useState(pin.location);
@@ -280,7 +306,7 @@ function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; o
   const remove = async () => {
     const ok = await confirmDialog({
       title: `핀 ${pin.number}번을 지울까요?`,
-      message: `사진 ${photos.length}장·녹음 ${audios.length}개도 함께 지워지고 되돌릴 수 없어요.`,
+      message: `위치 이름·분류·메모${audios.length ? `와 녹음 ${audios.length}개` : ''}는 지워지고 되돌릴 수 없어요.${photos.length ? ` 사진 ${photos.length}장은 지워지지 않고 ${props.row.sheet.name} 사진에 남아요.` : ''}`,
       confirmLabel: '핀 지우기',
       danger: true,
     });
@@ -312,7 +338,8 @@ function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; o
           }}
         />
       </div>
-      <PartChips pin={pin} />
+      <ClassPicker pin={pin} />
+      {!classOf(pin) && !!pin.parts?.length && <PartChips pin={pin} />}
       <textarea
         class="textarea"
         style="margin-top:8px;min-height:72px"
@@ -337,14 +364,7 @@ function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; o
         <RecordFields pin={pin} sheetName={props.row.sheet.name} />
       </details>
       {photos.length > 0 ? (
-        <div class="photo-grid">
-          {photos.map((p, i) => (
-            <button key={p.photo.id} type="button" class="thumb" onClick={() => props.onOpenPhoto(i)} aria-label={`${p.fileName} 크게 보기`}>
-              <img src={blobUrl(`thumb:${p.photo.id}`, p.photo.thumb)} alt={p.fileName} loading="lazy" />
-              <span class="n num">{i + 1}</span>
-            </button>
-          ))}
-        </div>
+        <PhotoGrid row={props.row} onOpen={props.onOpenPhoto} />
       ) : (
         <p class="cap" style="margin:8px 0 0">사진 없음</p>
       )}

@@ -23,6 +23,8 @@ interface Props {
   movingId?: string | null;
   placing?: boolean;
   onPlace?(x: number, y: number): void;
+  /** placing 일 때 이미 있는 핀 위를 누르면 onPlace 대신(같은 핀에 사진을 더 넣을지 묻는 화면) */
+  onPlaceOnPin?(id: string, x: number, y: number): void;
   onPinTap?(id: string): void;
   /** 이 값이 바뀌면 그 핀이 가운데 오게. keep 이면 확대는 그대로 두고, 화면 밖에 있을 때만 옮긴다 */
   focus?: { id: string; nonce: number; keep?: boolean } | null;
@@ -179,16 +181,18 @@ export function PlanViewer(props: Props) {
     const tap = (px: number, py: number) => {
       const pr = propsRef.current;
       const v = view.current;
-      if (pr.placing) {
-        const ix = (px - v.tx) / v.s / W;
-        const iy = (py - v.ty) / v.s / H;
-        if (ix >= 0 && ix <= 1 && iy >= 0 && iy <= 1) pr.onPlace?.(ix, iy);
-        return;
-      }
       let best: { id: string; d: number } | null = null;
       for (const pin of pr.pins) {
         const d = Math.hypot(v.tx + pin.x * W * v.s - px, v.ty + pin.y * H * v.s - py);
         if (d <= PIN_HIT && (!best || d < best.d)) best = { id: pin.id, d };
+      }
+      if (pr.placing) {
+        const ix = (px - v.tx) / v.s / W;
+        const iy = (py - v.ty) / v.s / H;
+        if (ix < 0 || ix > 1 || iy < 0 || iy > 1) return;
+        if (best && pr.onPlaceOnPin) pr.onPlaceOnPin(best.id, ix, iy);
+        else pr.onPlace?.(ix, iy);
+        return;
       }
       if (best) {
         lastTap = null;

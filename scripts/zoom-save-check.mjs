@@ -49,7 +49,7 @@ async function seed(page, location = '정문') {
 }
 
 async function openCamera(page) {
-  await page.getByRole('button', { name: /^사진 찍기/ }).click();
+  await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).click();
   await page.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0, null, { timeout: 15000 });
   await page.locator('.cam-zoom').waitFor({ timeout: 10000 });
 }
@@ -113,7 +113,7 @@ const layout = (page, sel) =>
   await shoot(page, 1);
   // 2× → 미리 보기 2배, 사진은 보이는 만큼
   await page.getByRole('button', { name: '2× 확대' }).click();
-  const hint2 = await page.locator('.cam-hint').textContent();
+  const hint2 = await page.locator('.cam-foot').textContent();
   ok('① 화면 확대 중엔 「사진이 작아져요」 안내', hint2.includes('화면 확대는 사진이 작아져요'), hint2);
   ok('① 2× 누르면 미리 보기 2배·배율 표시 「2× 화면 확대」', (await videoTransform(page)) === 'scale(2)' && (await zoomNow(page)) === '2× 화면 확대' && JSON.stringify(await pressed(page)) === '["2×"]', {
     t: await videoTransform(page),
@@ -161,7 +161,7 @@ const layout = (page, sel) =>
   const state = await page.locator('[data-testid="save-state"]').textContent();
   ok('④ 저장 상태 줄: 사진 2장·위치 이름', /✓ 이 휴대폰에 저장됨 — 사진 2장 · 위치 「정문」/.test(state ?? ''), state);
   const saveBtnPrimary = await page.locator('[data-testid="pin-save"]').evaluate((b) => b.classList.contains('btn-primary'));
-  const camBtnSecondary = await page.getByRole('button', { name: /^사진 찍기/ }).evaluate((b) => b.classList.contains('btn-secondary'));
+  const camBtnSecondary = await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).evaluate((b) => b.classList.contains('btn-secondary'));
   ok('④ 사진이 있으면 「저장하고 닫기」가 주 단추(사진 찍기는 보조)', saveBtnPrimary && camBtnSecondary);
   await page.screenshot({ path: `${outDir}/4-record-saved.png`, fullPage: false });
   await page.locator('[data-testid="pin-save"]').scrollIntoViewIfNeeded();
@@ -264,8 +264,7 @@ const hwInit = {
   await page.getByRole('button', { name: '넓게 0.6×' }).click();
   await page.waitForTimeout(200);
   const calls = await page.evaluate(() => window.__zoomCalls);
-  const hint = await page.locator('.cam-hint').textContent();
-  ok('② 0.6× → 카메라에 zoom 0.6, 안내에 「0.6×」', calls.at(-1)?.zoom === 0.6 && (await zoomNow(page)) === '0.6×' && hint.includes('「0.6×」'), { last: calls.at(-1), hint });
+  ok('② 0.6× → 카메라에 zoom 0.6', calls.at(-1)?.zoom === 0.6 && (await zoomNow(page)) === '0.6×', { last: calls.at(-1) });
   const lay = await layout(page, '.cam');
   ok('② 375px 단추 5개 줄도 넘치지 않음·13px 미만 없음', !lay.overflow.length && !lay.small.length, lay);
   await page.screenshot({ path: `${outDir}/2-cam-wide.png` });
@@ -311,8 +310,6 @@ const hwInit = {
   await page.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0, null, { timeout: 10000 });
   await shoot(page, 1);
   ok('③ 렌즈를 바꾼 뒤에도 찍혀 저장됨', (await photoSizes(page, ids.pinId)).length === 1);
-  const hint = await page.locator('.cam-hint').textContent();
-  ok('③ 안내에 「렌즈」 단추', hint.includes('「렌즈」'), hint);
   await page.screenshot({ path: `${outDir}/3-cam-lens.png` });
   await page.getByRole('button', { name: '다 찍었어요' }).click();
   await page.locator('.cam').waitFor({ state: 'detached', timeout: 15000 });
@@ -403,17 +400,17 @@ const hwInit = {
   const pin3 = await page.evaluate(async (id) => (await import('/src/lib/db.ts')).getPin(id), ids3.pinId);
   const t3 = await page.locator('.toast').first().textContent({ timeout: 3000 }).catch(() => '');
   ok('④ 한 번 실패한 메모도 「저장하고 닫기」가 다시 저장(사라지지 않음)', pin3?.memo === '보 처짐' && !(await page.locator('.sheet-panel').count()) && t3 === '기록 1번 저장됨 — 사진 0장', { memo: pin3?.memo, t3 });
-  // 부위만 고른 기록
+  // 분류만 고른 기록
   const ids2 = await seed(page, '');
   await page.goto(`${url}#/p/${ids2.pid}?sheet=${ids2.sid}&pin=${ids2.pinId}`);
   await st.waitFor();
-  await page.getByRole('button', { name: '천정', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="save-state"]')?.textContent?.includes('부위'), null, { timeout: 5000 }).catch(() => {});
+  await page.getByRole('button', { name: '설비', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="save-state"]')?.textContent?.includes('분류'), null, { timeout: 5000 }).catch(() => {});
   const partsState = await st.textContent();
   await page.locator('.toast').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
   await page.locator('[data-testid="pin-save"]').click();
   const partsToast = await page.locator('.toast').first().textContent({ timeout: 5000 }).catch(() => '');
-  ok('④ 부위만 고른 기록: 상태 줄에 「부위」, 닫으면 「저장됨」(비어 있어요 아님)', partsState === '✓ 이 휴대폰에 저장됨 — 사진 0장 · 부위' && partsToast === '기록 1번 저장됨 — 사진 0장', { partsState, partsToast });
+  ok('④ 분류만 고른 기록: 상태 줄에 「분류」, 닫으면 「저장됨」(비어 있어요 아님)', partsState === '✓ 이 휴대폰에 저장됨 — 사진 0장 · 분류 「설비」' && partsToast === '기록 1번 저장됨 — 사진 0장', { partsState, partsToast });
   await page.context().close();
 }
 

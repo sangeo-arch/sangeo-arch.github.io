@@ -29,8 +29,14 @@ await p.locator('[data-testid="sheet-input"]').setInputFiles(plan);
 await p.getByText('도면 1장을 넣었어요').waitFor();
 log('도면 넣기:', await p.locator('input[aria-label="층 이름"]').inputValue());
 await p.getByRole('button', { name: '기록하러 가기' }).click();
-await p.getByRole('button', { name: '+ 핀 찍기' }).click();
+await p.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
 const box = await p.locator('.plan').boundingBox();
+await p.touchscreen.tap(box.x + box.width * 0.5, box.y + box.height * 0.5);
+// 핀을 찍으면 카메라가 열린다 — 닫고 핀을 눌러 기록 창으로
+await p.getByRole('button', { name: '핀 끝내기' }).click();
+await p.getByRole('button', { name: '저장하고 계속 찍기' }).click();
+await p.getByRole('button', { name: '다 찍었어요' }).click();
+await p.locator('.cam').waitFor({ state: 'detached' });
 await p.touchscreen.tap(box.x + box.width * 0.5, box.y + box.height * 0.5);
 await p.getByText('핀 1', { exact: false }).first().waitFor();
 await p.getByPlaceholder('예: 남자 화장실 천장').fill('로비 바닥');

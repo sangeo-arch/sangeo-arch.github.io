@@ -177,6 +177,8 @@ const watch = (pg, who) => {
 console.log('준비 — 휴대폰에서 점검 만들기(도면 1층 + 도면 없는 곳 「옥상」), 서버로 올라감');
 const phoneCtx = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
 await phoneCtx.addInitScript(netInit);
+// 앱 안 카메라가 없는 휴대폰처럼 — 핀을 찍으면 카메라 대신 기록 창이 바로 열린다(카메라 흐름은 fast-capture-check.mjs)
+await phoneCtx.addInitScript(() => void delete MediaDevices.prototype.getUserMedia);
 const phone = await phoneCtx.newPage();
 watch(phone, '휴대폰');
 await phone.goto(APP);
@@ -191,7 +193,7 @@ await putFiles(phone, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'i
 await phone.getByText('도면 1장을 넣었어요').waitFor();
 await phone.getByRole('button', { name: '+ 옥상' }).click();
 await phone.getByRole('button', { name: '기록하러 가기' }).click();
-await phone.getByRole('button', { name: '+ 핀 찍기' }).waitFor();
+await phone.getByRole('button', { name: '도면에 핀 찍고 찍기' }).waitFor();
 const synced = await until(async () => (await getView(PID))?.project, 30000);
 check('휴대폰 점검이 서버에 올라감', !!synced);
 const stripBefore = await phone.getByTestId('prior-strip').count();

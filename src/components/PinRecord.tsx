@@ -4,18 +4,20 @@
  * 기록 창 아래 「저장하고 닫기」(FieldView)는 기다리던 저장을 마치고 닫으며 무엇이 저장됐는지 알려 준다.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { canDictate, canRecord, startDictation, startRecording, type Dictation, type Recording } from '../lib/audio';
+import { canRecord, startRecording, type Recording } from '../lib/audio';
 import { blobUrl } from '../lib/browser';
-import { addAudio, addPhoto, deleteAudio, deletePhoto, newId, updatePhoto, updatePin } from '../lib/db';
-import { makeThumb } from '../lib/images';
+import { addAudio, deleteAudio, deletePhoto, newId, updatePin } from '../lib/db';
+import { classOf } from '../lib/fieldClass';
 import { extFromMime, formatDuration, photoFileName } from '../lib/naming';
 import type { AudioNote, Photo, Pin, Sheet } from '../lib/types';
 import { useDebouncedSave, useOnHidden } from '../hooks';
 import { PhotoViewer } from './PhotoViewer';
 import { RecordFields } from './RecordFields';
-import { readExifTakenAt } from '../lib/exif';
+import { savePhotoFiles } from '../lib/savePhotos';
 import { fileLocation, filledMeasures, formatMeasure, methodLabel } from '../lib/record';
 import { PartChips } from './PartChips';
+import { ClassPicker } from './ClassPicker';
+import { MemoBox, useMemoBox } from './MemoBox';
 import { LiveCamera } from './LiveCamera';
 import { askMotionPermission, canLiveCamera } from '../lib/camera';
 import { confirmDialog, errorText, toast } from './ui';
@@ -34,69 +36,22 @@ interface Props {
 /** 카메라를 여는 동안 브라우저가 꺼졌는지 알기 위한 표시 */
 export const CAMERA_MARK = 'inspect-camera-open';
 
-/**
- * 원본을 **먼저** 저장하고(작은 그림 자리에는 원본을 잠시 둠), 작은 그림은 그다음에 만든다.
- * 큰 사진을 줄이는 동안 브라우저가 꺼져도 원본은 남게.
- */
-export async function savePhotoFiles(files: File[], pin: Pin): Promise<number> {
-  const saved: { id: string; file: File }[] = [];
-  for (const f of files) {
-    if (!f.type.startsWith('image/') && !/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) continue;
-    const now = Date.now();
-    const id = newId();
-    await addPhoto({
-      id,
-      projectId: pin.projectId,
-      pinId: pin.id,
-      blob: f,
-      thumb: f,
-      mime: f.type || 'image/jpeg',
-      origName: f.name,
-      size: f.size,
-      takenAt: f.lastModified || now,
-      createdAt: now + saved.length,
-    });
-    saved.push({ id, file: f });
-  }
-  // 원본이 저장되면 「저장됨」이다 — 아래(촬영 시각·작은 그림)가 실패해도 오류로 알리지 않는다(같은 사진을 또 찍지 않게)
-  for (const { id, file } of saved) {
-    try {
-      // 앨범·카톡으로 받은 사진은 파일 시각이 받은 때라, 사진 속 촬영 정보(EXIF)로 고친다(원본 저장 뒤에)
-      const exifAt = await readExifTakenAt(file);
-      if (exifAt !== null) await updatePhoto(id, { takenAt: exifAt });
-    } catch {
-      /* 촬영 시각은 파일 시각 그대로 */
-    }
-    try {
-      await updatePhoto(id, { thumb: await makeThumb(file) });
-    } catch {
-      /* 브라우저가 못 여는 형식(HEIC 등) — 작은 그림 없이 원본만 둔다 */
-    }
-  }
-  return saved.length;
-}
-
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function PinRecord(props: Props) {
   const { pin, sheet } = props;
   const [location, setLocation] = useState(pin.location);
-  const [memo, setMemo] = useState(pin.memo);
   const [viewer, setViewer] = useState<number | null>(null);
   const [live, setLive] = useState(false);
   const [rec, setRec] = useState<Recording | null>(null);
   const [recMs, setRecMs] = useState(0);
-  const [dict, setDict] = useState<Dictation | null>(null);
-  const [interim, setInterim] = useState('');
-  const memoRef = useRef(memo);
-  memoRef.current = memo;
   const camRef = useRef<HTMLInputElement>(null);
+  const target = { sheetId: pin.sheetId, pinId: pin.id };
   const albumRef = useRef<HTMLInputElement>(null);
 
   // 다른 핀으로 바뀌면 입력칸을 새로 채운다
   useEffect(() => {
     setLocation(pin.location);
-    setMemo(pin.memo);
   }, [pin.id]);
 
   // 저장 실패를 숨기지 않는다(상태 줄·알림) — 실패한 값은 훅이 들고 있다가 다시 저장
@@ -106,11 +61,9 @@ export function PinRecord(props: Props) {
     toast(`저장하지 못했어요 — ${errorText(e)}`, true);
   };
   const saveLoc = useDebouncedSave<string>((v) => updatePin(pin.id, { location: v.trim() }).then(() => setSaveErr('')), 500, onSaveError);
-  const saveMemo = useDebouncedSave<string>((v) => updatePin(pin.id, { memo: v }).then(() => setSaveErr('')), 500, onSaveError);
+  const memoBox = useMemoBox(pin, () => setSaveErr(''), onSaveError);
   /** 앨범·카메라 앱 사진 저장 중(닫을 때 기다림) */
   const filesJobRef = useRef<Promise<unknown>>(Promise.resolve());
-  /** 말로 메모하기가 끝나면(마지막 글이 들어온 뒤) 부른다 */
-  const dictDoneRef = useRef<(() => void) | null>(null);
 
   // 녹음 시간 표시
   useEffect(() => {
@@ -140,14 +93,10 @@ export function PinRecord(props: Props) {
    * 'error' = 저장 실패(알림을 띄움, 창을 닫지 말 것) / 'slow' = 3초 넘게 안 끝남(닫되 알림) / 'ok'.
    */
   const stopAll = async (): Promise<'ok' | 'error' | 'slow'> => {
-    if (dict) {
-      const done = new Promise<void>((r) => (dictDoneRef.current = r));
-      dict.stop();
-      await Promise.race([done, sleep(1500)]);
-    }
+    if (memoBox.listening) await memoBox.stopAndWait();
     if (rec) await stopRecording(rec);
     let failed = false;
-    const saves = Promise.all([saveLoc.flush(), saveMemo.flush(), filesJobRef.current]).catch((e) => {
+    const saves = Promise.all([saveLoc.flush(), memoBox.flush(), filesJobRef.current]).catch((e) => {
       failed = true;
       onSaveError(e);
     });
@@ -165,8 +114,8 @@ export function PinRecord(props: Props) {
     props.registerStop?.(() => stopAllRef.current());
   }, []);
   useEffect(() => {
-    props.onBusyChange?.(!!rec || !!dict);
-  }, [rec, dict]);
+    props.onBusyChange?.(!!rec || memoBox.listening);
+  }, [rec, memoBox.listening]);
   // 화면을 벗어나면 녹음을 멈추고 저장
   useEffect(
     () => () => {
@@ -202,7 +151,7 @@ export function PinRecord(props: Props) {
       return;
     }
     if (canLiveCamera()) {
-      dict?.stop();
+      memoBox.stop();
       askMotionPermission();
       setLive(true);
     } else openPicker(camRef.current, true);
@@ -224,7 +173,7 @@ export function PinRecord(props: Props) {
       clearCameraMark();
       return;
     }
-    const job = savePhotoFiles(files, pin);
+    const job = savePhotoFiles(files, target);
     filesJobRef.current = job.catch(() => undefined);
     try {
       const n = await job;
@@ -238,37 +187,12 @@ export function PinRecord(props: Props) {
   const toggleRecord = async () => {
     if (rec) return stopRecording();
     try {
-      dict?.stop();
+      memoBox.stop();
       setRecMs(0);
       setRec(await startRecording());
     } catch (e) {
       toast(errorText(e), true);
     }
-  };
-
-  const toggleDictation = () => {
-    if (dict) {
-      dict.stop();
-      return;
-    }
-    const d = startDictation({
-      onInterim: setInterim,
-      onFinal: (text) => {
-        if (!text) return;
-        const cur = memoRef.current;
-        const next = cur && !/\s$/.test(cur) ? `${cur} ${text}` : cur + text;
-        setMemo(next);
-        saveMemo.schedule(next);
-      },
-      onError: (m) => toast(m, true),
-      onEnd: () => {
-        setDict(null);
-        setInterim('');
-        dictDoneRef.current?.();
-        dictDoneRef.current = null;
-      },
-    });
-    setDict(d);
   };
 
   const viewerItems = useMemo(
@@ -289,9 +213,9 @@ export function PinRecord(props: Props) {
     if (ok) await deleteAudio(a.id);
   };
 
-  const saving = location.trim() !== pin.location.trim() || memo !== pin.memo;
+  const saving = location.trim() !== pin.location.trim() || memoBox.memo !== pin.memo;
   const more = [
-    pin.parts?.length ? '부위' : '',
+    classOf(pin) ? `분류 「${classOf(pin)!.name}」` : pin.parts?.length ? '부위' : '',
     pin.method && pin.method !== 'direct' ? methodLabel(pin.method) : '',
     pin.reason?.trim() ? '사유' : '',
     filledMeasures(pin).length ? '잰 값' : '',
@@ -350,8 +274,9 @@ export function PinRecord(props: Props) {
       {live && (
         <LiveCamera
           label={`${sheet.name} · 핀 ${pin.number}번`}
-          onShot={async (f) => {
-            await savePhotoFiles([f], pin);
+          target={target}
+          onShot={async (s) => {
+            await savePhotoFiles([s.file], s.to, [s.id]);
           }}
           onClose={(n) => {
             setLive(false);
@@ -375,7 +300,11 @@ export function PinRecord(props: Props) {
       />
       <input ref={albumRef} type="file" accept="image/*" multiple hidden onChange={onFiles} data-testid="album-input" />
 
-      {/* 2. 위치 이름 */}
+      {/* 2. 분류(2026-12-16) — 예전에 부위만 고른 기록이면 부위도 보여 준다 */}
+      <ClassPicker pin={pin} />
+      {!classOf(pin) && !!pin.parts?.length && <PartChips pin={pin} />}
+
+      {/* 3. 위치 이름 */}
       <label class="field">
         <span>위치 이름</span>
         <input
@@ -397,38 +326,11 @@ export function PinRecord(props: Props) {
           ))}
         </datalist>
       </label>
-      <PartChips pin={pin} />
 
-      {/* 3. 메모 — 말로 입력이 먼저 */}
-      <label class="field">
-        <span>메모</span>
-        <textarea
-          class="textarea"
-          value={memo}
-          rows={3}
-          placeholder="예: 천장 마감재 얼룩, 누수 흔적 의심"
-          onInput={(e) => {
-            const v = e.currentTarget.value;
-            setMemo(v);
-            saveMemo.schedule(v);
-          }}
-          onBlur={() => void saveMemo.flush().catch(onSaveError)}
-        />
-      </label>
-      {canDictate() ? (
-        <>
-          <button class={`btn ${dict ? 'btn-danger' : 'btn-secondary'} btn-block`} style="margin-top:8px" type="button" onClick={toggleDictation}>
-            {dict ? '다 말했어요' : '말로 메모하기'}
-          </button>
-          <p class="interim" aria-live="polite">
-            {dict ? interim || '듣고 있어요. 말해 주세요…' : ''}
-          </p>
-        </>
-      ) : (
-        <p class="field-note">키보드의 마이크 단추를 누르고 말해도 글로 들어가요.</p>
-      )}
+      {/* 4. 메모 — 말로 입력이 먼저 */}
+      <MemoBox state={memoBox} onSaveError={onSaveError} />
 
-      {/* 4. 녹음 */}
+      {/* 5. 녹음 */}
       {props.audios.length > 0 && (
         <h3 style="margin-top:16px">
           녹음 <span class="muted num">{props.audios.length}개</span>
@@ -459,7 +361,7 @@ export function PinRecord(props: Props) {
         <p class="cap">이 브라우저에서는 녹음을 할 수 없어요.</p>
       )}
 
-      {/* 5. 더 적기 — 세움터용 칸은 필요할 때만 펼친다(위치 낱말은 층 이름으로 이미 골라져 있음) */}
+      {/* 6. 더 적기 — 세움터용 칸은 필요할 때만 펼친다(위치 낱말은 층 이름으로 이미 골라져 있음) */}
       <details class="record-more field-more" open={moreOpen}>
         <summary>
           더 적기 <span class="cap">못 본 곳 · 잰 값 · 위치 낱말{moreSummary ? ` — ${moreSummary}` : ''}</span>

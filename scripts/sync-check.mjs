@@ -130,6 +130,8 @@ const home = async (p) => {
 await T('reset');
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+// 앱 안 카메라가 없는 휴대폰처럼 — 핀을 찍으면 카메라 대신 기록 창이 바로 열린다(카메라 흐름은 fast-capture-check.mjs)
+await phone.addInitScript(() => void delete MediaDevices.prototype.getUserMedia);
 await phone.addInitScript(netInit);
 // 가짜 S3 올리기를 장당 0.25초 늦춰 「보내는 중 끊김」을 만들 틈을 둔다
 let slowPut = 250;
@@ -179,7 +181,7 @@ const pid = decodeURIComponent(p.url().match(/#\/p\/([^/]+)\//)[1]);
 const planHash = await putFiles(p, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'image/png', w: 1000, h: 700, label: 'PLAN 1F' }]);
 await p.getByText('도면 1장을 넣었어요').waitFor();
 await p.getByRole('button', { name: '기록하러 가기' }).click();
-await p.getByRole('button', { name: '+ 핀 찍기' }).click();
+await p.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
 const box = await p.locator('.plan').boundingBox();
 await p.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.5);
 await p.getByPlaceholder('예: 남자 화장실 천장').fill('로비 기둥');
