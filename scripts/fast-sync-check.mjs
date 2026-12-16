@@ -1,0 +1,236 @@
+// 바로 찍기 → 서버 → 사무실 화면 · 두 번째 휴대폰 (2026-12-16) 확인: 실제 Edge, 가짜 카메라, 가짜 서버.
+//   ① 휴대폰 A: 핀 없이 찍은 사진과 핀 사진이 서버에  ② 사무실: 층 사진 따로, 항목 제안 → 「맞아요」는 그 핀 사진에만
+//   ③ 나중에 올라온 사진은 다시 여쭘  ④ 휴대폰 B: 비슷한 점검 알림 → 받기 → 같은 층 사진 묶음으로 모임
+//   ⑤ 나가기 전 확인은 다른 휴대폰 사진까지 셈  ⑥ 핀을 지워도 사진은 서버에 남음  ⑦ 「아니요, 새로 만들기」·인터넷 없음
+// 사용: FAKE_PORT=5191 npm run fake-server · FAKE_PORT=5191 npx vite --mode fake --port 5184 --host 127.0.0.1 --strictPort 를 켠 뒤
+//       FAKE_PORT=5191 node scripts/fast-sync-check.mjs http://127.0.0.1:5184/
+// 시험 자료는 지어낸 건물 이름과 브라우저에서 그린 그림만.
+import { mkdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium } from 'playwright-core';
+import { fakeProfile } from './fake-profile.mjs';
+
+const APP = process.argv[2] ?? 'http://127.0.0.1:5180/';
+const cfg = fakeProfile();
+const FAKE = new URL(cfg.apiUrl).origin;
+const USER = process.env.FAKE_USER ?? 'tester';
+const PASS = process.env.FAKE_PASS ?? 'fake-password-1234';
+const out = resolve('test-output/fast-sync-check');
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+let pass = 0;
+let fail = 0;
+const check = (name, ok, detail = '') => {
+  if (ok) pass += 1;
+  else fail += 1;
+  console.log(ok ? '  통과' : '  실패', name, ok || detail === '' ? '' : `— ${detail}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const T = (path) => fetch(`${FAKE}/__test/${path}`, { method: 'POST', headers: { 'x-fake-test': '1' } });
+async function viewOf(pid) {
+  const r = await fetch(cfg.authUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-amz-json-1.1', 'x-amz-target': 'AWSCognitoIdentityProviderService.InitiateAuth' },
+    body: JSON.stringify({ AuthFlow: 'USER_PASSWORD_AUTH', ClientId: cfg.clientId, AuthParameters: { USERNAME: USER, PASSWORD: PASS } }),
+  });
+  const token = (await r.json()).AuthenticationResult.AccessToken;
+  return (await (await fetch(`${cfg.apiUrl}/p/${pid}`, { headers: { authorization: `Bearer ${token}` } })).json()).view;
+}
+const until = async (fn, ms = 30000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn().catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) return null;
+    await sleep(400);
+  }
+};
+const loose = (v) => v.photos.filter((p) => p.pinId.startsWith('floor-'));
+
+await T('reset');
+const browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+const errors = [];
+const watch = (p, who) => p.on('pageerror', (e) => errors.push(`${who}: ${e}`));
+const login = async (p, back = '/') => {
+  await p.goto(`${APP}#/login?back=${encodeURIComponent(back)}`);
+  await p.getByLabel('아이디').fill(USER);
+  await p.getByLabel('비밀번호').fill(PASS);
+  await p.getByRole('button', { name: '들어가기' }).click();
+  await p.getByLabel('비밀번호').waitFor({ state: 'detached' });
+};
+const phone = async (who) => {
+  const c = await browser.newContext({ viewport: { width: 375, height: 740 }, permissions: ['camera'], hasTouch: true });
+  const p = await c.newPage();
+  p.setDefaultTimeout(15000);
+  watch(p, who);
+  await login(p);
+  return p;
+};
+const btn = (p, name) => p.getByRole('button', { name, exact: true });
+const shoot = async (p, n) => {
+  await p.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0 && !document.querySelector('.cam-shutter').disabled);
+  for (let i = 0; i < n; i += 1) {
+    const before = Number((await p.locator('.cam-title').textContent()).match(/(\d+)장 저장됨/)?.[1] ?? 0);
+    await btn(p, '찍기').click();
+    await p.locator('.cam-title', { hasText: `${before + 1}장 저장됨` }).waitFor();
+  }
+};
+const closeCam = async (p) => {
+  await btn(p, '다 찍었어요').click();
+  await p.locator('.cam').waitFor({ state: 'detached' });
+};
+const create = async (p, name, date = '2026-12-16') => {
+  await p.evaluate(() => (location.hash = '#/'));
+  await btn(p, '새 점검 만들기').click();
+  await p.getByPlaceholder('예: 한빛빌딩').fill(name);
+  await p.locator('input[type="date"]').fill(date);
+  await btn(p, '만들고 도면 넣기').click();
+};
+const pidOf = async (p) => {
+  await p.waitForURL(/#\/p\/[^/]+\/sheets/);
+  return decodeURIComponent(p.url().match(/#\/p\/([^/]+)\//)[1]);
+};
+
+console.log('① 휴대폰 A: 새 점검, 도면 2장, 바로 찍기');
+const a = await phone('A');
+await create(a, '한빛빌딩');
+const pid = await pidOf(a);
+check('비슷한 점검이 없으면 묻지 않고 바로 만듦', true);
+const plan = await a.evaluate(async () => {
+  const c = new OffscreenCanvas(1200, 800);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 1200, 800);
+  g.lineWidth = 6;
+  g.strokeRect(60, 60, 1080, 680);
+  return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())];
+});
+await a.getByTestId('sheet-input').setInputFiles(['1층.png', 'B1.png'].map((name) => ({ name, mimeType: 'image/png', buffer: Buffer.from(plan) })));
+await a.getByText('도면 2장을 넣었어요').waitFor();
+await btn(a, '기록하러 가기').click();
+await a.locator('.tab', { hasText: /^1층/ }).click();
+await a.getByTestId('capture-start').click();
+await shoot(a, 3);
+await btn(a, '이 사진에 핀').click();
+await a.locator('.cam-cover .plan').waitFor();
+await sleep(400);
+const box = await a.locator('.cam-cover .plan img.sheet').boundingBox();
+await a.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.5);
+await a.locator('.class-q').waitFor();
+await btn(a, '설비').click();
+await btn(a, '승강기').click();
+await btn(a, '저장하고 계속 찍기').click();
+await closeCam(a);
+let v = await until(async () => {
+  const x = await viewOf(pid);
+  return x.photos.length === 3 && x.photos.every((p) => p.uploaded) && loose(x).length === 2 ? x : null;
+});
+check('서버: 사진 3장, 층 사진 2장 + 핀 1장', !!v, JSON.stringify((await viewOf(pid)).photos.map((p) => p.pinId)));
+const pin = v?.pins.find((p) => !p.id.startsWith('floor-'));
+check('서버: 핀에 분류가 그대로', pin?.parts?.join() === '설비,승강기', JSON.stringify(pin));
+
+console.log('② 사무실 화면');
+const pcCtx = await browser.newContext({ viewport: { width: 1366, height: 860 } });
+const pc = await pcCtx.newPage();
+pc.setDefaultTimeout(15000);
+watch(pc, 'PC');
+await login(pc, `/d/${pid}`);
+await pc.locator('[data-testid="floor-list"] button', { hasText: /^1층/ }).click();
+await pc.locator('[data-testid="photo-group"]').first().waitFor();
+const titles = await pc.locator('[data-testid="photo-group"] h3').allTextContents();
+check('층 사진 묶음이 핀과 따로', titles.length === 2 && titles.some((t) => /층 사진/.test(t) && /2장/.test(t)), titles.join(' | '));
+check('도면에는 핀 하나만', (await pc.locator('[data-testid="floor-plan"] .pin').count()) === 1);
+const pb = await pc.locator('[data-testid="floor-plan"] .pin').first().boundingBox();
+await pc.mouse.click(pb.x + pb.width / 2, pb.y + pb.height / 2);
+const card = pc.getByTestId('pin-card');
+await card.getByTestId('suggest').waitFor();
+check('핀을 누르면 항목 제안', /3\.2\.9/.test(await card.getByTestId('suggest').textContent()), await card.textContent());
+await pc.screenshot({ path: resolve(out, '1-사무실-제안.png') });
+check('누르기 전에는 붙지 않음', (await viewOf(pid)).photos.every((p) => p.tags.length === 0));
+await card.getByRole('button', { name: '맞아요, 붙이기' }).click();
+await card.getByTestId('suggest').waitFor({ state: 'detached' });
+v = await viewOf(pid);
+check('「맞아요」 → 그 핀 사진에만 붙고 제안이 사라짐', v.photos.filter((p) => p.tags.some((t) => t.startsWith('3.2.9'))).map((p) => p.pinId).join() === pin?.id && loose(v).every((p) => !p.tags.length), JSON.stringify(v.photos.map((p) => [p.pinId, p.tags])));
+
+console.log('③ 같은 핀에 사진이 더 올라오면');
+const ab = await a.locator('.field-screen .pin').first().boundingBox();
+await a.touchscreen.tap(ab.x + ab.width / 2, ab.y + ab.height / 2);
+await a.getByTestId('pin-save').waitFor();
+await a.locator('.sheet-panel').getByRole('button', { name: /사진 찍기|사진 더 찍기/ }).first().click();
+await shoot(a, 1);
+await closeCam(a);
+await a.getByTestId('pin-save').click();
+v = await until(async () => {
+  const x = await viewOf(pid);
+  return x.photos.filter((p) => p.pinId === pin.id && p.uploaded).length === 2 ? x : null;
+});
+check('서버: 핀 사진 2장', !!v);
+await pc.reload();
+await pc.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
+const tagPin = pc.locator('[data-testid="dash-pin"]', { hasText: '승강기' });
+await tagPin.getByTestId('suggest').waitFor();
+check('나중 사진 1장만 다시 여쭘', /항목 없는 사진 1장/.test(await tagPin.getByTestId('suggest').textContent()), await tagPin.getByTestId('suggest').textContent());
+check('층 사진에는 제안 없음', (await pc.getByTestId('suggest').count()) === 1);
+await pc.screenshot({ path: resolve(out, '2-항목-탭.png') });
+
+console.log('④ 휴대폰 B: 같은 건물로 새 점검을 만들려 하면');
+const b = await phone('B');
+await create(b, '261216 한빛 빌딩 정기점검');
+await b.getByTestId('similar-list').waitFor();
+check('「이 점검인가요?」에 서버 점검', /한빛빌딩.*서버에 있음 · 사진 4장/s.test(await b.getByTestId('similar-list').textContent()), await b.getByTestId('similar-list').textContent());
+await b.screenshot({ path: resolve(out, '3-이-점검인가요.png') });
+await b.getByTestId('similar-list').getByRole('button').first().click();
+await b.waitForURL(new RegExp(`#/p/${pid}`));
+await b.getByTestId('capture-start').waitFor();
+await b.locator('.tab', { hasText: /^1층/ }).click();
+await b.getByTestId('capture-start').click();
+await shoot(b, 2);
+await closeCam(b);
+v = await until(async () => {
+  const x = await viewOf(pid);
+  return loose(x).filter((p) => p.uploaded).length === 4 ? x : null;
+});
+check('두 휴대폰 층 사진이 한 묶음에', !!v && new Set(loose(v).map((p) => p.pinId)).size === 1, JSON.stringify((await viewOf(pid)).photos.map((p) => p.pinId)));
+check('점검이 나뉘지 않음(서버 점검 하나)', (await b.evaluate(async () => (await (await import('/src/lib/sync/api.ts')).api.list()).projects.length)) === 1);
+
+console.log('⑤ 나가기 전 확인');
+await a.locator('.tab', { hasText: /^지하1층/ }).click();
+await a.getByTestId('capture-start').click();
+await shoot(a, 1);
+await closeCam(a);
+await until(async () => ((await viewOf(pid)).photos.length === 7 ? true : null));
+await b.locator('.field-screen .back').click();
+await b.getByTestId('leave-check').waitFor();
+await b.getByText('다른 휴대폰이 올린 사진까지 셌어요').waitFor();
+check('B 는 안 찍은 지하1층도 A 사진까지 세어 「없어요」', /없어요/.test(await b.getByTestId('leave-floors').textContent()), await b.getByTestId('leave-floors').textContent());
+await btn(b, '나중에 보고 목록으로').click();
+
+console.log('⑥ 휴대폰 A 에서 핀을 지우면');
+await a.locator('.tab', { hasText: /^1층/ }).click();
+await sleep(300);
+const ab2 = await a.locator('.field-screen .pin').first().boundingBox();
+await a.touchscreen.tap(ab2.x + ab2.width / 2, ab2.y + ab2.height / 2);
+await a.getByTestId('pin-save').waitFor();
+await btn(a, '핀 지우기').click();
+await a.getByRole('alertdialog').getByRole('button', { name: '핀 지우기' }).click();
+v = await until(async () => {
+  const x = await viewOf(pid);
+  return x.pins.every((p) => p.id !== pin.id) ? x : null;
+});
+check('핀은 사라지고 사진 7장은 그대로, 붙인 항목도 남음', v?.photos.length === 7 && v.photos.some((p) => p.tags.some((t) => t.startsWith('3.2.9'))) && v.photos.every((p) => p.pinId.startsWith('floor-')), JSON.stringify(v?.photos.map((p) => [p.pinId, p.tags])));
+
+console.log('⑦ 새로 만들기·인터넷 없음');
+await create(b, '한빛빌딩 별관');
+await b.getByTestId('similar-list').waitFor();
+check('이 휴대폰에 있는 점검도 보여 줌', /이 휴대폰에 있음/.test(await b.getByTestId('similar-list').textContent()));
+await btn(b, '아니요, 새로 만들기').click();
+check('「아니요, 새로 만들기」 → 새 점검', (await pidOf(b)) !== pid);
+await b.context().setOffline(true);
+await create(b, '새벽타워', '2026-03-02');
+const t0 = Date.now();
+await pidOf(b);
+check('인터넷이 없어도 바로 만들고 알려 줌', Date.now() - t0 < 4000 && (await b.locator('.toast').filter({ hasText: '서버에 같은 점검이 있는지는 보지 못했어요' }).count()) === 1);
+check('화면 오류 없음', errors.length === 0, errors.join(' | '));
+console.log(`\n${pass}/${pass + fail} 통과`);
+await browser.close();
+process.exit(fail ? 1 : 0);

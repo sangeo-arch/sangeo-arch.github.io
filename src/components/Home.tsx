@@ -91,7 +91,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
       )}
       <h1>현장 점검 기록</h1>
       <p class="lead">
-        도면 위에 핀을 찍고 사진·메모·녹음을 남겨요. {syncOn ? '와이파이에 연결되면 사무소 서버로 저절로 올라가요.' : '기록은 이 기기 안에만 저장돼요.'}
+        층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. {syncOn ? '와이파이에 연결되면 사무소 서버로 저절로 올라가요.' : '기록은 이 기기 안에만 저장돼요.'}
       </p>
       {inApp ? (
         <p class="notice" style="margin-bottom:16px">

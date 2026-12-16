@@ -232,6 +232,9 @@ export function PlanViewer(props: Props) {
     el.addEventListener('pointercancel', onCancel);
     el.addEventListener('wheel', onWheel, { passive: false });
     el.addEventListener('gesturestart', stop);
+    // 손가락을 떼면 브라우저가 같은 자리에 마우스 누름을 한 번 더 만든다. 그사이 기록 창·분류 화면이 떠 있으면
+    // 그 화면의 단추가 눌린다(사진이 열리거나 엉뚱한 분류가 골라짐 — 2026-12-16) → 도면에서는 만들지 않게
+    el.addEventListener('touchend', stop, { passive: false });
     el.addEventListener('contextmenu', stop);
     return () => {
       el.removeEventListener('pointerdown', onDown);
@@ -240,6 +243,7 @@ export function PlanViewer(props: Props) {
       el.removeEventListener('pointercancel', onCancel);
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('gesturestart', stop);
+      el.removeEventListener('touchend', stop);
       el.removeEventListener('contextmenu', stop);
     };
   }, [W, H, zoomAt, render]);

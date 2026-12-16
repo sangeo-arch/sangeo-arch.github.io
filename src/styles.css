@@ -228,6 +228,8 @@ label.field > span { display: block; font-size: 14px; font-weight: 600; margin-b
   max-width: calc(100vw - 40px); animation: fade 0.18s ease-out;
 }
 .toast.error { background: var(--danger); }
+/* 넓은 화면(사무실)은 아래에 큰 단추가 없다 → 도면·사진을 덜 가리게 아래로 */
+@media (min-width: 768px) { .toast { bottom: calc(96px + var(--safe-b)); } }
 .update-bar { display: flex; align-items: center; gap: 12px; background: var(--paper-2); border-radius: var(--r-btn); padding: 8px 8px 8px 16px; margin: 8px 0; font-size: 15px; }
 .update-bar span { flex: 1; }
 
