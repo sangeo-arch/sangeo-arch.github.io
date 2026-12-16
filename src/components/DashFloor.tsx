@@ -13,6 +13,7 @@ import { AudioPlay, BigPhoto, FloorPicker, friendly, receivePhotos, toPlace, use
 import { ImportPanel } from './DashImport';
 import { MergePanel } from './DashMerge';
 import { PlanViewer } from './PlanViewer';
+import { SuggestTags } from './SuggestTags';
 import { patchTags, thumbFile, ukey, type UrlMap } from './dashUtil';
 import { confirmDialog, runBusy, toast } from './ui';
 
@@ -186,7 +187,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
               </button>
             ))}
           </nav>
-          <FloorPlan floor={floor} plan={plans.get(floor.sheet.id)} hotPin={hotPin} focus={focus} onTap={tapPin} onRetry={() => load(floor.sheet.id, true)} onReceive={() => receivePhotos(pid, { kind: 'floor', sheetId: floor.sheet.id })} />
+          <FloorPlan pid={pid} onChanged={props.onChanged} floor={floor} plan={plans.get(floor.sheet.id)} hotPin={hotPin} focus={focus} onTap={tapPin} onRetry={() => load(floor.sheet.id, true)} onReceive={() => receivePhotos(pid, { kind: 'floor', sheetId: floor.sheet.id })} />
           <section class="dash-floor-photos" ref={photosRef} data-testid="floor-photos">
             <div class="dash-item-head">
               <h2>
@@ -272,6 +273,8 @@ function orderGroups(groups: PinGroup[], topPin: string | null): PinGroup[] {
 
 // ── 가운데: 도면과 핀 ──────────────────────────────────────
 function FloorPlan(props: {
+  pid: string;
+  onChanged(): void | Promise<void>;
   floor: OfficeFloor;
   plan: PlanImage | 'error' | undefined;
   hotPin: string | null;
@@ -337,6 +340,7 @@ function FloorPlan(props: {
             사진 {hot.photos.length}장{hot.audios.length ? ` · 녹음 ${hot.audios.length}개` : ''}
           </p>
           {recordText(hot.pin) && <p class="dash-memo">{recordText(hot.pin)}</p>}
+          <SuggestTags key={hot.pin.id} pid={props.pid} pin={hot.pin} floorName={sheet.name} photos={hot.photos} onChanged={props.onChanged} />
         </div>
       ) : sheet.kind === 'plan' ? (
         <p class="small muted" style="margin:12px 0 0">

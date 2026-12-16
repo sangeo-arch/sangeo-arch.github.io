@@ -21,6 +21,30 @@ export function pullErrorText(e: unknown): string {
   return errorText(e);
 }
 
+/** 서버의 점검을 이 휴대폰으로 받아 현장 화면을 연다. 받았으면 true */
+export async function pullAndOpen(id: string): Promise<boolean> {
+  // 받기만 쓰는 휴대폰도 기록 저장소를 「지우지 않는 공간」으로(안 올라간 사진이 공간 부족으로 지워지지 않게 — 2026-12-14 검토)
+  await requestPersistentStorage();
+  let failed = '';
+  const res = await runBusy('점검 받는 중', async (progress) => {
+    try {
+      return await pullProject(id, (d, t) => progress('도면 받는 중', d, t));
+    } catch (e) {
+      console.error(e);
+      failed = pullErrorText(e);
+      return undefined;
+    }
+  });
+  if (!res) {
+    toast(failed || '받지 못했어요. 다시 해 주세요.', true);
+    return false;
+  }
+  const noplan = res.sheets - res.plans;
+  toast(`「${res.name}」 점검을 받았어요 — 도면 ${res.plans}장${noplan ? `, 도면 없는 곳 ${noplan}곳` : ''}`);
+  go(`/p/${res.projectId}`);
+  return true;
+}
+
 export function ServerPullSheet(props: { onClose(): void }) {
   const [list, setList] = useState<ProjectListItem[] | null>(null);
   const [error, setError] = useState('');
@@ -40,26 +64,7 @@ export function ServerPullSheet(props: { onClose(): void }) {
   }, []);
 
   const pull = async (p: ProjectListItem) => {
-    // 받기만 쓰는 휴대폰도 기록 저장소를 「지우지 않는 공간」으로(안 올라간 사진이 공간 부족으로 지워지지 않게 — 2026-12-14 검토)
-    await requestPersistentStorage();
-    let failed = '';
-    const res = await runBusy('점검 받는 중', async (progress) => {
-      try {
-        return await pullProject(p.id, (d, t) => progress('도면 받는 중', d, t));
-      } catch (e) {
-        console.error(e);
-        failed = pullErrorText(e);
-        return undefined;
-      }
-    });
-    if (!res) {
-      toast(failed || '받지 못했어요. 다시 해 주세요.', true);
-      return;
-    }
-    const noplan = res.sheets - res.plans;
-    toast(`「${res.name}」 점검을 받았어요 — 도면 ${res.plans}장${noplan ? `, 도면 없는 곳 ${noplan}곳` : ''}`);
-    props.onClose();
-    go(`/p/${res.projectId}`);
+    if (await pullAndOpen(p.id)) props.onClose();
   };
 
   return (

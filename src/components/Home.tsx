@@ -12,7 +12,9 @@ import { forgetPriorDocs } from '../lib/sync/priorDocs';
 import { deleteFromPhoneOnly, kick, onSyncChange, projectSyncSummary, summaryLine, type SyncSummary } from '../lib/sync/uploader';
 import type { Project } from '../lib/types';
 import { go, useRoute } from '../hooks';
-import { ServerPullSheet } from './ServerPull';
+import { findSimilar } from '../lib/similarProject';
+import { serverProjectsToPull } from '../lib/sync/pull';
+import { ServerPullSheet, pullAndOpen } from './ServerPull';
 import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, runBusy, toast } from './ui';
 
 interface Row {
@@ -67,7 +69,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const inApp = inAppBrowserName();
   // 서버에 들어가 있으면 「PC로 보낼 파일」 대신 올라간 수가 알려 준다
   const syncOn = !!SYNC && loggedIn;
-  const pending = syncOn ? [] : (rows?.filter((r) => r.summary.pins > 0 && r.project.updatedAt > (r.project.lastExportedAt ?? 0)) ?? []);
+  const pending = syncOn ? [] : (rows?.filter((r) => r.summary.pins + r.summary.photos > 0 && r.project.updatedAt > (r.project.lastExportedAt ?? 0)) ?? []);
 
   return (
     <div class="page">
@@ -125,7 +127,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
       ) : (
         <ul class="list">
           {rows.map(({ project, summary, sync }) => {
-            const unsent = !syncOn && summary.pins > 0 && project.updatedAt > (project.lastExportedAt ?? 0);
+            const unsent = !syncOn && summary.pins + summary.photos > 0 && project.updatedAt > (project.lastExportedAt ?? 0);
             return (
               <li key={project.id} data-testid="project-row">
                 <button class="row-btn" type="button" onClick={() => go(`/p/${project.id}`)}>
@@ -284,7 +286,7 @@ function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; 
                   const lastFile = project.lastExportedAt ? `마지막으로 파일을 만든 때: ${formatDateTime(project.lastExportedAt)}.` : '아직 PC로 보낼 파일을 만든 적이 없어요.';
                   const ok = await confirmDialog({
                     title: `「${project.name}」 점검을 이 기기에서 지울까요?`,
-                    message: `${changed && summary.pins > 0 ? '파일로 만든 뒤 바뀐 기록이 있어요! ' : ''}${lastFile} 사진 ${summary.photos}장·녹음 ${summary.audios}개를 포함한 기록이 모두 지워지고 되돌릴 수 없어요.`,
+                    message: `${changed && summary.pins + summary.photos > 0 ? '파일로 만든 뒤 바뀐 기록이 있어요! ' : ''}${lastFile} 사진 ${summary.photos}장·녹음 ${summary.audios}개를 포함한 기록이 모두 지워지고 되돌릴 수 없어요.`,
                     requireCheck: `PC에서 이 점검 파일을 열어 사진 ${summary.photos}장이 모두 있는 것을 확인했어요.`,
                     confirmLabel: '이 기기에서 지우기',
                     danger: true,
@@ -337,6 +339,30 @@ async function phoneOnlyDelete(project: Project, sync: SyncSummary): Promise<voi
   else toast('아직 올라가지 않은 기록이 있어 지우지 않았어요.', true);
 }
 
+/** 비슷한 점검 하나(이 휴대폰에 있거나 서버에 있거나) */
+interface Similar {
+  id: string;
+  name: string;
+  date: string;
+  here: boolean;
+  photos?: number;
+}
+const ASK_SERVER_MS = 6000;
+/** 이 휴대폰과 서버(들어가 있고 인터넷이 될 때)에서 비슷한 점검을 찾는다. asked = 서버까지 봤는지 */
+async function lookForSimilar(name: string, date: string): Promise<{ found: Similar[]; asked: boolean }> {
+  const here: Similar[] = (await listProjects()).map((p) => ({ id: p.id, name: p.name, date: p.date, here: true }));
+  let there: Similar[] = [];
+  let asked = !SYNC || !isLoggedIn();
+  if (!asked && navigator.onLine !== false) {
+    const list = await Promise.race([serverProjectsToPull().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ASK_SERVER_MS))]);
+    if (list) {
+      asked = true;
+      there = list.map((p) => ({ id: p.id, name: p.name, date: p.date, here: false, photos: p.photos }));
+    }
+  }
+  return { found: findSimilar([...here, ...there], name, date), asked };
+}
+
 function CreateSheet(props: { onClose(): void }) {
   const [name, setName] = useState('');
   const [date, setDate] = useState(todayIso());
@@ -348,10 +374,71 @@ function CreateSheet(props: { onClose(): void }) {
       return;
     }
     requestPersistentStorage();
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const r = await runBusy('비슷한 점검이 있는지 보는 중', () => lookForSimilar(name, date || todayIso()));
+      if (r?.found.length) {
+        setSimilar(r.found);
+        return;
+      }
+      await create();
+      if (r && !r.asked) toast('인터넷이 안 되어 서버에 같은 점검이 있는지는 보지 못했어요.');
+    } finally {
+      busy.current = false;
+    }
+  };
+  const busy = useRef(false);
+  const [similar, setSimilar] = useState<Similar[] | null>(null);
+  const create = async () => {
     const p = await createProject(name, date || todayIso());
     props.onClose();
     go(`/p/${p.id}/sheets`);
   };
+  if (similar)
+    return (
+      <BottomSheet title="이 점검인가요?" onClose={props.onClose} closeLabel="그만두기">
+        <p class="small muted" style="margin-top:0">비슷한 점검이 이미 있어요. 같은 건물이면 눌러서 그 점검에 이어 찍어 주세요.</p>
+        <ul class="list" data-testid="similar-list">
+          {similar.map((s) => (
+            <li key={s.id}>
+              <button
+                class="row-btn"
+                type="button"
+                onClick={async () => {
+                  if (!s.here) {
+                    if (await pullAndOpen(s.id)) props.onClose();
+                    return;
+                  }
+                  props.onClose();
+                  go(`/p/${s.id}`);
+                }}
+              >
+                <span class="main">
+                  <span class="name">{s.name}</span>
+                  <span class="sub">
+                    {formatDate(s.date)} · {s.here ? '이 휴대폰에 있음' : `서버에 있음 · 사진 ${s.photos ?? 0}장`}
+                  </span>
+                </span>
+                <span class="go">{s.here ? '열기 ›' : '받기 ›'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button
+          class="btn btn-secondary btn-block"
+          type="button"
+          style="margin-top:16px"
+          onClick={async () => {
+            if (busy.current) return;
+            busy.current = true;
+            await create().finally(() => (busy.current = false));
+          }}
+        >
+          아니요, 새로 만들기
+        </button>
+      </BottomSheet>
+    );
   return (
     <BottomSheet title="새 점검 만들기" onClose={props.onClose} closeLabel="그만두기">
       <form onSubmit={submit}>

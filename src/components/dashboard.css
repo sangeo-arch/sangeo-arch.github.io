@@ -85,6 +85,11 @@
 .dash-prior { margin: 0 0 8px; font-size: 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .dash-prior-label { font-weight: 700; color: var(--brand); }
 .dash-prior .link { min-height: 44px; }
+.dash-suggest { margin: 8px 0 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.dash-suggest p { margin: 0 0 8px; font-size: 16px; }
+.dash-suggest .chips { margin-bottom: 8px; }
+.dash-suggest .chip { white-space: normal; text-align: left; }
+.dash-pin-card .dash-suggest { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .dash-fold { margin: 0 0 16px; padding: 0 16px; }
 .dash-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; cursor: pointer; list-style: none; font-size: 17px; }
 .dash-fold > summary::-webkit-details-marker { display: none; }

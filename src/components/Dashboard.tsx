@@ -34,6 +34,7 @@ import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, isTouchOnly, ru
 import { BuildingPanel } from './DashBuilding';
 import { ListTrash, ProjectTrash, trashPhoto, trashPin } from './DashTrash';
 import { DocUploadButton, DocsSection } from './DashDocs';
+import { SuggestTags } from './SuggestTags';
 import { FloorTab, Thumb } from './DashFloor';
 import { AudioPlay, BigPhoto } from './DashParts';
 import { PriorPanel } from './DashPrior';
@@ -564,6 +565,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
                   </p>
                 )}
                 {text && <p class="dash-memo">{text}</p>}
+                <SuggestTags pid={pid} pin={pin} floorName={sheet.name} photos={g.photos} onChanged={props.onChanged} />
                 {auds.length > 0 && (
                   <div class="dash-audio">
                     {auds.map((a, i) => (
