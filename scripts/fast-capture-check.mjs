@@ -174,7 +174,7 @@ await page.waitForTimeout(800);
 await btn('이 사진에 핀').click();
 await page.locator('.cam-cover .plan').waitFor();
 await page.waitForTimeout(300);
-await tapPlan(0.3, 0.3);
+await tapPlan(0.5, 0.5);
 await btn('핀 1에 넣기').waitFor();
 await pic('9-into-pin');
 await btn('핀 1에 넣기').click();
