@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { go } from '../hooks';
 import { copyTable } from '../lib/browser';
+import { isPhoneFloorPin } from '../lib/floorPin';
 import { extFromMime, formatDate } from '../lib/naming';
 import { officeFloors, orderEntries, photoPlaces, type OrderEntry, type PinGroup } from '../lib/officePhotos';
 import { locationLabel, recordText } from '../lib/record';
@@ -548,10 +549,10 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
                     class="link danger"
                     type="button"
                     onClick={async () => {
-                      if (await trashPin(pid, pin, g.photos.length)) props.onChanged();
+                      if (await trashPin(pid, pin, g.photos)) props.onChanged();
                     }}
                   >
-                    이 기록 지우기
+                    {isPhoneFloorPin(pin) ? '이 사진 모두 지우기' : '이 기록 지우기'}
                   </button>
                 </div>
                 {pin.prior && (

@@ -1,7 +1,8 @@
 /** 도면 넣기·고치기: 층별 그림·PDF 올리기, 층 이름, 순서, 지우기. */
 import { useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
-import { deleteSheet, newId, putSheet, renameSheet, reorderSheets } from '../lib/db';
+import { deleteSheet, newId, putSheet, renameSheet, reorderSheets, settleSheets } from '../lib/db';
+import { isUnplaced } from '../lib/floorPin';
 import { imageSize, pdfToImages } from '../lib/images';
 import { floorsInLines, needsFloorName, uniqueName } from '../lib/floorTitle';
 import { floorSortKey, guessFloorName } from '../lib/naming';
@@ -44,7 +45,7 @@ async function readFloorNames(items: ReadItem[], progress: (label: string, done:
     };
   });
   const timer = setTimeout(stop, READ_TOTAL_MS);
-  const tell = (done: number) => progress('도면에서 층 이름 읽는 중', done, left.length, { label: '그만 읽고 넣기', run: stop });
+  const tell = (done: number) => progress('도면에서 층 이름 읽는 중', done, left.length, { label: '그만 읽기', run: stop });
   tell(0);
   const opening = import('../lib/planOcr').then((m) => m.openFloorReader());
   try {
@@ -85,7 +86,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
     if (!files.length) return;
     const added = await runBusy('도면 넣는 중', async (progress) => {
       /** floor: 정해진 층 이름 · lines: PDF 안 글자 줄 · 둘 다 없으면 그림에서 읽는다 */
-      const items: { name: string; floor?: string; lines?: string[]; blob: Blob; mime: string; width: number; height: number }[] = [];
+      const items: { id: string; name: string; floor?: string; lines?: string[]; blob: Blob; mime: string; width: number; height: number }[] = [];
       let i = 0;
       for (const f of files) {
         progress('도면 넣는 중', i++, files.length);
@@ -98,6 +99,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
             // 여러 쪽이면 파일 이름에 적힌 층은 믿지 않는다(「지하3층~옥상 도면.pdf」) — 쪽마다 제목을 읽는다
             const many = pages.length > 1;
             items.push({
+              id: newId(),
               name: many ? `${isFloor ? '도면' : guess} ${pg.page}쪽` : guess,
               floor: !many && isFloor ? guess : undefined,
               lines: pg.lines,
@@ -110,28 +112,34 @@ export function SheetManager({ data }: { data: ProjectData }) {
         } else if (f.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(f.name)) {
           const { width, height } = await imageSize(f);
           const guess = guessFloorName(f.name);
-          items.push({ name: guess, floor: floorSortKey(guess) < 2000 ? guess : undefined, blob: f, mime: f.type || 'image/png', width, height });
+          items.push({ id: newId(), name: guess, floor: floorSortKey(guess) < 2000 ? guess : undefined, blob: f, mime: f.type || 'image/png', width, height });
         }
       }
       if (!items.length) return { count: 0, read: 0 };
-      const read = await readFloorNames(items, progress);
-      const taken = new Set(sheets.map((s) => s.name));
-      for (const it of items) {
-        it.name = uniqueName(it.floor ?? it.name, taken);
-        taken.add(it.name);
-      }
-      // 층 순서(지하 → 지상 → 옥상)대로 뒤에 붙인다
-      items.sort((a, b) => floorSortKey(a.name) - floorSortKey(b.name) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
+      /** 지금 아는 만큼의 이름으로, 층 순서(지하 → 지상 → 옥상)대로 */
+      const named = () => {
+        const taken = new Set(sheets.map((s) => s.name));
+        return items
+          .map((it) => {
+            const name = uniqueName(it.floor ?? it.name, taken);
+            taken.add(name);
+            return { it, name };
+          })
+          .sort((a, b) => floorSortKey(a.name) - floorSortKey(b.name) || a.name.localeCompare(b.name, 'ko', { numeric: true }));
+      };
+      // 먼저 저장하고 나서 층 이름을 읽는다 — 읽는 동안(길면 1분 넘게) 앱이 꺼져도 도면은 남게
       const base = sheets.length;
       const now = Date.now();
-      const made: { id: string; name: string }[] = [];
-      for (let k = 0; k < items.length; k++) {
-        const { name, floor, blob, mime, width, height } = items[k];
-        const sheet: Sheet = { id: newId(), projectId: project.id, order: base + k, createdAt: now + k, updatedAt: now + k, name, blob, mime, width, height };
-        await putSheet(sheet);
-        made.push({ id: sheet.id, name });
-        if (!floor) setUnsure((u) => new Set(u).add(sheet.id));
+      const first = new Map<string, string>();
+      for (const [k, { it, name }] of named().entries()) {
+        const { id, blob, mime, width, height } = it;
+        await putSheet({ id, projectId: project.id, order: base + k, createdAt: now + k, updatedAt: now + k, name, blob, mime, width, height });
+        first.set(id, name);
       }
+      const read = await readFloorNames(items, progress);
+      const made = named().map(({ it, name }) => ({ id: it.id, name }));
+      await settleSheets(project.id, made.map((m, k) => ({ ...m, from: first.get(m.id)!, order: base + k })));
+      setUnsure((u) => new Set([...u, ...items.filter((it) => !it.floor).map((it) => it.id)]));
       // 있던 층이 층 순서대로였으면 새 도면까지 함께 순서를 맞춘다. 사람이 바꾼 순서면 뒤에 붙인 채로 둔다
       keepOrder.current = !pulled && isInOrder(sheets);
       if (sheets.length && keepOrder.current) await reorderSheets(project.id, floorOrder([...sheets, ...made]));
@@ -208,7 +216,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
       return { blob: f as Blob, mime: f.type || 'image/png', width, height };
     });
     if (!next) return;
-    const n = pins.filter((p) => p.sheetId === s.id).length;
+    const n = contents(s).pins;
     if (isNoPlan(s)) {
       const ok = await confirmDialog({
         title: `「${s.name}」에 도면 그림을 넣을까요?`,
@@ -235,11 +243,21 @@ export function SheetManager({ data }: { data: ProjectData }) {
     toast('그림을 바꿨어요');
   };
 
+  /** 그 층에 든 것 — 「층 사진」 묶음은 핀으로 세지 않고 사진 수로 */
+  const contents = (s: Sheet) => {
+    const on = pins.filter((p) => p.sheetId === s.id);
+    const ids = new Set(on.map((p) => p.id));
+    const nPin = on.filter((p) => !isUnplaced(p)).length;
+    const nPhoto = data.photos.filter((p) => ids.has(p.pinId)).length;
+    const nAudio = data.audios.filter((a) => ids.has(a.pinId)).length;
+    const text = [nPhoto && `사진 ${nPhoto}장`, nPin && `${isNoPlan(s) ? '기록' : '핀'} ${nPin}개`, nAudio && `녹음 ${nAudio}개`].filter(Boolean).join(' · ');
+    return { pins: nPin, photos: nPhoto, text };
+  };
   const remove = async (s: Sheet) => {
-    const n = pins.filter((p) => p.sheetId === s.id).length;
+    const has = contents(s);
     const ok = await confirmDialog({
       title: `「${s.name}」 도면을 지울까요?`,
-      message: n ? `이 층의 핀 ${n}개와 사진·녹음도 함께 지워지고 되돌릴 수 없어요.` : '되돌릴 수 없어요.',
+      message: has.text ? `이 층의 ${has.text}도 함께 지워지고 되돌릴 수 없어요.` : '되돌릴 수 없어요.',
       confirmLabel: '도면 지우기',
       danger: true,
     });
@@ -316,7 +334,8 @@ export function SheetManager({ data }: { data: ProjectData }) {
                     </span>
                   )}
                   <span class="cap num">
-                    {isNoPlan(s) ? '도면 없는 곳' : `${s.width.toLocaleString()}×${s.height.toLocaleString()}px`} · {isNoPlan(s) ? '기록' : '핀'} {pins.filter((p) => p.sheetId === s.id).length}개
+                    {isNoPlan(s) ? '도면 없는 곳' : `${s.width.toLocaleString()}×${s.height.toLocaleString()}px`}
+                    {contents(s).text ? ` · ${contents(s).text}` : ''}
                     {locked ? ' · 사무실에서 받음' : ''}
                   </span>
                 </div>

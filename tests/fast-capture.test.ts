@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as db from '../src/lib/db';
-import { floorPinId, isUnplaced } from '../src/lib/floorPin';
+import { floorPinId, isPhoneFloorPin, isUnplaced } from '../src/lib/floorPin';
 import { nextPinNumber, renumberSheet, resolveNumberConflicts } from '../src/lib/numbering';
 import { floorPin } from '../src/lib/officePhotos';
 import { exportProjectPackage, importProjectPackage } from '../src/lib/pkg';
@@ -78,6 +78,16 @@ describe('바로 찍기: 층 사진에 저장', () => {
     await db.deleteSheet(s8);
     await expect(db.addPhotoTo({ sheetId: s8 }, photo('ph-000003'))).rejects.toThrow('층이 지워져');
     expect((await load(pid)).photos).toEqual([]);
+  });
+});
+
+describe('통째로 숨기면 안 되는 묶음', () => {
+  it('휴대폰이 계속 쓰는 묶음만. 사무실이 새로 만든 묶음이나 합치며 만든 기록은 아니다', () => {
+    const sheetId = 'sh-000001';
+    expect(isPhoneFloorPin({ id: floorPinId(sheetId), sheetId })).toBe(true);
+    expect(isPhoneFloorPin({ id: floorPinId(sheetId, 2), sheetId })).toBe(false);
+    expect(isPhoneFloorPin({ id: 'floor-pin-000009', sheetId })).toBe(false);
+    expect(isPhoneFloorPin({ id: 'pin-000009', sheetId })).toBe(false);
   });
 });
 

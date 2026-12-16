@@ -240,6 +240,25 @@ export async function reorderSheets(projectId: string, orderedIds: string[]): Pr
   emitChange(projectId);
 }
 
+/**
+ * 방금 넣은 도면에 읽은 층 이름과 순서를 한 번에 적는다. 그사이 이름이 바뀐 도면(from 과 다름)은 이름을 그대로 둔다.
+ * 다른 층은 건드리지 않는다(서버에서 받은 점검의 층은 휴대폰에서 고치지 않음).
+ */
+export async function settleSheets(projectId: string, list: readonly { id: string; from: string; name: string; order: number }[]): Promise<void> {
+  const now = Date.now();
+  await writeTx(['sheets'], async (tx) => {
+    const store = tx.objectStore('sheets');
+    for (const it of list) {
+      const s = await store.get(it.id);
+      if (!s) continue;
+      const name = s.name === it.from ? it.name : s.name;
+      if (name !== s.name || it.order !== s.order) await store.put({ ...s, name, order: it.order, updatedAt: Math.max(now, s.updatedAt + 1) });
+    }
+    await touchIn(tx, projectId, now);
+  });
+  emitChange(projectId);
+}
+
 async function addTombstoneIn(tx: WriteTx, projectId: string, kind: ItemKind, id: string, at: number): Promise<void> {
   await tx.objectStore('tombstones').put({ id, projectId, kind, deletedAt: at });
 }

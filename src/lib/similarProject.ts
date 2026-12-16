@@ -41,13 +41,14 @@ const dayOf = (iso: string): number => Date.parse(`${iso}T00:00:00Z`) / 86_400_0
 /**
  * 같은 점검일 수 있는 것: 이름이 비슷하고 점검일이 한 달 안이거나, 점검일이 같은 것.
  * (같은 건물이라도 지난해 점검은 다른 점검이다) 이름이 비슷한 것부터, 그다음 가까운 날짜부터.
+ * named = 이름이 비슷함. 아니면 점검일만 같은 것이라 화면에서 따로 보여 준다(다른 건물일 수 있음).
  */
-export function findSimilar<T extends { name: string; date: string }>(list: readonly T[], name: string, date: string): T[] {
+export function findSimilar<T extends { name: string; date: string }>(list: readonly T[], name: string, date: string): (T & { named: boolean })[] {
   const day = dayOf(date);
   return list
     .map((p) => ({ p, named: similarName(p.name, name), gap: Math.abs(dayOf(p.date) - day) }))
     .filter((x) => (x.named && !(x.gap > NEAR_DAYS)) || x.gap === 0)
     .sort((a, b) => Number(b.named) - Number(a.named) || (a.gap || 0) - (b.gap || 0))
     .slice(0, 5)
-    .map((x) => x.p);
+    .map((x) => ({ ...x.p, named: x.named }));
 }

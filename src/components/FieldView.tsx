@@ -200,6 +200,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       await putPin(pin);
       setPendingPrior(null);
       // 핀을 찍었으면 바로 카메라(핀 → 사진 → 다음 핀). 카메라를 못 쓰는 휴대폰이면 예전처럼 기록 창
+      leaveItem.current = null;
       if (canLiveCamera()) setCapture({ sheetId: sheet.id, pin });
       else setOpenPinId(pin.id);
     } catch (e) {
@@ -217,8 +218,9 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     }
   };
   /** 휴대폰 카메라 앱·앨범 열기 — 누른 그 자리에서 바로 열어야 열린다 */
-  const openPicker = (to: PhotoTarget, camera: boolean) => {
+  const openPicker = (to: PhotoTarget, camera: boolean, item: string | null = null) => {
     pickTo.current = to;
+    leaveItem.current = item;
     if (camera) {
       const s = sheets.find((x) => x.id === to.sheetId) ?? sheet;
       try {
@@ -235,6 +237,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     input.value = '';
     const to = pickTo.current;
     if (!files.length || !to) {
+      leaveItem.current = null;
       clearMark();
       return;
     }
@@ -247,10 +250,11 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       toast(errorText(err), true);
     }
   };
-  const startCapture = (sheetId: string = sheet.id) => {
+  const startCapture = (sheetId: string = sheet.id, item: string | null = null) => {
     askMotionPermission();
+    leaveItem.current = item;
     if (canLiveCamera()) setCapture({ sheetId });
-    else openPicker({ sheetId }, true);
+    else openPicker({ sheetId }, true, item);
   };
   /** 「지금 찍기」로 나가서 사진을 찍고 왔으면 그 항목은 「찍었어요」 */
   const markLeaveItem = (saved: number) => {
@@ -359,7 +363,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   // 카메라 화면과 층 화면이 바뀌어도 이 두 칸은 그대로 있어야 한다(휴대폰 카메라 앱에서 돌아온 사진을 받는 칸)
   const inputs = (
     <>
-      <input ref={camInput} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} onCancel={clearMark} data-testid="floor-camera-input" />
+      <input ref={camInput} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} onCancel={() => (clearMark(), (leaveItem.current = null))} data-testid="floor-camera-input" />
       <input ref={albumInput} type="file" accept="image/*" multiple hidden onChange={onFiles} data-testid="floor-album-input" />
     </>
   );
@@ -377,7 +381,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           if (n) toast(`사진 ${n}장 저장됨`);
         }}
         onFallback={(to) => {
-          openPicker(to, true);
+          openPicker(to, true, leaveItem.current);
           setCapture(null);
           if (to.sheetId !== sheet.id) go(`/p/${project.id}?sheet=${to.sheetId}`);
         }}
@@ -566,6 +570,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           pin={pins.find((p) => p.id === pinning.pin.id) ?? pinning.pin}
           title={`${sheet.name} · ${word} ${pinning.pin.number}`}
           doneLabel="저장하고 닫기"
+          fromPlan
           onDone={() => setPinning(null)}
         />
       )}
@@ -576,8 +581,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           prior={prior}
           currentId={sheet.id}
           onShoot={(item, sheetId) => {
-            leaveItem.current = item;
-            startCapture(sheetId);
+            startCapture(sheetId, item);
           }}
           onPrior={() => {
             setLeaving(false);

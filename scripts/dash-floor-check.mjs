@@ -342,7 +342,7 @@ await a.locator('[data-testid="floor-picker"]').waitFor();
 await a.screenshot({ path: resolve(out, '3-층-고르기-1366.png') });
 await a.locator('[data-testid="floor-picker"] button', { hasText: '지하3층' }).click();
 const ask = await a.getByRole('alertdialog').textContent();
-check('옮기기 전에 몇 장을 어디로 옮기는지 여쭘', /사진 2장을 「지하3층」으로 옮길까요/.test(ask) && /휴대폰의 화면은 바뀌지 않아요/.test(ask) && /원래 핀이나 층을 지우면 이 사진도 같이 지워져요/.test(ask), ask);
+check('옮기기 전에 몇 장을 어디로 옮기는지 여쭘', /사진 2장을 「지하3층」으로 옮길까요/.test(ask) && /휴대폰의 화면은 바뀌지 않아요/.test(ask) && /원래 핀이나 층을 지우면 이 사진이 되돌아가거나 지워져요/.test(ask), ask);
 await a.getByRole('alertdialog').getByRole('button', { name: '옮기기' }).click();
 check('옮겼다는 안내(원래 핀을 지우지 말라는 말과 함께)와 「되돌리기」', await seen(a.locator('[data-testid="moved"]', { hasText: '원래 핀을 지우지 마세요' })));
 await sleep(500);

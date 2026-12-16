@@ -1,7 +1,7 @@
 // 도면에서 층 이름 읽기(2026-12-16) 확인: 진짜 Edge 로
 //   ① 글자가 든 PDF 는 바로, 그림만 있는 PDF 는 읽어서 층 이름을 채우고 순서대로 놓는지
 //   ② 제목이 없는 쪽은 짐작하지 않고 「층 이름을 못 읽었어요」 ③ 이름을 적고 나가면 제자리로
-//   ④ 있던 층과 함께 순서를 맞추고, 같은 이름은 「1층 (2)」 ⑤ 「그만 읽고 넣기」 ⑥ 부품을 못 받아도(인터넷 없음) 도면은 들어감
+//   ④ 있던 층과 함께 순서를 맞추고, 같은 이름은 「1층 (2)」 ⑤ 「그만 읽기」, 읽는 도중 앱이 꺼져도 도면은 남음 ⑥ 부품을 못 받아도(인터넷 없음) 도면은 들어감
 //   ⑦ 도면이 바깥 주소로 나가지 않는지
 // 사용: npm run dev (다른 창, 5180) → node scripts/floor-name-check.mjs [주소] [그림 폴더] [내 PDF]
 //   [내 PDF] 를 주면 그 파일을 넣고 읽은 층 이름과 걸린 시간을 보여 준다(파일은 저장소에 넣지 않는다).
@@ -84,6 +84,8 @@ if (mine) {
 
 {
   const pid = await start();
+  // 「내 PDF」를 먼저 읽었으면 그때 받은 부품은 세지 않는다
+  await page.evaluate(() => performance.clearResourceTimings());
   await put('지하1층~옥상 도면.pdf', await makePdf(['2층', '지하1층', '옥탑층', '1층'], false));
   let n = await names(pid);
   ok('① 글자가 든 PDF: 쪽마다 층 이름, 지하부터 순서대로', same(n, ['지하1층', '1층', '2층', '옥탑층']), n.join());
@@ -129,13 +131,22 @@ let pid = await start();
   await page.getByTestId('sheet-input').setInputFiles({ name: '현장도면.pdf', mimeType: 'application/pdf', buffer: scan });
   await page.getByText('도면에서 층 이름 읽는 중').waitFor();
   await page.screenshot({ path: `${shots}/floor-2-reading.png` });
-  await page.getByRole('button', { name: '그만 읽고 넣기' }).click();
+  await page.getByRole('button', { name: '그만 읽기' }).click();
   await page.locator('.toast').filter({ hasText: /5장을 넣었어요/ }).waitFor({ timeout: 5000 });
-  ok('⑤ 「그만 읽고 넣기」: 바로 넣고 나머지는 사람이 적게', (await page.getByTestId('check-name').count()) >= 1 && (await names(pid)).length === 5);
+  ok('⑤ 「그만 읽기」: 바로 끝나고 나머지는 사람이 적게', (await page.getByTestId('check-name').count()) >= 1 && (await names(pid)).length === 5);
+  pid = await start();
+  await page.locator('.toast').first().waitFor({ state: 'detached' });
+  await page.getByTestId('sheet-input').setInputFiles({ name: '현장도면.pdf', mimeType: 'application/pdf', buffer: scan });
+  await page.getByText('도면에서 층 이름 읽는 중').waitFor();
+  await page.reload();
+  await page.getByTestId('sheet-row').first().waitFor();
+  const left = await names(pid);
+  ok('⑤ 읽는 도중 앱이 꺼져도 도면 5장이 남고 이름을 적으라고 나옴', left.length === 5 && (await page.getByTestId('check-name').count()) === 5, left.join());
 }
 {
   await ctx.route('**/ocr/**', (r) => r.abort());
-  await page.reload();
+  await page.goto('about:blank');
+  await page.goto(url);
   pid = await start();
   const ms = await put('현장도면.pdf', scan);
   const n = await names(pid);

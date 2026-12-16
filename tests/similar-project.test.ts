@@ -20,6 +20,7 @@ describe('비슷한 점검', () => {
   ];
   it('이름이 비슷하고 한 달 안, 또는 같은 날만. 지난해 점검은 뺀다', () => {
     expect(findSimilar(list, '한빛빌딩', '2026-12-15').map((p) => p.id)).toEqual(['same', 'nodate', 'near', 'day']);
+    expect(findSimilar(list, '한빛빌딩', '2026-12-15').map((p) => p.named)).toEqual([true, true, true, false]);
     expect(findSimilar(list, '새벽타워', '2026-12-20')).toEqual([]);
   });
 });

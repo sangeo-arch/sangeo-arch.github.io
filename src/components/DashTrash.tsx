@@ -5,9 +5,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { go } from '../hooks';
 import { listPath } from '../lib/classify';
+import { isPhoneFloorPin } from '../lib/floorPin';
 import { formatDate, formatDateTime } from '../lib/naming';
 import { isUnplaced } from '../lib/officePhotos';
 import { locationLabel } from '../lib/record';
+import { officeClient, sendHides } from '../lib/officeUpload';
 import { api } from '../lib/sync/api';
 import { DOC_METHODS, type ProjectListItem, type ProjectView, type ViewDoc, type ViewPhoto, type WirePin } from '../shared/sync-model';
 import { confirmDialog, runBusy, toast } from './ui';
@@ -18,10 +20,11 @@ const recordName = (p: WirePin) => (isUnplaced(p) ? locationLabel(p) || '층 사
 const KEEP = '휴지통에서 언제든 되살릴 수 있어요. 휴대폰에 있는 기록은 그대로예요.';
 
 /** 기록 하나를 휴지통으로 */
-export async function trashPin(pid: string, pin: WirePin, photos: number): Promise<boolean> {
+export async function trashPin(pid: string, pin: WirePin, photos: readonly { id: string }[]): Promise<boolean> {
+  if (isPhoneFloorPin(pin)) return trashFloorPhotos(pid, pin, photos);
   const ok = await confirmDialog({
     title: `「${recordName(pin)}」 기록을 지울까요?`,
-    message: `${photos ? `사진 ${photos}장도 함께 휴지통으로 가요. ` : ''}${KEEP}`,
+    message: `${photos.length ? `사진 ${photos.length}장도 함께 휴지통으로 가요. ` : ''}${KEEP}`,
     confirmLabel: '휴지통으로',
     danger: true,
   });
@@ -29,6 +32,57 @@ export async function trashPin(pid: string, pin: WirePin, photos: number): Promi
   const done = await runBusy('지우는 중', () => api.hide(pid, [{ kind: 'pin', id: pin.id, hidden: true }]));
   if (done) toast('휴지통으로 옮겼어요. 화면 아래 「휴지통」에서 되살릴 수 있어요.');
   return !!done;
+}
+
+/**
+ * 「층 사진」 묶음은 묶음째 숨기지 않고 지금 있는 사진만 한 장씩 숨긴다 — 휴대폰은 앞으로 찍는 사진도 같은 묶음에 넣으므로,
+ * 묶음을 숨기면 그 뒤에 올라온 사진까지 안 보인다(2026-12-16 검토).
+ */
+async function trashFloorPhotos(pid: string, pin: WirePin, photos: readonly { id: string }[]): Promise<boolean> {
+  if (!photos.length) {
+    toast('지울 사진이 없어요.');
+    return false;
+  }
+  const ok = await confirmDialog({
+    title: `「${recordName(pin)}」 ${photos.length}장을 지울까요?`,
+    message: `지금 있는 사진만 휴지통으로 가요. 앞으로 이 층에서 찍는 사진은 그대로 보여요. ${KEEP}`,
+    confirmLabel: '휴지통으로',
+    danger: true,
+  });
+  if (!ok) return false;
+  const done = await runBusy('지우는 중', async () => (await sendHides(pid, photos.map((p) => ({ kind: 'photo' as const, id: p.id, hidden: true })), officeClient), true));
+  if (done) toast('휴지통으로 옮겼어요. 화면 아래 「휴지통」에서 되살릴 수 있어요.');
+  return !!done;
+}
+
+/**
+ * 휴대폰에서 지운 층인데 빈 「층 사진」 묶음이 남아 목록에 보이는 것을 뺀다. 서버는 지운 층이라도 묶음이 살아 있으면 보여 준다
+ * (다른 휴대폰이 찍은 사진을 숨기지 않으려고 묶음에는 지운 기록을 남기지 않기 때문).
+ * 휴대폰에 아직 있는 층이면 묶음을 숨겨도 목록에 남는다 → 그때는 바로 되돌린다(숨겨 두면 앞으로 찍는 사진이 안 보인다).
+ */
+export async function dropEmptyFloor(pid: string, sheet: { id: string; name: string }, view: ProjectView): Promise<boolean> {
+  const ids = view.pins.filter((p) => p.sheetId === sheet.id && isUnplaced(p)).map((p) => p.id);
+  const ok = await confirmDialog({
+    title: `「${sheet.name}」 층을 목록에서 뺄까요?`,
+    message: '휴대폰에서 이미 지운 층만 빠져요. 휴대폰에 아직 있는 층은 그대로 남아요.',
+    confirmLabel: '목록에서 빼기',
+  });
+  if (!ok) return false;
+  const set = (hidden: boolean) => sendHides(pid, ids.map((id) => ({ kind: 'pin' as const, id, hidden })), officeClient);
+  const gone = await runBusy('확인하는 중', async () => {
+    let left = true;
+    try {
+      await set(true);
+      const now = (await api.get(pid)).view;
+      left = now.sheets.some((s) => s.id === sheet.id) || now.photos.length < view.photos.length;
+    } finally {
+      if (left) await set(false);
+    }
+    return left ? 'kept' : 'gone';
+  });
+  if (gone === 'kept') toast('휴대폰에 아직 있는 층이라 그대로 두었어요.');
+  if (gone === 'gone') toast('목록에서 뺐어요.');
+  return !!gone;
 }
 
 /** 사진 한 장을 휴지통으로 */
@@ -49,6 +103,17 @@ export async function trashDoc(pid: string, doc: ViewDoc): Promise<boolean> {
   return !!done;
 }
 
+/** 층 사진을 한꺼번에 지운 것은 한 줄로(서버가 같은 시각을 적는다). 한 장씩 지운 사진은 한 줄씩 */
+function photoRows<T extends { id: string; pinId: string; hiddenAt: number }>(photos: readonly T[], pinOf: ReadonlyMap<string, WirePin>): T[][] {
+  const rows = new Map<string, T[]>();
+  for (const p of photos) {
+    const pin = pinOf.get(p.pinId);
+    const key = pin && isUnplaced(pin) ? `${p.pinId}@${p.hiddenAt}` : p.id;
+    rows.set(key, [...(rows.get(key) ?? []), p]);
+  }
+  return [...rows.values()];
+}
+
 /** 점검 화면 맨 아래: 휴지통(이 점검 안) + 이 점검 지우기 */
 export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName: Map<string, string>; onChanged(): void }) {
   const { pid, view } = props;
@@ -57,8 +122,8 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
   const docs = view.trash?.docs ?? [];
   const pinOf = new Map(view.pins.map((p) => [p.id, p]));
 
-  const restore = async (kind: 'pin' | 'photo' | 'doc', id: string) => {
-    const done = await runBusy('되살리는 중', () => api.hide(pid, [{ kind, id, hidden: false }]));
+  const restore = async (kind: 'pin' | 'photo' | 'doc', ...ids: string[]) => {
+    const done = await runBusy('되살리는 중', async () => (await sendHides(pid, ids.map((id) => ({ kind, id, hidden: false })), officeClient), true));
     if (!done) return;
     toast('되살렸어요.');
     props.onChanged();
@@ -103,15 +168,16 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
                 </button>
               </li>
             ))}
-            {photos.map((p) => {
+            {photoRows(photos, pinOf).map((list) => {
+              const p = list[0];
               const pin = pinOf.get(p.pinId);
               return (
-                <li key={p.id} class="dash-trash-row">
+                <li key={p.id} class="dash-trash-row" data-testid="trash-photos">
                   <span>
-                    사진 · {pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${recordName(pin)}` : ''}
+                    사진{list.length > 1 ? ` ${list.length}장` : ''} · {pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${recordName(pin)}` : ''}
                     <span class="cap"> · {formatDateTime(p.hiddenAt)} 지움</span>
                   </span>
-                  <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore('photo', p.id)}>
+                  <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore('photo', ...list.map((x) => x.id))}>
                     되살리기
                   </button>
                 </li>

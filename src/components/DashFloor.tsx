@@ -12,6 +12,7 @@ import { tagCode, type ProjectView } from '../shared/sync-model';
 import { AudioPlay, BigPhoto, FloorPicker, friendly, receivePhotos, toPlace, usePlanImages, type AnyFloor, type PlanImage } from './DashParts';
 import { ImportPanel } from './DashImport';
 import { MergePanel } from './DashMerge';
+import { dropEmptyFloor } from './DashTrash';
 import { PlanViewer } from './PlanViewer';
 import { SuggestTags } from './SuggestTags';
 import { patchTags, thumbFile, ukey, type UrlMap } from './dashUtil';
@@ -91,7 +92,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
     if (!n) return toast(`고른 사진은 이미 「${to.name}」에 있어요.`);
     const ok = await confirmDialog({
       title: `사진 ${n}장을 「${to.name}」${toPlace(to.name).slice(to.name.length)} 옮길까요?`,
-      message: `${from.map((x) => `${x.name} ${x.n}장`).join(', ')}을 옮겨요. 핀과 메모는 원래 자리에 남아요. 찍은 휴대폰의 화면은 바뀌지 않아요. 옮긴 뒤 그 휴대폰에서 원래 핀이나 층을 지우면 이 사진도 같이 지워져요. 지우지 않게 알려 주세요.`,
+      message: `${from.map((x) => `${x.name} ${x.n}장`).join(', ')}을 옮겨요. 핀과 메모는 원래 자리에 남아요. 찍은 휴대폰의 화면은 바뀌지 않아요. 옮긴 뒤 그 휴대폰에서 원래 핀이나 층을 지우면 이 사진이 되돌아가거나 지워져요. 지우지 않게 알려 주세요.`,
       confirmLabel: '옮기기',
     });
     if (!ok) return;
@@ -156,7 +157,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
         <div class="box dash-moved" role="status" data-testid="moved" ref={movedRef}>
           {went > 0 && (
             <p>
-              사진 {went}장을 「{moved.to.name}」{toPlace(moved.to.name).slice(moved.to.name.length)} 옮겼어요. <strong>휴대폰에서 원래 핀을 지우지 마세요.</strong> 옮긴 사진도 같이 지워져요.
+              사진 {went}장을 「{moved.to.name}」{toPlace(moved.to.name).slice(moved.to.name.length)} 옮겼어요. <strong>휴대폰에서 원래 핀을 지우지 마세요.</strong> 옮긴 사진이 되돌아가거나 지워져요.
             </p>
           )}
           {back > 0 && <p style="color:var(--danger)">사진 {back}장은 「{moved.to.name}」에 없어요. 다시 골라 옮겨 주세요.</p>}
@@ -222,6 +223,12 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
               />
             ))}
             {floor.photos.length === 0 && <p class="empty">이 층에는 사진이 없어요.</p>}
+            {/* 휴대폰에서 지운 층인데 빈 「층 사진」 묶음 때문에 남아 있을 수 있는 것 */}
+            {floor.groups.length > 0 && floor.groups.every((g) => !g.placed && !hasContent(g)) && (
+              <button class="link" type="button" data-testid="drop-floor" onClick={async () => (await dropEmptyFloor(pid, floor.sheet, view)) && props.onChanged()}>
+                휴대폰에서 지운 층이면 목록에서 빼기
+              </button>
+            )}
           </section>
         </div>
       )}

@@ -95,18 +95,28 @@ interface RenderOpts {
   withText?: boolean;
 }
 
-/** 같은 높이에 놓인 글자 조각을 왼쪽부터 이어 한 줄로 */
-export function joinTextLines(items: readonly { str: string; transform: number[]; height: number }[]): string[] {
-  const rows: { y: number; h: number; parts: { x: number; s: string }[] }[] = [];
+/** 같은 높이에 놓인 글자 조각을 왼쪽부터 이어 한 줄로. 멀리 떨어진 글자는 다른 줄로 본다(나란히 놓인 두 도면의 제목) */
+export function joinTextLines(items: readonly { str: string; transform: number[]; height: number; width?: number }[]): string[] {
+  const rows: { y: number; h: number; parts: { x: number; end: number; s: string }[] }[] = [];
   for (const it of items) {
     if (!it.str.trim()) continue;
     const [, , , , x, y] = it.transform;
     const h = it.height || Math.hypot(it.transform[2], it.transform[3]) || 1;
     const row = rows.find((r) => Math.abs(r.y - y) < Math.min(r.h, h) * 0.5);
-    if (row) row.parts.push({ x, s: it.str });
-    else rows.push({ y, h, parts: [{ x, s: it.str }] });
+    const part = { x, end: x + (it.width || it.str.length * h), s: it.str };
+    if (row) row.parts.push(part);
+    else rows.push({ y, h, parts: [part] });
   }
-  return rows.map((r) => r.parts.sort((a, b) => a.x - b.x).map((p) => p.s).join(' '));
+  return rows.flatMap((r) => {
+    const lines: string[] = [];
+    let end = Infinity;
+    for (const p of r.parts.sort((a, b) => a.x - b.x)) {
+      if (lines.length && p.x - end < r.h * 5) lines[lines.length - 1] += ` ${p.s}`;
+      else lines.push(p.s);
+      end = p.end;
+    }
+    return lines;
+  });
 }
 
 async function renderPdf(file: Blob, o: RenderOpts, onProgress?: (done: number, total: number) => void): Promise<{ pages: RenderedPage[]; total: number }> {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { floorFromLines, needsFloorName, uniqueName } from '../src/lib/floorTitle';
+import { joinTextLines } from '../src/lib/images';
 import { floorSortKey } from '../src/lib/naming';
 
 describe('도면 제목에서 층 이름', () => {
@@ -22,6 +23,11 @@ describe('도면 제목에서 층 이름', () => {
     [['2ND FLOOR PLAN'], '2층'],
     [['B1 FLOOR PLAN'], '지하1층'],
     [['B2F 평면도'], '지하2층'],
+    [['3F 평면도'], '3층'],
+    [['A-101   1층 평면도'], '1층'],
+    [['1/100 2층 평면도'], '2층'],
+    [['배치도 · 1층 평면도'], '1층'],
+    [['1-2층 평면도'], '1~2층'],
   ])('%j → %s', (lines, want) => expect(floorFromLines(lines as string[])).toBe(want));
 
   it('앞 글자가 잘린 제목은 지상층으로 바꾸어 읽지 않는다', () => {
@@ -39,6 +45,35 @@ describe('도면 제목에서 층 이름', () => {
     expect(floorFromLines(['배치도', '확대 평면도'])).toBeNull();
     expect(floorFromLines(['평면도(원도면 캐드화)'])).toBeNull();
     expect(floorFromLines([])).toBeNull();
+  });
+  it.each([
+    '지하1·2층 평면도',
+    '지하1/2층 평면도',
+    '2·3층 평면도',
+    '1, 2층 평면도',
+    '1 2층 평면도',
+    '지하 1 2층 평면도',
+    'B1, 1F 평면도',
+    'B1·B2 평면도',
+    '지하1층, 지상1층 평면도',
+    '지하1층 및 1층 평면도',
+    '지하1층~지상1층 평면도',
+    '1~3층, 5층 평면도',
+    '2층 평면도, 3층 평면도',
+    '5층 및 옥상 평면도',
+    '옥탑층 지붕 평면도',
+    '1ST & 2ND FLOOR PLAN',
+    '지하-1층 평면도',
+    '지하.1층 평면도',
+    '101-2층동 3 1층 평면도',
+    '지히1층, 2층 평면도',
+  ])('여러 층이거나 흐린 제목은 비워 둔다: %s', (line) => expect(floorFromLines([line])).toBeNull());
+  it('나란히 놓인 두 도면의 제목은 이어 붙이지 않는다', () => {
+    const at = (str: string, x: number, width: number) => ({ str, transform: [10, 0, 0, 10, x, 50], height: 10, width });
+    expect(joinTextLines([at('지하', 0, 20), at('1층', 22, 15), at('평면도', 60, 30)])).toEqual(['지하 1층 평면도']);
+    const two = joinTextLines([at('2층 평면도', 100, 50), at('3층 평면도', 600, 50)]);
+    expect(two).toEqual(['2층 평면도', '3층 평면도']);
+    expect(floorFromLines(two)).toBeNull();
   });
   it('겹치는 이름과 아직 못 정한 이름', () => {
     expect(uniqueName('1층', new Set())).toBe('1층');

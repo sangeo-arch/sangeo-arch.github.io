@@ -16,7 +16,10 @@ import { MemoBox, useMemoBox } from './MemoBox';
 import { PlanViewer } from './PlanViewer';
 import { errorText, toast } from './ui';
 
-type Cover = { kind: 'floors' } | { kind: 'place'; photo: Pick<Shot, 'id' | 'to'> } | { kind: 'class'; pin: Pin };
+const STEP_GUARD_MS = 700;
+const OPEN_GUARD_MS = 350;
+
+type Cover = { kind: 'floors' } | { kind: 'place'; photo: Pick<Shot, 'id' | 'to'> } | { kind: 'class'; pin: Pin; fromPlan?: boolean };
 
 /** 「핀 3」, 도면 없는 곳이면 「기록 3」 */
 export const pinWord = (sheet: Pick<Sheet, 'kind'> | undefined): string => (sheet && isNoPlan(sheet) ? '기록' : '핀');
@@ -41,18 +44,33 @@ export function FastCapture(props: {
   const busy = useRef(false);
   const classBack = useRef<() => void>(() => {});
 
-  const sheet = sheets.find((s) => s.id === sheetId) ?? sheets[0];
+  const found = sheets.find((s) => s.id === sheetId);
+  // 찍던 층이 다른 화면에서 지워졌으면 다른 층에 조용히 넣지 않고 층부터 고르게 한다
+  const sheet = found ?? sheets[0];
   const pin = into ? (pins.find((p) => p.id === into.id) ?? into) : null;
-  const target: PhotoTarget = { sheetId: sheet?.id ?? sheetId, pinId: pin ? pin.id : null };
+  const target: PhotoTarget = { sheetId, pinId: pin ? pin.id : null };
   const next = sheet ? nextFloor(sheets, sheet.id, dir) : null;
   const sheetOf = (id: string) => sheets.find((s) => s.id === id);
   const label = (p: Pin) => `${pinWord(sheetOf(p.sheetId))} ${p.number}`;
 
+  /** 같은 단추가 바로 그다음 층으로 바뀌므로, 빨리 두 번 누르면 한 층을 건너뛴다 → 잠깐 쉬었다 받는다 */
+  const changedAt = useRef(-Infinity);
+  const stepFloor = (id: string, d: Direction) => {
+    if (performance.now() - changedAt.current < STEP_GUARD_MS) return;
+    changedAt.current = performance.now();
+    changeFloor(id, d);
+  };
   const changeFloor = (id: string, d?: Direction) => {
     setDir(d ?? directionAfter(sheets, sheet.id, id, dir));
     setSheetId(id);
     setInto(null);
     setCover(null);
+  };
+
+  // 카메라를 닫지 않는다(아직 저장 못 한 사진이 카메라에 남아 있을 수 있다)
+  const leaveLost = () => {
+    changeFloor(sheet.id);
+    toast(`「${sheet.name}」부터 찍어요`);
   };
 
   const attachPhoto = async (photoId: string, job: () => Promise<Pin | undefined>): Promise<Pin | undefined> => {
@@ -76,7 +94,7 @@ export function FastCapture(props: {
   };
   const place = async (photoId: string, x: number, y: number) => {
     const p = await attachPhoto(photoId, () => pinPhoto(photoId, { x, y }));
-    if (p) setCover({ kind: 'class', pin: p });
+    if (p) setCover({ kind: 'class', pin: p, fromPlan: true });
   };
   const placeInto = async (photoId: string, pinId: string) => {
     const p = await attachPhoto(photoId, () => putPhotoInPin(photoId, pinId));
@@ -110,12 +128,12 @@ export function FastCapture(props: {
       onPinLast={pinLast}
       pinLabel={(to) => (pinWord(sheetOf(to.sheetId)) === '기록' ? '이 사진 기록' : '이 사진에 핀')}
       lastNote={(id) => placed[id] ?? null}
-      onCoverBack={() => (cover?.kind === 'class' ? classBack.current() : setCover(null))}
+      onCoverBack={() => (!found ? leaveLost() : cover?.kind === 'class' ? classBack.current() : setCover(null))}
       side={
         sheets.length > 1 ? (
           <>
             {next && (
-              <button class="cam-btn" type="button" data-testid="cam-next-floor" onClick={() => changeFloor(next.sheet.id, next.dir)}>
+              <button class="cam-btn" type="button" data-testid="cam-next-floor" onClick={() => stepFloor(next.sheet.id, next.dir)}>
                 <span aria-hidden="true">{next.dir === 'down' ? '▼' : '▲'}</span> {next.sheet.name}
               </button>
             )}
@@ -126,7 +144,9 @@ export function FastCapture(props: {
         ) : undefined
       }
       cover={
-        cover?.kind === 'floors' ? (
+        !found ? (
+          <FloorCover data={props.data} currentId="" title="찍던 층이 지워졌어요. 층을 골라 주세요" onPick={(id) => changeFloor(id)} onBack={leaveLost} />
+        ) : cover?.kind === 'floors' ? (
           <FloorCover data={props.data} currentId={sheet.id} onPick={(id) => changeFloor(id)} onBack={() => setCover(null)} />
         ) : cover?.kind === 'place' && coverSheet ? (
           <PlaceCover
@@ -141,6 +161,7 @@ export function FastCapture(props: {
           <ClassCover
             key={coverPin.id}
             pin={coverPin}
+            fromPlan={cover?.kind === 'class' && cover.fromPlan}
             title={`${sheetOf(coverPin.sheetId)?.name ?? ''} · ${label(coverPin)}`}
             registerBack={(fn) => {
               classBack.current = fn;
@@ -254,6 +275,8 @@ export function ClassCover(props: {
   title: string;
   /** 주 단추 이름(카메라가 아닌 곳에서 열면 「저장하고 닫기」) */
   doneLabel?: string;
+  /** 도면을 눌러서 떴다 → 뜬 직후의 누름(빠른 두 번째 누름)은 받지 않는다 */
+  fromPlan?: boolean;
   registerBack?(fn: () => void): void;
   onDone(): void;
   onMore?(): void;
@@ -278,12 +301,18 @@ export function ClassCover(props: {
     }
   };
   const back = () => void leave(props.onDone);
+  const openedAt = useRef(performance.now());
+  const ignoreEarly = (e: Event) => {
+    if (!props.fromPlan || performance.now() - openedAt.current > OPEN_GUARD_MS) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   // 중괄호 필요: 되돌려 준 함수가 있으면 정리 함수로 불려 저절로 나가 버린다
   useEffect(() => {
     props.registerBack?.(back);
   });
   return (
-    <div class="cam-cover" role="dialog" aria-modal="true" aria-label="분류 고르기">
+    <div class="cam-cover" role="dialog" aria-modal="true" aria-label="분류 고르기" onClickCapture={ignoreEarly}>
       <div class="topbar">
         <button class="back" type="button" onClick={back} disabled={leaving}>
           ‹ 뒤로

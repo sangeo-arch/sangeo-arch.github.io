@@ -15,6 +15,12 @@ export const isUnplaced = (pin: { id: string }): boolean => pin.id.startsWith(FL
 /** 층 사진 기록 id. 사무실 휴지통에 간 기록이 있으면 n 을 올려 새로 만든다(되살리면 지운 사진까지 돌아오므로 다시 쓰지 않음) */
 export const floorPinId = (sheetId: string, n = 1): string => `${FLOOR_PIN}${n > 1 ? `${n}-` : ''}${sheetId.slice(-54)}`;
 
+/**
+ * 휴대폰이 계속 사진을 넣는 바로 그 묶음인지. 사무실에서 합치며 만든 자리 없는 기록(글·녹음이 들 수 있음)과 다르다 —
+ * 이 묶음만 통째로 숨기면 안 된다(뒤에 찍은 사진까지 안 보임)
+ */
+export const isPhoneFloorPin = (pin: Pick<Pin, 'id' | 'sheetId'>): boolean => pin.id === floorPinId(pin.sheetId);
+
 /** 이 층에서 가장 큰 핀 번호(층 사진 묶음은 번호가 없는 것으로 본다) */
 export const maxPinNumber = (pins: readonly Pick<Pin, 'id' | 'sheetId' | 'number'>[], sheetId: string): number =>
   pins.reduce((m, p) => (p.sheetId === sheetId && !isUnplaced(p) && p.number > m ? p.number : m), 0);

@@ -121,11 +121,14 @@ const OCR_FILES: Record<string, string> = {
   'tesseract-core-lstm.wasm.js': 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',
   'kor.traineddata.gz': 'node_modules/@tesseract.js-data/kor/4.0.0_best_int/kor.traineddata.gz',
 };
+/** 부품 판을 폴더 이름에 넣는다 — 한 번 받은 파일은 계속 저장해 쓰므로, 판을 올리면 주소도 바뀌어야 새로 받는다 */
+const versionOf = (pkg: string): string => JSON.parse(readFileSync(resolve(`node_modules/${pkg}/package.json`), 'utf8')).version;
+const ocrDir = () => `ocr/${versionOf('tesseract.js')}-${versionOf('@tesseract.js-data/kor')}`;
 function ocrAssets(): Plugin {
   return {
     name: 'inspection-ocr-assets',
     configureServer(server) {
-      server.middlewares.use('/ocr', (req, res, next) => {
+      server.middlewares.use(`/${ocrDir()}`, (req, res, next) => {
         const file = OCR_FILES[(req.url ?? '').split('?')[0].replace(/^\/+/, '')];
         if (!file) return next();
         res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'application/octet-stream');
@@ -133,7 +136,7 @@ function ocrAssets(): Plugin {
       });
     },
     generateBundle() {
-      for (const [name, file] of Object.entries(OCR_FILES)) this.emitFile({ type: 'asset', fileName: `ocr/${name}`, source: readFileSync(resolve(file)) });
+      for (const [name, file] of Object.entries(OCR_FILES)) this.emitFile({ type: 'asset', fileName: `${ocrDir()}/${name}`, source: readFileSync(resolve(file)) });
     },
   };
 }
@@ -259,7 +262,7 @@ export default defineConfig(({ mode }) => {
   const sync = syncProfile(mode);
   return {
     base: './',
-    define: { __SYNC_CONFIG__: JSON.stringify(sync) },
+    define: { __SYNC_CONFIG__: JSON.stringify(sync), __OCR_DIR__: JSON.stringify(ocrDir()) },
     plugins: [preact(), contentSecurityPolicy(sync), pdfjsAssets(), ocrAssets(), serviceWorker(), devSaveEndpoint()],
     build: {
       target: 'es2020',

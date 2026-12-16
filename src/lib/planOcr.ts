@@ -7,7 +7,7 @@ import type { Worker as OcrWorker } from 'tesseract.js';
 import { floorsInLines } from './floorTitle';
 import { loadImage } from './images';
 
-const ocrBase = () => new URL('./ocr', document.baseURI).href;
+const ocrBase = () => new URL(`./${__OCR_DIR__}`, document.baseURI).href;
 const LOAD_MS = 30_000;
 const PAGE_MS = 25_000;
 /** 이 크기로 줄여 읽는다(긴 변). 3,000px 보다 빠르고 정확도는 같았다(인쇄된 도면 11쪽 시험) */

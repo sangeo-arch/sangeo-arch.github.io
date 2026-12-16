@@ -347,9 +347,11 @@ interface Similar {
   here: boolean;
   photos?: number;
 }
+/** named = 이름까지 비슷함(아니면 점검일만 같음) */
+type Found = Similar & { named: boolean };
 const ASK_SERVER_MS = 6000;
 /** 이 휴대폰과 서버(들어가 있고 인터넷이 될 때)에서 비슷한 점검을 찾는다. asked = 서버까지 봤는지 */
-async function lookForSimilar(name: string, date: string): Promise<{ found: Similar[]; asked: boolean }> {
+async function lookForSimilar(name: string, date: string): Promise<{ found: Found[]; asked: boolean }> {
   const here: Similar[] = (await listProjects()).map((p) => ({ id: p.id, name: p.name, date: p.date, here: true }));
   let there: Similar[] = [];
   let asked = !SYNC || !isLoggedIn();
@@ -389,18 +391,18 @@ function CreateSheet(props: { onClose(): void }) {
     }
   };
   const busy = useRef(false);
-  const [similar, setSimilar] = useState<Similar[] | null>(null);
+  const [similar, setSimilar] = useState<Found[] | null>(null);
   const create = async () => {
     const p = await createProject(name, date || todayIso());
     props.onClose();
     go(`/p/${p.id}/sheets`);
   };
-  if (similar)
-    return (
-      <BottomSheet title="이 점검인가요?" onClose={props.onClose} closeLabel="그만두기">
-        <p class="small muted" style="margin-top:0">비슷한 점검이 이미 있어요. 같은 건물이면 눌러서 그 점검에 이어 찍어 주세요.</p>
-        <ul class="list" data-testid="similar-list">
-          {similar.map((s) => (
+  const rows = (list: Found[], testId: string, lead: string) =>
+    list.length > 0 && (
+      <>
+        <p class="small muted" style="margin:0">{lead}</p>
+        <ul class="list" data-testid={testId} style="margin-bottom:16px">
+          {list.map((s) => (
             <li key={s.id}>
               <button
                 class="row-btn"
@@ -425,6 +427,21 @@ function CreateSheet(props: { onClose(): void }) {
             </li>
           ))}
         </ul>
+      </>
+    );
+  if (similar)
+    return (
+      <BottomSheet title="이 점검인가요?" onClose={props.onClose} closeLabel="그만두기">
+        {rows(
+          similar.filter((s) => s.named),
+          'similar-list',
+          '비슷한 점검이 이미 있어요. 같은 건물이면 눌러서 그 점검에 이어 찍어 주세요.',
+        )}
+        {rows(
+          similar.filter((s) => !s.named),
+          'same-day-list',
+          '이름은 다르지만 점검일이 같은 점검이에요. 같은 건물일 때만 누르세요.',
+        )}
         <button
           class="btn btn-secondary btn-block"
           type="button"

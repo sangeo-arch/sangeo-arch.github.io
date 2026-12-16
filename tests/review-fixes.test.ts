@@ -102,8 +102,10 @@ describe('검토 지적 고침', () => {
     const { blob } = await exportProjectPackage(p.id);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     // 사진 내용(42가 길게 이어진 곳) 한가운데 한 바이트를 바꾼다
+    // (100바이트가 모두 42인지 본다 — 양 끝만 보면 파일에 적힌 시각이 우연히 42일 때 사진이 아닌 곳을 바꿔, 가끔 떨어졌다)
+    const run = new Uint8Array(100).fill(42).join();
     let i = bytes.length - 1;
-    for (let k = 0; k < bytes.length - 100; k++) if (bytes[k] === 42 && bytes[k + 99] === 42) { i = k + 50; break; }
+    for (let k = 0; k < bytes.length - 100; k++) if (bytes[k] === 42 && bytes.subarray(k, k + 100).join() === run) { i = k + 50; break; }
     bytes[i] = 43;
     fresh();
     await expect(importProjectPackage(new Blob([bytes]))).rejects.toThrow(/깨졌어요/);
