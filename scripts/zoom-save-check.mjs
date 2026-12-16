@@ -167,6 +167,8 @@ const layout = (page, sel) =>
   await page.locator('[data-testid="pin-save"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${outDir}/4-record-bottom.png` });
   await page.locator('[data-testid="pin-save"]').click();
+  // 저장은 잠깐 걸린다 — 앞 알림(「사진 2장 저장됨」)이 아니라 새 알림을 기다린다
+  await page.locator('.toast', { hasText: '기록 1번 저장됨' }).first().waitFor({ timeout: 5000 }).catch(() => {});
   const toast = await page.locator('.toast').first().textContent({ timeout: 5000 }).catch(() => '');
   ok('④ 「저장하고 닫기」 → 창이 닫히고 「기록 1번 저장됨 — 사진 2장 · 정문」', toast === '기록 1번 저장됨 — 사진 2장 · 정문' && !(await page.locator('.sheet-panel').count()), toast);
   await page.context().close();
