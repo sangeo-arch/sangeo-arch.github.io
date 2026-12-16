@@ -127,12 +127,12 @@ describe('파일 형식 2', () => {
     expect(d.sheets[0].kind).toBeUndefined();
   });
 
-  it('더 새 판(형식 4) 파일은 열지 않고 알려 준다', async () => {
+  it('더 새 판(형식 5) 파일은 열지 않고 알려 준다', async () => {
     const p = await db.createProject('한빛빌딩', '2026-12-09');
     const { blob } = await exportProjectPackage(p.id);
     const entries = await readZip(blob);
     const manifest = JSON.parse(await (await entries.get('inspection.json')!.blob()).text());
-    manifest.version = 4;
+    manifest.version = 5;
     const files = await Promise.all([...entries.values()].map(async (e) => ({ path: e.path, data: e.path === 'inspection.json' ? new Blob([JSON.stringify(manifest)]) : await e.blob() })));
     fresh();
     await expect(importProjectPackage(await buildStoredZip(files))).rejects.toThrow(/더 새 버전/);

@@ -193,7 +193,7 @@ describe('「PC로 보낼 파일」 형식 3 — 지난번 지적', () => {
   }
 
   it('지난번 지적을 쓴 파일은 형식 3, 안 쓴 파일은 낮은 형식 그대로. 가져오면 지난번 지적이 남는다', async () => {
-    expect(PACKAGE_VERSION).toBe(3);
+    expect(PACKAGE_VERSION).toBe(4);
     const prior = { id: 'prior-0001-aa', tags: [tag('3.2.2')], text: '정화조 청소 기록 없음' };
     const p = await seedPin(prior);
     const { blob } = await exportProjectPackage(p.id);

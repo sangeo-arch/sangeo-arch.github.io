@@ -2,7 +2,8 @@
  * 보고서용 자료 정리 — 층·핀 순서, 사진·녹음 파일 이름, 표(CSV·복사용 HTML).
  * 화면·캔버스와 무관한 순수 함수만 둔다.
  */
-import { audioFileName, cleanForFileName, extFromMime, formatDateTime, makeUniquePaths, photoFileName } from './naming';
+import { isUnplaced } from './floorPin';
+import { audioFileName, cleanForFileName, extFromMime, formatDateTime, makeUniquePaths, padNumber, photoFileName } from './naming';
 import { isNoPlan, type AudioNote, type Photo, type Pin, type ProjectData, type Sheet } from './types';
 import { fileLocation, filledMeasures, formatMeasure, locationLabel, methodLabel, recordText } from './record';
 
@@ -49,18 +50,22 @@ export function buildReport(data: ProjectData): ReportSheet[] {
   for (const sheet of sheets) {
     const floor = cleanForFileName(sheet.name, 12) || '도면';
     const rows: ReportRow[] = [];
-    const pins = data.pins.filter((p) => p.sheetId === sheet.id).sort((a, b) => a.number - b.number);
+    const pins = data.pins.filter((p) => p.sheetId === sheet.id).sort((a, b) => Number(isUnplaced(a)) - Number(isUnplaced(b)) || a.number - b.number);
     for (const pin of pins) {
+      // 「층 사진」(도면에 자리가 없는 사진): 번호 없이 맨 뒤에, 파일 이름은 사무실 화면과 같은 「8층_001.jpg」
+      const loose = isUnplaced(pin);
       const photos = (photosByPin.get(pin.id) ?? [])
         .sort((a, b) => a.createdAt - b.createdAt)
         .map((photo, i): ReportPhoto => {
-          const fileName = photoFileName(sheet.name, pin.number, fileLocation(pin), i + 1, extFromMime(photo.mime, photo.origName));
+          const ext = extFromMime(photo.mime, photo.origName);
+          const fileName = loose ? `${floor}_${padNumber(i + 1, 3)}.${ext}` : photoFileName(sheet.name, pin.number, fileLocation(pin), i + 1, ext);
           return { photo, fileName, path: `사진/${floor}/${fileName}` };
         });
       const audios = (audiosByPin.get(pin.id) ?? [])
         .sort((a, b) => a.createdAt - b.createdAt)
         .map((audio, i): ReportAudio => {
-          const fileName = audioFileName(sheet.name, pin.number, fileLocation(pin), i + 1, extFromMime(audio.mime));
+          const ext = extFromMime(audio.mime);
+          const fileName = loose ? `${floor}_녹음${i + 1}.${ext}` : audioFileName(sheet.name, pin.number, fileLocation(pin), i + 1, ext);
           return { audio, fileName, path: `녹음/${floor}/${fileName}` };
         });
       for (const item of [...photos, ...audios]) {
@@ -74,7 +79,8 @@ export function buildReport(data: ProjectData): ReportSheet[] {
           },
         });
       }
-      rows.push({ sheet, pin, photos, audios });
+      if (loose && !photos.length && !audios.length) continue;
+      rows.push(loose ? { sheet, pin, photos, audios, label: '', unplaced: true } : { sheet, pin, photos, audios });
     }
     const rs: ReportSheet = { sheet, rows, planPath: `평면도/${floor}_핀평면도.png` };
     pathSlots.push({
@@ -156,12 +162,12 @@ export function buildCopyTable(sheets: ReportSheet[], onlySheetId?: string): { h
   const head = COPY_HEADERS.map((h) => `<th style="${cell};background:#e8e8e8">${esc(h)}</th>`).join('');
   const body = rows
     .map((r) => {
-      const vals = [r.sheet.name, String(r.pin.number), locationLabel(r.pin), recordText(r.pin), r.photos.map((p) => p.fileName).join('\n')];
+      const vals = [r.sheet.name, rowNumber(r), locationLabel(r.pin) || (r.unplaced ? '층 사진' : ''), recordText(r.pin), r.photos.map((p) => p.fileName).join('\n')];
       return `<tr>${vals.map((v) => `<td style="${cell}">${esc(v).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`;
     })
     .join('');
   const html = `<table style="border-collapse:collapse;font-family:'맑은 고딕',sans-serif;font-size:10pt"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
   const tsvCell = (v: string) => v.replace(/[\t\r\n]+/g, ' ');
-  const text = [COPY_HEADERS.join('\t'), ...rows.map((r) => [r.sheet.name, String(r.pin.number), locationLabel(r.pin), recordText(r.pin), r.photos.map((p) => p.fileName).join(', ')].map(tsvCell).join('\t'))].join('\n');
+  const text = [COPY_HEADERS.join('\t'), ...rows.map((r) => [r.sheet.name, rowNumber(r), locationLabel(r.pin) || (r.unplaced ? '층 사진' : ''), recordText(r.pin), r.photos.map((p) => p.fileName).join(', ')].map(tsvCell).join('\t'))].join('\n');
   return { html, text };
 }

@@ -19,21 +19,15 @@ import {
   type WireProject,
   type WireSheet,
 } from '../shared/sync-model';
+import { FLOOR_PIN, floorPinId, isUnplaced } from './floorPin';
 import { cleanForFileName, extFromMime, makeUniquePaths, padNumber } from './naming';
 import { defaultPlace, fileLocation, locationLabel, recordText } from './record';
 import { docCaption, photoExt, seumteoCaption } from './seumteo';
 import { isPriorDoc } from './priorDocs';
 
 // ── 「층 사진」 기록 ───────────────────────────────────────
-/**
- * 사진은 늘 기록(핀) 하나에 속하므로, 도면에 자리가 없는 사진(옮긴 사진·휴대폰 카메라 사진)은 층마다 하나인
- * 「층 사진」 기록에 담는다. id 가 이 글자로 시작하면 도면에 핀으로 그리지 않고 번호도 보이지 않는다.
- * id 가 층 id 로 정해져 있어 두 PC 가 동시에 옮겨도 한 기록에 모인다.
- */
-export const FLOOR_PIN = 'floor-';
-export const isUnplaced = (pin: Pick<WirePin, 'id'>): boolean => pin.id.startsWith(FLOOR_PIN);
-/** 층 사진 기록 id. 휴지통에 간 기록이 있으면 n 을 올려 새로 만든다(되살리면 지운 사진까지 돌아오므로 다시 쓰지 않음) */
-export const floorPinId = (sheetId: string, n = 1): string => `${FLOOR_PIN}${n > 1 ? `${n}-` : ''}${sheetId.slice(-54)}`;
+// 규칙은 휴대폰과 같이 쓰므로 lib/floorPin.ts 에 있다
+export { FLOOR_PIN, floorPinId, isUnplaced };
 
 /** 글이나 지난번 지적이 적힌 기록인가(저절로 들어가는 위치 낱말 「지하」 등은 글로 치지 않는다) */
 export const hasText = (p: WirePin): boolean => !!(locationLabel(p) || recordText({ ...p, place: '' }) || p.prior);

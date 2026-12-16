@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { floorPinId, isUnplaced } from '../src/lib/floorPin';
 import * as db from '../src/lib/db';
 import { exportProjectPackage, importProjectPackage } from '../src/lib/pkg';
 import type { Pin } from '../src/lib/types';
@@ -79,7 +80,7 @@ describe('PC로 보낼 파일', () => {
     expect(data.photos.length).toBe(1);
   });
 
-  it('휴대폰에서 지운 핀은 PC에서도 지워지고, 새 핀은 더해진다', async () => {
+  it('휴대폰에서 지운 핀은 PC에서도 지워지고(사진은 층 사진으로 남음, 2026-12-16), 새 핀은 더해진다', async () => {
     const { p, sheet, pin } = await seed();
     const first = await exportProjectPackage(p.id);
     const phoneDb = g.indexedDB;
@@ -99,8 +100,9 @@ describe('PC로 보낼 파일', () => {
     const res = await importProjectPackage(second.blob);
     expect(res.deleted).toBeGreaterThanOrEqual(1);
     const data = (await db.loadProjectData(p.id))!;
-    expect(data.pins.map((x) => x.location).sort()).toEqual(['계단', '복도']);
-    expect(data.photos.length).toBe(0);
+    expect(data.pins.filter((x) => !isUnplaced(x)).map((x) => x.location).sort()).toEqual(['계단', '복도']);
+    expect(data.photos.length).toBeGreaterThan(0);
+    expect(data.photos.every((x) => x.pinId === floorPinId(sheet.id))).toBe(true);
     expect(data.sheets[0].id).toBe(sheet.id);
   });
 

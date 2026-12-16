@@ -3,7 +3,10 @@
  * 저장할 때마다 점검(project)의 updatedAt 을 올려 "파일로 내보내지 않은 변경"을 알 수 있게 한다.
  */
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
-import type { AudioNote, ItemKind, Photo, Pin, Project, ProjectData, Sheet, Tombstone } from './types';
+import { isUnplaced, newFloorPin } from './floorPin';
+import { nextPinNumber } from './numbering';
+import { defaultPlace } from './record';
+import type { AudioNote, ItemKind, Photo, Pin, PinPrior, Project, ProjectData, Sheet, Tombstone } from './types';
 
 interface InspectDB extends DBSchema {
   projects: { key: string; value: Project };
@@ -195,7 +198,7 @@ export async function summarizeProject(id: string): Promise<ProjectSummary> {
   const db = await getDb();
   const [sheets, pins, photos, audios] = await Promise.all([
     db.getAllFromIndex('sheets', 'projectId', id),
-    db.countFromIndex('pins', 'projectId', id),
+    db.getAllKeysFromIndex('pins', 'projectId', id),
     db.getAllFromIndex('photos', 'projectId', id),
     db.getAllFromIndex('audios', 'projectId', id),
   ]);
@@ -203,7 +206,8 @@ export async function summarizeProject(id: string): Promise<ProjectSummary> {
     sheets.reduce((s, x) => s + x.blob.size, 0) +
     photos.reduce((s, x) => s + x.blob.size + x.thumb.size, 0) +
     audios.reduce((s, x) => s + x.blob.size, 0);
-  return { sheets: sheets.length, pins, photos: photos.length, audios: audios.length, bytes };
+  // 「층 사진」 묶음은 핀 수에 넣지 않는다
+  return { sheets: sheets.length, pins: pins.filter((k) => !isUnplaced({ id: k })).length, photos: photos.length, audios: audios.length, bytes };
 }
 
 // ── 도면 ──────────────────────────────────────────────
@@ -307,27 +311,59 @@ export async function updatePhoto(id: string, patch: Partial<Pick<Photo, 'thumb'
   if (ph) emitChange(ph.projectId);
 }
 
+/** 사진의 고친 시각 다음 값 — 휴대폰 시계가 뒤로 맞춰져도 고친 것이 이기게 */
+const photoStamp = (p: Photo, now: number): number => Math.max(now, (p.updatedAt ?? p.createdAt) + 1);
+
+/** 이 층의 「층 사진」 기록(없으면 같은 거래 안에서 만든다). 층이 이미 지워졌으면 undefined */
+async function floorPinIn(tx: WriteTx, sheetId: string, now: number): Promise<Pin | undefined> {
+  const sheet = await tx.objectStore('sheets').get(sheetId);
+  if (!sheet) return undefined;
+  const pins = await tx.objectStore('pins').index('sheetId').getAll(sheetId);
+  const fresh = newFloorPin(sheet, pins, now);
+  const have = pins.find((p) => p.id === fresh.id);
+  if (have) return have;
+  await tx.objectStore('pins').put(fresh);
+  return fresh;
+}
+
+/** 핀과 그 안의 사진·녹음을 모두 지운다(층을 지울 때). 「층 사진」 묶음 자체에는 지운 기록을 남기지 않는다(lib/floorPin.ts) */
 async function deletePinIn(tx: WriteTx, pin: Pin, at: number): Promise<void> {
   const photos = await tx.objectStore('photos').index('pinId').getAllKeys(pin.id);
   for (const k of photos) {
     await tx.objectStore('photos').delete(k);
     await addTombstoneIn(tx, pin.projectId, 'photo', k, at);
   }
+  await dropPinIn(tx, pin, at);
+}
+
+/** 핀과 그 녹음을 지운다(사진은 이미 다른 곳으로 갔거나 지워진 뒤) */
+async function dropPinIn(tx: WriteTx, pin: Pin, at: number): Promise<void> {
   const audios = await tx.objectStore('audios').index('pinId').getAllKeys(pin.id);
   for (const k of audios) {
     await tx.objectStore('audios').delete(k);
     await addTombstoneIn(tx, pin.projectId, 'audio', k, at);
   }
   await tx.objectStore('pins').delete(pin.id);
-  await addTombstoneIn(tx, pin.projectId, 'pin', pin.id, at);
+  if (!isUnplaced(pin)) await addTombstoneIn(tx, pin.projectId, 'pin', pin.id, at);
 }
 
+/**
+ * 핀 지우기: **사진은 지우지 않고** 그 층의 「층 사진」으로 돌려놓는다(2026-12-16). 녹음과 글은 지워진다.
+ * 「층 사진」 묶음은 이 함수로 지울 수 없다(사진을 한 장씩 지운다).
+ */
 export async function deletePin(id: string): Promise<void> {
+  if (isUnplaced({ id })) return;
   const projectId = await writeTx(ALL_STORES, async (tx) => {
     const p = await tx.objectStore('pins').get(id);
     if (!p) return null;
     const now = Date.now();
-    await deletePinIn(tx, p, now);
+    const photos = await tx.objectStore('photos').index('pinId').getAll(p.id);
+    if (photos.length) {
+      const floor = await floorPinIn(tx, p.sheetId, now);
+      if (!floor) throw new Error('이 핀의 층을 찾지 못해 지우지 않았어요.');
+      for (const ph of photos) await tx.objectStore('photos').put({ ...ph, pinId: floor.id, updatedAt: photoStamp(ph, now) });
+    }
+    await dropPinIn(tx, p, now);
     await touchIn(tx, p.projectId, now);
     return p.projectId;
   });
@@ -354,6 +390,65 @@ export async function addPhoto(photo: Photo): Promise<void> {
     await touchIn(tx, photo.projectId, photo.createdAt);
   });
   emitChange(photo.projectId);
+}
+
+/** 사진이 갈 곳 — 셔터를 누른 순간에 정해 사진과 함께 다닌다. pinId 가 없으면 그 층의 「층 사진」 */
+export interface PhotoTarget {
+  sheetId: string;
+  pinId?: string | null;
+}
+
+/**
+ * 사진 한 장을 정해진 곳에 저장한다(「층 사진」 기록 만들기까지 한 거래). 돌려주는 값 = 들어간 기록 id.
+ * 넣을 핀이 그사이 지워졌으면 그 층의 「층 사진」으로. 층까지 지워졌으면 저장하지 않고 실패로 알린다(카메라가 사진을 들고 있게).
+ */
+export async function addPhotoTo(to: PhotoTarget, photo: Omit<Photo, 'projectId' | 'pinId'>): Promise<string> {
+  const done = await writeTx(['sheets', 'pins', 'photos'], async (tx) => {
+    const pin = to.pinId ? await tx.objectStore('pins').get(to.pinId) : undefined;
+    const into = pin ?? (await floorPinIn(tx, to.sheetId, photo.createdAt));
+    if (!into) throw new Error('이 층이 지워져 사진을 넣을 곳이 없어요. 사진을 휴대폰에 내려받아 주세요.');
+    await tx.objectStore('photos').put({ ...photo, projectId: into.projectId, pinId: into.id });
+    await touchIn(tx, into.projectId, photo.createdAt);
+    return into;
+  });
+  emitChange(done.projectId);
+  return done.id;
+}
+
+/**
+ * 「이 사진에 핀」: 「층 사진」에 있는 사진 한 장의 자리에 핀을 새로 만들고 그 사진만 옮긴다(한 거래).
+ * 사진이 없거나 이미 다른 핀에 있으면 아무것도 바꾸지 않고 undefined.
+ */
+export async function pinPhoto(photoId: string, spot: { x: number; y: number; prior?: PinPrior }): Promise<Pin | undefined> {
+  const pin = await writeTx(['sheets', 'pins', 'photos'], async (tx) => {
+    const ph = await tx.objectStore('photos').get(photoId);
+    const from = ph && (await tx.objectStore('pins').get(ph.pinId));
+    if (!ph || !from || !isUnplaced(from)) return undefined;
+    const sheet = await tx.objectStore('sheets').get(from.sheetId);
+    if (!sheet) return undefined;
+    const now = Date.now();
+    const onSheet = await tx.objectStore('pins').index('sheetId').getAll(sheet.id);
+    const next: Pin = {
+      id: newId(),
+      projectId: sheet.projectId,
+      sheetId: sheet.id,
+      number: nextPinNumber(onSheet, sheet.id),
+      x: spot.x,
+      y: spot.y,
+      location: '',
+      memo: '',
+      place: defaultPlace(sheet.name),
+      ...(spot.prior ? { prior: spot.prior } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await tx.objectStore('pins').put(next);
+    await tx.objectStore('photos').put({ ...ph, pinId: next.id, updatedAt: photoStamp(ph, now) });
+    await touchIn(tx, sheet.projectId, now);
+    return next;
+  });
+  if (pin) emitChange(pin.projectId);
+  return pin;
 }
 
 export async function deletePhoto(id: string): Promise<void> {

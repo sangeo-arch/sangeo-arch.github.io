@@ -10,6 +10,7 @@
  *   README.txt        안내
  */
 import { getDb, emitChange } from './db';
+import { isUnplaced, newFloorPin } from './floorPin';
 import { extFromMime, projectFileStem } from './naming';
 import { resolveNumberConflicts } from './numbering';
 import { CHECK_METHODS, isNoPlan, type AudioNote, type CheckMethod, type ItemKind, type Photo, type Pin, type Project, type Sheet, type Tombstone } from './types';
@@ -28,6 +29,8 @@ function usesV2(sheets: Sheet[], pins: Pin[]): boolean {
 
 /** 쓴 칸에 맞는 가장 낮은 형식 — 아직 업데이트 안 한 휴대폰도 열 수 있게. 「지난번 지적」을 쓴 파일은 3(옛 앱이 그 칸을 조용히 버리지 않고 「새로 고치세요」로 멈추게) */
 function packageVersion(sheets: Sheet[], pins: Pin[]): number {
+  // 「층 사진」 묶음이 있으면 4: 옛 앱이 이것을 번호 있는 핀으로 읽거나, 핀으로 옮긴 사진을 옛 자리에 두지 않고 「새로 고치세요」로 멈추게
+  if (pins.some(isUnplaced)) return 4;
   if (pins.some((p) => !!p.prior)) return 3;
   return usesV2(sheets, pins) ? 2 : 1;
 }
@@ -35,8 +38,8 @@ import { buildStoredZip, crc32OfBlob, readZip, type ZipEntryRef, type ZipInput }
 import { AUDIO_MIMES, IMAGE_MIMES, SHEET_MIMES, parsePinPrior } from '../shared/sync-model';
 
 export const PACKAGE_FORMAT = 'theboda-inspection-package';
-/** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 3 = 기록의 「지난번 지적」(2026-12-11). 1·2 도 그대로 읽는다. */
-export const PACKAGE_VERSION = 3;
+/** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 3 = 기록의 「지난번 지적」(2026-12-11). 4 = 「층 사진」 묶음(2026-12-16). 예전 것도 그대로 읽는다. */
+export const PACKAGE_VERSION = 4;
 
 type Meta<T> = Omit<T, 'blob' | 'thumb'> & { file: string; thumbFile?: string };
 
@@ -318,7 +321,8 @@ function findManifest(entries: Map<string, ZipEntryRef>): { entry: ZipEntryRef; 
 /**
  * 점검 파일을 연다. 같은 점검이 이미 있으면 합친다:
  * - 점검·층·핀: 더 나중에 고친 쪽을 남긴다
- * - 사진·녹음: 없는 것만 더한다(원본은 바뀌지 않음)
+ * - 사진·녹음: 없는 것만 더한다(원본은 바뀌지 않음). 이미 있는 사진은 더 늦게 고친 쪽의 자리(핀)만 받는다
+ * - 핀이 지워졌어도 사진은 지우지 않는다 — 따로 지운 사진이 아니면 그 층의 「층 사진」으로(2026-12-16)
  * - 지운 기록: 지운 뒤에 이 기기에서 고친 적이 없을 때만 여기서도 지운다(고쳤으면 남기고, 지운 기록도 받지 않는다)
  * - 다른 기기에서 같은 층·같은 번호를 쓴 핀은 그 층 맨 뒤 번호로 옮긴다
  * - 쓰기 전에 모든 파일의 CRC를 확인한다(옮기다 깨진 파일을 원본으로 들이지 않게)
@@ -381,18 +385,33 @@ export async function importProjectPackage(
   let deleted = 0;
   const storeOf = (k: ItemKind) => (k === 'sheet' ? 'sheets' : k === 'pin' ? 'pins' : k === 'photo' ? 'photos' : 'audios');
   const order: ItemKind[] = ['photo', 'audio', 'pin', 'sheet'];
+  /** 그 층의 「층 사진」 기록(없으면 만든다). 층이 없으면 undefined */
+  const floorPinOf = async (sheetId: string): Promise<Pin | undefined> => {
+    const sheet = await db.get('sheets', sheetId);
+    if (!sheet || sheet.projectId !== projectId) return undefined;
+    const pins = await db.getAllFromIndex('pins', 'sheetId', sheetId);
+    const fresh = newFloorPin(sheet, pins, Date.now());
+    const have = pins.find((p) => p.id === fresh.id);
+    if (!have) await db.put('pins', fresh);
+    return have ?? fresh;
+  };
+  /** 지운 핀이 있던 층 — 그 핀에 붙어 들어오는 사진을 「층 사진」으로 보내려고 */
+  const sheetOfGonePin = new Map<string, string>();
   for (const kind of order) {
     for (const t of manifest.tombstones.filter((x) => x.kind === kind)) {
       const store = storeOf(kind);
       const cur = (await db.get(store, t.id)) as { projectId: string; updatedAt?: number; createdAt: number } | undefined;
       if (cur && cur.projectId !== projectId) continue; // 다른 점검의 기록은 건드리지 않는다
       if (cur && (cur.updatedAt ?? cur.createdAt) > t.deletedAt) continue; // 지운 뒤에 여기서 고침 → 남긴다
+      // 「층 사진」 묶음의 지운 기록은 받지 않는다(새 앱은 남기지 않음 — lib/floorPin.ts)
+      if (kind === 'pin' && isUnplaced(t)) continue;
       if (cur && kind === 'pin') {
-        // 핀을 지우면 그 핀의 사진·녹음도
-        for (const k of await db.getAllKeysFromIndex('photos', 'pinId', t.id)) {
-          await db.delete('photos', k);
-          await db.put('tombstones', { id: k, projectId, kind: 'photo', deletedAt: t.deletedAt });
-        }
+        // 지운 사진은 위에서 이미 지워졌다. 남은 사진(이 기기에서 찍었거나 저쪽에서 자리를 옮긴 것)은 「층 사진」으로, 녹음은 함께 지운다
+        const left = await db.getAllFromIndex('photos', 'pinId', t.id);
+        const floor = left.length ? await floorPinOf((cur as unknown as Pin).sheetId) : undefined;
+        for (const ph of left) if (floor) await db.put('photos', { ...ph, pinId: floor.id, updatedAt: Math.max(t.deletedAt, (ph.updatedAt ?? ph.createdAt) + 1) });
+        if (left.length && !floor) continue; // 옮길 층이 없으면 핀을 남긴다(사진을 잃지 않게)
+        sheetOfGonePin.set(t.id, (cur as unknown as Pin).sheetId);
         for (const k of await db.getAllKeysFromIndex('audios', 'pinId', t.id)) {
           await db.delete('audios', k);
           await db.put('tombstones', { id: k, projectId, kind: 'audio', deletedAt: t.deletedAt });
@@ -400,7 +419,10 @@ export async function importProjectPackage(
       }
       if (cur && kind === 'sheet') {
         const survivors = (await db.getAllFromIndex('pins', 'sheetId', t.id)).filter((p) => !applied.has(p.id));
-        if (survivors.length) continue; // 이 층에 아직 핀이 있으면 층을 남긴다
+        const empty: Pin[] = [];
+        for (const p of survivors) if (isUnplaced(p) && !(await db.countFromIndex('photos', 'pinId', p.id))) empty.push(p);
+        if (survivors.length > empty.length) continue; // 이 층에 아직 핀이나 층 사진이 있으면 층을 남긴다
+        for (const p of empty) await db.delete('pins', p.id);
       }
       if (cur) {
         await db.delete(store, t.id);
@@ -442,16 +464,31 @@ export async function importProjectPackage(
   }
   const { pins: resolved, changed: renumbered } = resolveNumberConflicts(existingPins, toWrite);
   for (const p of resolved) {
-    if (!existingById.has(p.id)) added.pins += 1;
+    if (!existingById.has(p.id) && !isUnplaced(p)) added.pins += 1;
     await db.put('pins', p);
   }
 
   // 5) 사진·녹음(한 장씩 따로 저장 — 큰 묶음도 메모리를 적게 쓴다). 핀이 없는 사진은 들이지 않는다.
   const pinExists = async (id: string) => !!(await db.getKey('pins', id));
-  for (const ph of manifest.photos) {
+  const manifestPins = new Map(manifest.pins.map((p) => [p.id, p]));
+  for (const incomingPhoto of manifest.photos) {
     step();
-    if (isDeleted(ph.id) || isDeleted(ph.pinId) || !(await pinExists(ph.pinId))) continue;
-    if (await db.getKey('photos', ph.id)) continue;
+    if (isDeleted(incomingPhoto.id)) continue;
+    let ph = incomingPhoto;
+    if (!(await pinExists(ph.pinId))) {
+      // 핀만 지워졌고 사진은 지우지 않았으면 그 층의 「층 사진」으로(층까지 지웠으면 들이지 않는다)
+      const sheetId = sheetOfGonePin.get(ph.pinId) ?? manifestPins.get(ph.pinId)?.sheetId;
+      const floor = isDeleted(ph.pinId) && sheetId && !isDeleted(sheetId) ? await floorPinOf(sheetId) : undefined;
+      if (!floor) continue;
+      ph = { ...ph, pinId: floor.id };
+    }
+    const have = await db.get('photos', ph.id);
+    if (have) {
+      // 원본은 그대로 두고, 저쪽이 더 늦게 고쳤으면 자리만 받는다
+      const at = (x: { updatedAt?: number; createdAt: number }) => x.updatedAt ?? x.createdAt;
+      if (have.projectId === projectId && have.pinId !== ph.pinId && at(ph) > at(have)) await db.put('photos', { ...have, pinId: ph.pinId, updatedAt: at(ph) });
+      continue;
+    }
     const { file, thumbFile, ...meta } = ph;
     const blob = blobs.get(file)!;
     const thumb = thumbFile ? blobs.get(thumbFile)! : blob;
