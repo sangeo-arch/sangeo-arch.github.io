@@ -37,7 +37,7 @@ export function SendView({ data }: { data: ProjectData }) {
   const save = async () => {
     if (!made) return;
     saveFile(made.blob, made.fileName);
-    await markExported(project.id);
+    await markExported(project.id, made.snapshotAt);
     toast('저장을 시작했어요. 「내 파일 → 다운로드」에 파일이 생겼는지 확인해 주세요.');
   };
 
@@ -46,7 +46,7 @@ export function SendView({ data }: { data: ProjectData }) {
     try {
       const ok = await shareFile(made.blob, made.fileName);
       if (ok) {
-        await markExported(project.id);
+        await markExported(project.id, made.snapshotAt);
         toast('보낼 앱으로 넘겼어요. 받은 쪽에서 파일이 열리는지 확인해 주세요.');
       }
     } catch (e) {

@@ -319,7 +319,13 @@ check('고른 사진 원본 그대로', [...selZip.values()].map(sha).sort().joi
 await a.getByRole('button', { name: '고르기 취소' }).last().click();
 const fl = await save(a, () => a.getByRole('button', { name: /이 층 받기/ }).click());
 const flZip = unzip(fl.bytes);
-check('이 층 받기: 사진 3장 + 녹음 + 핀 찍힌 도면', flZip.size === 5 && [...flZip.keys()].some((k) => k.endsWith('핀평면도.png')) && [...flZip.keys()].some((k) => k.includes('녹음')), `${fl.name}: ${[...flZip.keys()].join(' | ')}`);
+const flKeys = [...flZip.keys()];
+check('이 층 받기: 사진 3장 + 녹음 + 핀 찍힌 도면', flKeys.filter((k) => k.endsWith('.jpg')).length === 3 && flKeys.some((k) => k.endsWith('핀평면도.png')) && flKeys.some((k) => k.includes('녹음')), `${fl.name}: ${flKeys.join(' | ')}`);
+// 2026-12-18: 1GB 넘는 점검은 「전체 받기」가 막히므로 층마다 그 층 문서도 받게
+check('이 층 받기: 그 층의 사진대지·점검표·핀 목록(이름 끝에 층)', ['사진대지_', '점검표_', '핀 찍은 것 목록_'].every((h) => flKeys.some((k) => k.startsWith(h) && /_지하2층\.(hwpx|csv)$/.test(k))) && flZip.size === 8, flKeys.join(' | '));
+const flCsv = new TextDecoder().decode(flZip.get(flKeys.find((k) => k.startsWith('점검표_'))));
+check('이 층 받기: 점검표에 다른 층 기록이 섞이지 않음', flCsv.includes('지하2층') && !flCsv.includes('8층'), flCsv.slice(0, 200));
+writeFileSync(resolve(out, '사진대지-지하2층.hwpx'), flZip.get(flKeys.find((k) => k.startsWith('사진대지_'))));
 await api('PATCH', `/p/${MAIN}/tags`, { add: [{ photoId: PH[0], tag: '3.2.2 배수성능' }], remove: [] });
 const all = await save(a, () => a.getByRole('button', { name: /전체 받기/ }).click());
 const allZip = unzip(all.bytes);

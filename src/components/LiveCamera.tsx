@@ -36,6 +36,7 @@ import {
 } from '../lib/camera';
 import { useOnHidden } from '../hooks';
 import { newId, type PhotoTarget } from '../lib/db';
+import { phoneSavePlace, saveFilesToPhone } from '../lib/phoneSave';
 import { errorText, toast } from './ui';
 
 /** 찍은 한 장 — 번호와 갈 곳은 셔터를 누른 순간의 것 */
@@ -76,20 +77,6 @@ interface Props {
 let signScoreNow = 0;
 /** 저장이 이만큼 넘게 안 끝나면 「저장 못 한 사진」처럼 내려받기를 보여 준다 */
 const SAVE_WAIT_MS = 20_000;
-
-const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-function download(f: File) {
-  const url = URL.createObjectURL(f);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = f.name;
-  a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 const spotKey = (to: PhotoTarget): string => `${to.sheetId}|${to.pinId ?? ''}`;
 
@@ -589,14 +576,8 @@ export function LiveCamera(props: Props) {
   const saveToPhone = async () => {
     const files = [...failedRef.current, ...pendingShotsRef.current].map((s) => s.file);
     if (!files.length) return;
-    const nav = navigator as Navigator & { canShare?(d: ShareData): boolean };
     try {
-      if (isIOS() && nav.share && nav.canShare?.({ files })) await nav.share({ files });
-      else
-        for (const [i, f] of files.entries()) {
-          if (i) await new Promise((r) => setTimeout(r, 700));
-          download(f);
-        }
+      await saveFilesToPhone(files);
       setDownloaded(true);
       setDiscardAsk(false);
     } catch (e) {
@@ -656,7 +637,7 @@ export function LiveCamera(props: Props) {
         </div>
         {downloaded && (
           <p class="small">
-            휴대폰({isIOS() ? '사진 앱' : '「다운로드」 폴더'})에 {unsaved}장이 다 있는지 확인해 주세요. 나중에 「앨범에서 고르기」로 이 기록에 넣을 수 있어요.
+            휴대폰({phoneSavePlace()})에 {unsaved}장이 다 있는지 확인해 주세요. 나중에 「앨범에서 고르기」로 이 기록에 넣을 수 있어요.
           </p>
         )}
         {stuck &&

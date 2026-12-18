@@ -9,6 +9,7 @@ import { SheetManager } from './components/SheetManager';
 import { DashList, DashProject } from './components/Dashboard';
 import { Login } from './components/Login';
 import { BusyHost, ConfirmHost, ToastHost, confirmDialog } from './components/ui';
+import { UnsavedPhotosHost } from './components/UnsavedPhotos';
 import { startSync } from './lib/sync/uploader';
 import { CAMERA_MARK } from './components/PinRecord';
 
@@ -32,6 +33,7 @@ export function App(props: { updateReady: boolean; onUpdate(): void }) {
       )}
       <ToastHost />
       <ConfirmHost />
+      <UnsavedPhotosHost />
       <BusyHost />
     </>
   );

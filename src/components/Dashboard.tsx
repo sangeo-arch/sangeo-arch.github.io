@@ -541,6 +541,10 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
             // 휴지통에 간 사진도 번호를 차지한다(지워도 뒤 사진 번호가 받을 이름과 같게)
             const nth = (id: string) => Number(names.get(id)?.name.match(/_(\d+)\.[^.]*$/)?.[1] ?? 0);
             const priorOn = !!pin.prior?.tags.length && view.photos.some((p) => p.pinId === pin.id && pin.prior!.tags.some((t) => p.tags.includes(t)));
+            // 「층 정보 없는 사진」 칸은 층 id 를 바꿔 보여 주므로, 휴대폰 층 사진 묶음인지는 서버의 원래 기록으로 본다
+            // (바뀐 것으로 보면 묶음째 숨겨 그 뒤 휴대폰이 올린 사진까지 안 보인다 — 2026-12-18 재검토)
+            const rawPin = view.pins.find((p) => p.id === pin.id) ?? pin;
+            const floorGroup = isPhoneFloorPin(rawPin);
             return (
               <div class="dash-pin" key={pin.id} data-testid="dash-pin">
                 <div class="dash-pin-head">
@@ -549,10 +553,11 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
                     class="link danger"
                     type="button"
                     onClick={async () => {
-                      if (await trashPin(pid, pin, g.photos)) props.onChanged();
+                      // 「층 사진」 묶음은 보이는 사진만 한 장씩(「항목 없는 사진만」을 켰으면 그 사진만)
+                      if (await trashPin(pid, rawPin, floorGroup ? shownOf(g) : g.photos)) props.onChanged();
                     }}
                   >
-                    {isPhoneFloorPin(pin) ? '이 사진 모두 지우기' : '이 기록 지우기'}
+                    {floorGroup ? '이 사진 모두 지우기' : '이 기록 지우기'}
                   </button>
                 </div>
                 {pin.prior && (

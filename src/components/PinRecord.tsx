@@ -13,7 +13,8 @@ import type { AudioNote, Photo, Pin, Sheet } from '../lib/types';
 import { useDebouncedSave, useOnHidden } from '../hooks';
 import { PhotoViewer } from './PhotoViewer';
 import { RecordFields } from './RecordFields';
-import { savePhotoFiles } from '../lib/savePhotos';
+import { savePhotoFiles, savePhotoFilesKeep } from '../lib/savePhotos';
+import { keepUnsavedPhotos } from './UnsavedPhotos';
 import { fileLocation, filledMeasures, formatMeasure, methodLabel } from '../lib/record';
 import { PartChips } from './PartChips';
 import { ClassPicker } from './ClassPicker';
@@ -173,12 +174,15 @@ export function PinRecord(props: Props) {
       clearCameraMark();
       return;
     }
-    const job = savePhotoFiles(files, target);
+    const job = savePhotoFilesKeep(files, target);
     filesJobRef.current = job.catch(() => undefined);
     try {
-      const n = await job;
-      clearCameraMark();
-      toast(n ? `사진 ${n}장 저장됨` : '사진 파일이 아니에요.', !n);
+      // 한 장이라도 저장하지 못하면 사진을 버리지 않고 「저장 못 한 사진」 창에 넘긴다(다시 저장·휴대폰에 내려받기)
+      const r = await job;
+      const n = r.saved;
+      if (r.unsaved.length) keepUnsavedPhotos(r, clearCameraMark);
+      else clearCameraMark();
+      if (n || !r.unsaved.length) toast(n ? `사진 ${n}장 저장됨` : '사진 파일이 아니에요.', !n);
     } catch (err) {
       toast(errorText(err), true);
     }

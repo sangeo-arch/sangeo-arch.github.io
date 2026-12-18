@@ -6,10 +6,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# 빌드(npm ci·시험)는 읽기만. 배포 권한은 배포 단계에만 준다(2026-12-18 재검토)
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -34,6 +33,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

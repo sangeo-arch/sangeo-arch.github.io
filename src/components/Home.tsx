@@ -209,6 +209,9 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   );
 }
 
+/** 확인 창을 보는 사이 기록이 바뀌어 지우지 않았을 때 */
+const CHANGED_WHILE_ASKING = '확인하는 사이 새 기록이 저장돼서 지우지 않았어요. 숫자를 다시 보고 지워 주세요.';
+
 /**
  * 점검 지우기(이 기기에서). only = 현장 화면 메뉴 「이 점검 지우기」로 온 점검 하나만.
  * 서버를 쓰면: 모두 올라간 점검은 서버에 다시 확인하는 「이 휴대폰에서만 지우기」, 덜 올라간 점검은
@@ -268,7 +271,8 @@ function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; 
                     danger: true,
                   });
                   if (!ok) return;
-                  await deleteProject(project.id);
+                  // 확인 창을 보는 사이 새로 저장된 사진·기록이 있으면 지우지 않는다(본 숫자와 지우는 것이 같게)
+                  if (!(await deleteProject(project.id, { ifUpdatedAt: project.updatedAt }))) return toast(CHANGED_WHILE_ASKING, true);
                   await forgetProject(project.id);
                   await forgetPriorDocs(project.id);
                   toast('지웠어요');
@@ -292,7 +296,7 @@ function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; 
                     danger: true,
                   });
                   if (ok) {
-                    await deleteProject(project.id);
+                    if (!(await deleteProject(project.id, { ifUpdatedAt: project.updatedAt }))) return toast(CHANGED_WHILE_ASKING, true);
                     await forgetProject(project.id);
                     await forgetPriorDocs(project.id);
                     toast('지웠어요');

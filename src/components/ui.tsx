@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 // ── 작은 저장소 ─────────────────────────────────────────
-function createStore<T>(initial: T) {
+export function createStore<T>(initial: T) {
   let value = initial;
   const subs = new Set<(v: T) => void>();
   return {

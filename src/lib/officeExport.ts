@@ -30,8 +30,13 @@ export interface ExportPlan {
   files: ExportFile[];
   /** 핀 평면도를 그릴 층 */
   plans: { floor: OfficeFloor; path: string }[];
-  /** 사진대지·점검표·핀 목록도 넣는가(전체 받기만) */
+  /**
+   * 사진대지·점검표·핀 목록도 넣는가(전체 받기·이 층 받기). 이 층 받기는 그 층 것만 — 1GB 가 넘는 점검은 「전체 받기」가 막히므로,
+   * 층마다 받아도 사진대지가 나오게(2026-12-18 재검토: 실제 점검 881장은 약 4GB 라 사진대지를 받을 길이 없었다)
+   */
   documents: boolean;
+  /** 이 층 받기일 때 문서에 넣을 층 id(없으면 모든 층) */
+  docSheetId?: string;
   /** 사진 수(같은 사진이 항목별 폴더에 또 들어가도 한 번만) */
   photos: number;
   /** 아직 휴대폰에서 안 올라와 못 넣는 사진·녹음 이름 */
@@ -50,7 +55,16 @@ export function planExport(view: ProjectView, scope: ExportScope): ExportPlan {
   const stem = projectFileStem(view.project?.name ?? '', view.project?.date ?? '');
   const all = scope.kind === 'all';
   const inScope = floors.filter((f) => scope.kind !== 'floor' || f.sheet.id === scope.sheetId);
-  const plan: ExportPlan = { fileName: '', files: [], plans: [], documents: all, photos: 0, notUploaded: [], bytes: 0 };
+  const plan: ExportPlan = {
+    fileName: '',
+    files: [],
+    plans: [],
+    documents: all || scope.kind === 'floor',
+    ...(scope.kind === 'floor' ? { docSheetId: scope.sheetId } : {}),
+    photos: 0,
+    notUploaded: [],
+    bytes: 0,
+  };
 
   for (const f of inScope) {
     for (const p of f.photos) {
@@ -138,14 +152,17 @@ export async function buildExport(pid: string, view: ProjectView, plan: ExportPl
     onProgress?.('핀 평면도 그리는 중', entries.length, drawn.length);
   }
   if (plan.documents) {
-    const stem = projectFileStem(view.project!.name, view.project!.date);
-    const withRows = report.filter((r) => r.rows.length > 0);
+    // 이 층 받기면 그 층만(다른 층 사진은 받지 않았으므로 넣으면 「받지 못함」으로 나온다), 파일 이름 끝에 층 이름
+    const docReport = plan.docSheetId ? report.filter((r) => r.sheet.id === plan.docSheetId) : report;
+    const floorName = plan.docSheetId ? officeFloors(view).find((f) => f.sheet.id === plan.docSheetId)?.folder : undefined;
+    const stem = projectFileStem(view.project!.name, view.project!.date) + (floorName ? `_${floorName}` : '');
+    const withRows = docReport.filter((r) => r.rows.length > 0);
     if (withRows.length) {
       entries.push({ path: `점검표_${stem}.csv`, data: buildCsv(withRows) });
-      const pins = pinListCsv(view, report);
+      const pins = pinListCsv(view, docReport);
       if (pins) entries.push({ path: `핀 찍은 것 목록_${stem}.csv`, data: pins });
       try {
-        entries.push({ path: `사진대지_${stem}.hwpx`, data: await buildHwpxBlob({ project: view.project as Project, sheets: [], pins: [], photos: [], audios: [] }, report, (_l, d, t) => onProgress?.('사진대지 만드는 중', d, t), planBlobs) });
+        entries.push({ path: `사진대지_${stem}.hwpx`, data: await buildHwpxBlob({ project: view.project as Project, sheets: [], pins: [], photos: [], audios: [] }, docReport, (_l, d, t) => onProgress?.('사진대지 만드는 중', d, t), planBlobs) });
       } catch {
         // 문서를 못 만들어도 사진은 받게
         failed.push('사진대지(한글 파일)');

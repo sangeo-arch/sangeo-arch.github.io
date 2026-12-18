@@ -3,28 +3,52 @@ import { addPhotoTo, newId, updatePhoto, type PhotoTarget } from './db';
 import { readExifTakenAt } from './exif';
 import { makeThumb } from './images';
 
+/** 저장하지 못한 사진 — 번호와 갈 곳을 같이 들고 있어 다시 저장해도 두 장이 되지 않는다 */
+export interface UnsavedPhoto {
+  file: File;
+  id: string;
+  to: PhotoTarget;
+}
+
+export interface SavePhotosResult {
+  saved: number;
+  unsaved: UnsavedPhoto[];
+  /** 마지막으로 난 저장 오류(화면 글용) */
+  error?: unknown;
+}
+
+const isImage = (f: File) => f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name);
+
 /**
  * 원본을 **먼저** 저장하고(작은 그림 자리에는 원본을 잠시 둠), 작은 그림은 그다음에 만든다.
  * 큰 사진을 줄이는 동안 브라우저가 꺼져도 원본은 남게.
  * to = 사진이 갈 곳(셔터를 누른 순간에 정한 값). ids 를 주면 그 번호로 저장한다(다시 저장해도 두 장이 되지 않게).
+ * 한 장이 실패해도 나머지는 저장하고, 못 한 사진은 `unsaved` 로 돌려준다(2026-12-18 재검토 — 예전에는 알림만 뜨고 사진이 사라졌다).
  */
-export async function savePhotoFiles(files: File[], to: PhotoTarget, ids: string[] = []): Promise<number> {
+export async function savePhotoFilesKeep(files: File[], to: PhotoTarget, ids: string[] = []): Promise<SavePhotosResult> {
   const saved: { id: string; file: File }[] = [];
+  const unsaved: UnsavedPhoto[] = [];
+  let error: unknown;
   for (const [i, f] of files.entries()) {
-    if (!f.type.startsWith('image/') && !/\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) continue;
+    if (!isImage(f)) continue;
     const now = Date.now();
     const id = ids[i] ?? newId();
-    await addPhotoTo(to, {
-      id,
-      blob: f,
-      thumb: f,
-      mime: f.type || 'image/jpeg',
-      origName: f.name,
-      size: f.size,
-      takenAt: f.lastModified || now,
-      createdAt: now + saved.length,
-    });
-    saved.push({ id, file: f });
+    try {
+      await addPhotoTo(to, {
+        id,
+        blob: f,
+        thumb: f,
+        mime: f.type || 'image/jpeg',
+        origName: f.name,
+        size: f.size,
+        takenAt: f.lastModified || now,
+        createdAt: now + saved.length,
+      });
+      saved.push({ id, file: f });
+    } catch (e) {
+      error = e;
+      unsaved.push({ file: f, id, to });
+    }
   }
   // 원본이 저장되면 「저장됨」이다 — 아래(촬영 시각·작은 그림)가 실패해도 오류로 알리지 않는다(같은 사진을 또 찍지 않게)
   for (const { id, file } of saved) {
@@ -41,5 +65,12 @@ export async function savePhotoFiles(files: File[], to: PhotoTarget, ids: string
       /* 브라우저가 못 여는 형식(HEIC 등) — 작은 그림 없이 원본만 둔다 */
     }
   }
-  return saved.length;
+  return { saved: saved.length, unsaved, ...(unsaved.length ? { error } : {}) };
+}
+
+/** 한 장이라도 못 하면 오류를 던진다(앱 안 카메라 — 찍은 한 장씩 부르고, 실패한 사진은 카메라가 들고 있다) */
+export async function savePhotoFiles(files: File[], to: PhotoTarget, ids: string[] = []): Promise<number> {
+  const r = await savePhotoFilesKeep(files, to, ids);
+  if (r.unsaved.length) throw r.error;
+  return r.saved;
 }

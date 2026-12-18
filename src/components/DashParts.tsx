@@ -244,7 +244,7 @@ export async function receivePhotos(pid: string, scope: ExportScope): Promise<vo
   if (plan.bytes > EXPORT_MAX_BYTES) {
     await confirmDialog({
       title: '한 번에 받기에는 너무 커요',
-      message: `모두 ${formatBytes(plan.bytes)}예요. ${scope.kind === 'all' ? '왼쪽에서 층을 고르고 「이 층 받기」로 나눠 받아 주세요.' : '사진을 나눠 골라서 「고른 사진 받기」로 받아 주세요.'}`,
+      message: `모두 ${formatBytes(plan.bytes)}예요. ${scope.kind === 'all' ? '왼쪽에서 층을 고르고 「이 층 받기」로 나눠 받아 주세요. 층마다 그 층의 사진대지(한글 파일)·점검표도 같이 들어가요. 보고서 항목별 사진은 「세움터 순서로 받기」에서 받아요.' : '사진을 나눠 골라서 「고른 사진 받기」로 받아 주세요.'}`,
       confirmLabel: '알겠어요',
       cancelLabel: '닫기',
     });

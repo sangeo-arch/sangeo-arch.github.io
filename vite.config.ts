@@ -70,8 +70,10 @@ function contentSecurityPolicy(sync: SyncProfile | null): Plugin {
           "base-uri 'self'",
           "form-action 'self'",
         ].join('; ');
-        // 글자 인코딩 바로 다음(스크립트보다 앞)에
-        return html.replace(/(<meta charset="utf-8">)/i, `$1\n<meta http-equiv="Content-Security-Policy" content="${policy}">`);
+        // 글자 인코딩 바로 다음(스크립트보다 앞)에. 자리를 못 찾으면 보안 규칙 없이 배포되지 않게 빌드를 멈춘다(2026-12-18 재검토)
+        const at = /<meta charset="utf-8">/i;
+        if (!at.test(html)) throw new Error('index.html 에 <meta charset="utf-8"> 가 없어 보안 규칙(CSP)을 넣지 못했어요.');
+        return html.replace(at, (m) => `${m}\n<meta http-equiv="Content-Security-Policy" content="${policy}">`);
       },
     },
   };

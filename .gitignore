@@ -5,3 +5,9 @@ test-fixtures/
 *.zip
 .DS_Store
 test-output/
+# 이 PC 전용(작업 폴더·서버 배포 설정·비밀값) — 공개 저장소에 올리지 않는다
+.claude/
+.aws-sam/
+samconfig.toml
+.env
+.env.*

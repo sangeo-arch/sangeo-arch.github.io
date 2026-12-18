@@ -74,6 +74,8 @@ export interface ExportResult {
   /** 기기에서 읽지 못해 빠진 사진·녹음·도면 수 */
   skipped: number;
   counts: { sheets: number; pins: number; photos: number; audios: number };
+  /** 파일에 담은 점검의 updatedAt — 「보냄」 표시를 할 때 그 뒤에 고친 것을 「보냄」으로 덮지 않게(db.markExported) */
+  snapshotAt: number;
 }
 
 /** 파일을 읽어 CRC를 구한다. 읽지 못하면 null(그 파일만 빼고 나머지는 내보낸다) */
@@ -90,15 +92,18 @@ export async function exportProjectPackage(
   onProgress?: (done: number, total: number) => void,
 ): Promise<ExportResult> {
   const db = await getDb();
-  const project = await db.get('projects', projectId);
-  if (!project) throw new Error('점검을 찾을 수 없어요.');
-  const [sheets, pins, photos, audios, tombstones] = await Promise.all([
-    db.getAllFromIndex('sheets', 'projectId', projectId),
-    db.getAllFromIndex('pins', 'projectId', projectId),
-    db.getAllFromIndex('photos', 'projectId', projectId),
-    db.getAllFromIndex('audios', 'projectId', projectId),
-    db.getAllFromIndex('tombstones', 'projectId', projectId),
+  // 점검과 기록을 한 거래에서 읽는다(읽는 사이 고친 것이 반만 들어가지 않게, snapshotAt 이 담은 내용과 맞게)
+  const rtx = db.transaction(['projects', 'sheets', 'pins', 'photos', 'audios', 'tombstones'], 'readonly');
+  const [project, sheets, pins, photos, audios, tombstones] = await Promise.all([
+    rtx.objectStore('projects').get(projectId),
+    rtx.objectStore('sheets').index('projectId').getAll(projectId),
+    rtx.objectStore('pins').index('projectId').getAll(projectId),
+    rtx.objectStore('photos').index('projectId').getAll(projectId),
+    rtx.objectStore('audios').index('projectId').getAll(projectId),
+    rtx.objectStore('tombstones').index('projectId').getAll(projectId),
   ]);
+  await rtx.done;
+  if (!project) throw new Error('점검을 찾을 수 없어요.');
   const total = sheets.length + photos.length * 2 + audios.length;
   let done = 0;
   const tick = () => onProgress?.(++done, total * 2);
@@ -180,6 +185,7 @@ export async function exportProjectPackage(
     fileName: packageFileName(project),
     skipped: missing.length,
     counts: { sheets: sheetMeta.length, pins: pins.length, photos: photoMeta.length, audios: audioMeta.length },
+    snapshotAt: project.updatedAt,
   };
 }
 
@@ -513,7 +519,8 @@ export async function importProjectPackage(
   const metaAt = (p: Project) => p.metaUpdatedAt ?? p.createdAt;
   const metaFrom = existingProject && metaAt(existingProject) !== metaAt(incoming) ? (metaAt(existingProject) > metaAt(incoming) ? existingProject : incoming) : base;
   const metaTimes = [existingProject?.metaUpdatedAt, incoming.metaUpdatedAt].filter((v): v is number => v !== undefined);
-  const now = Date.now();
+  // 고친 시각은 꼭 올라가게 — 이 기기 시계가 뒤로 갔어도 서버 올리기가 「이미 올라감」으로 보고 가져온 기록을 안 보내는 일이 없게(2026-12-18 재검토)
+  const now = Math.max(Date.now(), (existingProject?.updatedAt ?? -Infinity) + 1);
   const localPending = !!existingProject && existingProject.updatedAt > (existingProject.lastExportedAt ?? 0);
   await db.put('projects', {
     ...base,

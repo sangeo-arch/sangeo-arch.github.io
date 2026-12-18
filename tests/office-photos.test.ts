@@ -787,6 +787,26 @@ describe('받기', () => {
     expect([...(await readZip(r2.blob)).keys()].sort()).toEqual(['외부_기록1_정면_1.jpg', '지하2층_핀3_방화문_2.jpg'].sort());
     expect(r2).toMatchObject({ photos: 2, failed: [], notUploaded: [] });
   });
+  it('이 층 받기에도 그 층의 점검표·핀 목록·사진대지가 들어간다(1GB 넘는 점검은 전체 받기가 막히므로)', async () => {
+    await seedMain();
+    const v = await getView(MAIN.id);
+    const plan = planExport(v, { kind: 'floor', sheetId: 'sheet-b2-0001' });
+    expect(plan).toMatchObject({ documents: true, docSheetId: 'sheet-b2-0001' });
+    expect(planExport(v, { kind: 'photos', ids: new Set(['photo-b2-0002', 'photo-out-001']) }).documents).toBe(false);
+    const r = await buildExport(MAIN.id, v, plan, client());
+    const zip = await readZip(r.blob);
+    const names = [...zip.keys()];
+    const csv = names.find((n) => n.startsWith('점검표_') && n.endsWith('_지하2층.csv'));
+    expect(csv).toBeTruthy();
+    // 다른 층 기록은 넣지 않는다(그 층 사진은 받지 않았으므로)
+    const text = await (await zip.get(csv!)!.blob()).text();
+    expect(text).toContain('지하2층');
+    expect(text).not.toContain('8층');
+    // 사진대지는 만들어 넣거나, 못 만들면 「빠진 것」에 이름이 남는다(빈손으로 조용히 끝나지 않음)
+    const hwpx = names.some((n) => n.startsWith('사진대지_') && n.endsWith('_지하2층.hwpx'));
+    expect(hwpx || r.failed.includes('사진대지(한글 파일)')).toBe(true);
+    expect(names.some((n) => n.startsWith('보고서항목별/'))).toBe(false);
+  }, 20_000);
   it('못 받은 사진·덜 받은 사진·안 올라온 사진은 빼고, 빠진 이름을 묶음과 화면에 남긴다', async () => {
     await seedMain();
     await seed(MAIN, [], [], [{ id: 'photo-wait-01', pinId: 'pin-08-00001', up: false, takenAt: T0 + 99_000 }]);

@@ -92,7 +92,19 @@ type WriteTx = IDBPTransaction<InspectDB, StoreName[], 'readwrite'>;
 async function writeTx<T>(stores: StoreName[], fn: (tx: WriteTx) => Promise<T>): Promise<T> {
   const db = await getDb();
   const tx = db.transaction(Array.from(new Set<StoreName>([...stores, 'projects'])), 'readwrite');
-  const out = await fn(tx);
+  let out: T;
+  try {
+    out = await fn(tx);
+  } catch (e) {
+    // 중간에 오류가 나면 앞서 쓴 것까지 모두 되돌린다(반만 저장되지 않게 — 그냥 두면 이미 쓴 것은 저절로 저장된다)
+    try {
+      tx.abort();
+    } catch {
+      /* 이미 끝났거나 브라우저가 먼저 되돌린 거래 */
+    }
+    await tx.done.catch(() => {});
+    throw e;
+  }
   await tx.done;
   return out;
 }
@@ -138,11 +150,22 @@ export async function updateProject(id: string, patch: Partial<Pick<Project, 'na
   emitChange(id);
 }
 
-export async function markExported(id: string): Promise<void> {
+/**
+ * 「PC로 보낼 파일」을 저장·공유했을 때. snapshotAt = 그 파일에 담은 점검 updatedAt(pkg ExportResult).
+ * 그 뒤에 고친 것이 있으면 「만든 때」를 snapshotAt 으로만 적어 「PC로 보내지 않은 변경」이 남게 한다
+ * (읽고 쓰기를 한 거래로 — 예전에는 따로 읽고 써서 그사이 고친 것까지 「보냄」이 되거나 고친 시각이 되돌아갈 수 있었다, 2026-12-18 재검토)
+ */
+export async function markExported(id: string, snapshotAt: number): Promise<void> {
   const db = await getDb();
-  const p = await db.get('projects', id);
-  if (!p) return;
-  await db.put('projects', { ...p, lastExportedAt: Math.max(Date.now(), p.updatedAt) });
+  const tx = db.transaction('projects', 'readwrite');
+  const p = await tx.store.get(id);
+  if (!p) {
+    await tx.done;
+    return;
+  }
+  const at = p.updatedAt === snapshotAt ? Math.max(Date.now(), snapshotAt) : Math.min(snapshotAt, p.updatedAt - 1);
+  await tx.store.put({ ...p, lastExportedAt: Math.max(p.lastExportedAt ?? 0, at) });
+  await tx.done;
   emitChange(id);
 }
 
@@ -259,8 +282,15 @@ export async function settleSheets(projectId: string, list: readonly { id: strin
   emitChange(projectId);
 }
 
-async function addTombstoneIn(tx: WriteTx, projectId: string, kind: ItemKind, id: string, at: number): Promise<void> {
-  await tx.objectStore('tombstones').put({ id, projectId, kind, deletedAt: at });
+/**
+ * 지운 기록의 시각은 이 기기가 아는 그 기록의 마지막 고친 시각보다 꼭 늦게 — 이 휴대폰 시계가 늦거나 시계가 빠른 기기에서
+ * 고친 기록(zip 으로 받은 것 등)이면 「지금」이 그 기록의 시각보다 일러, 서버·다른 기기에서 지운 것이 되살아난다(2026-12-18 재검토).
+ * 사무실에서 옮긴 사진은 휴대폰이 모르므로 이것으로는 못 막는다(그때는 되살아나는 쪽 — 사진이 사라지지는 않음).
+ */
+const deleteStamp = (at: number, item?: { updatedAt?: number; createdAt?: number }): number => Math.max(at, (item?.updatedAt ?? item?.createdAt ?? -Infinity) + 1);
+
+async function addTombstoneIn(tx: WriteTx, projectId: string, kind: ItemKind, id: string, at: number, item?: { updatedAt?: number; createdAt?: number }): Promise<void> {
+  await tx.objectStore('tombstones').put({ id, projectId, kind, deletedAt: deleteStamp(at, item) });
 }
 
 const ALL_STORES: StoreName[] = ['sheets', 'pins', 'photos', 'audios', 'tombstones'];
@@ -274,7 +304,7 @@ export async function deleteSheet(id: string): Promise<void> {
     const pins = await tx.objectStore('pins').index('sheetId').getAll(id);
     for (const p of pins) await deletePinIn(tx, p, now);
     await tx.objectStore('sheets').delete(id);
-    await addTombstoneIn(tx, s.projectId, 'sheet', id, now);
+    await addTombstoneIn(tx, s.projectId, 'sheet', id, now, s);
     await touchIn(tx, s.projectId, now);
     return s.projectId;
   });
@@ -349,23 +379,23 @@ async function floorPinIn(tx: WriteTx, sheetId: string, now: number): Promise<Pi
 
 /** 핀과 그 안의 사진·녹음을 모두 지운다(층을 지울 때). 「층 사진」 묶음 자체에는 지운 기록을 남기지 않는다(lib/floorPin.ts) */
 async function deletePinIn(tx: WriteTx, pin: Pin, at: number): Promise<void> {
-  const photos = await tx.objectStore('photos').index('pinId').getAllKeys(pin.id);
-  for (const k of photos) {
-    await tx.objectStore('photos').delete(k);
-    await addTombstoneIn(tx, pin.projectId, 'photo', k, at);
+  const photos = await tx.objectStore('photos').index('pinId').getAll(pin.id);
+  for (const ph of photos) {
+    await tx.objectStore('photos').delete(ph.id);
+    await addTombstoneIn(tx, pin.projectId, 'photo', ph.id, at, ph);
   }
   await dropPinIn(tx, pin, at);
 }
 
 /** 핀과 그 녹음을 지운다(사진은 이미 다른 곳으로 갔거나 지워진 뒤) */
 async function dropPinIn(tx: WriteTx, pin: Pin, at: number): Promise<void> {
-  const audios = await tx.objectStore('audios').index('pinId').getAllKeys(pin.id);
-  for (const k of audios) {
-    await tx.objectStore('audios').delete(k);
-    await addTombstoneIn(tx, pin.projectId, 'audio', k, at);
+  const audios = await tx.objectStore('audios').index('pinId').getAll(pin.id);
+  for (const a of audios) {
+    await tx.objectStore('audios').delete(a.id);
+    await addTombstoneIn(tx, pin.projectId, 'audio', a.id, at, a);
   }
   await tx.objectStore('pins').delete(pin.id);
-  if (!isUnplaced(pin)) await addTombstoneIn(tx, pin.projectId, 'pin', pin.id, at);
+  if (!isUnplaced(pin)) await addTombstoneIn(tx, pin.projectId, 'pin', pin.id, at, pin);
 }
 
 /**
@@ -494,7 +524,7 @@ export async function deletePhoto(id: string): Promise<void> {
     if (!ph) return null;
     const now = Date.now();
     await tx.objectStore('photos').delete(id);
-    await addTombstoneIn(tx, ph.projectId, 'photo', id, now);
+    await addTombstoneIn(tx, ph.projectId, 'photo', id, now, ph);
     await touchIn(tx, ph.projectId, now);
     return ph.projectId;
   });
@@ -515,7 +545,7 @@ export async function deleteAudio(id: string): Promise<void> {
     if (!a) return null;
     const now = Date.now();
     await tx.objectStore('audios').delete(id);
-    await addTombstoneIn(tx, a.projectId, 'audio', id, now);
+    await addTombstoneIn(tx, a.projectId, 'audio', id, now, a);
     await touchIn(tx, a.projectId, now);
     return a.projectId;
   });
