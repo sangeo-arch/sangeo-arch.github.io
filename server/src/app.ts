@@ -83,6 +83,9 @@ import {
   LOOSE_FRESH_MAX,
   LOOSE_FRESH_MS,
   LOOSE_HARD_MAX,
+  ROWS_MAX,
+  FUTURE_SKEW_MS,
+  type FieldRecordKind,
 } from '../../src/shared/sync-model';
 import type { FileStore, Item, Store } from './ports';
 
@@ -207,22 +210,72 @@ const pkOf = (pid: string) => `P#${pid}`;
 const fileSk = (kind: FileKind, id: string) => `F#${kind}#${id}`;
 
 /**
+ * 시계가 빠른 기기의 기록 판을 처음 받은 서버 시각(줄의 `fut` 칸, 「판 시각:처음 받은 서버 시각」 글자들).
+ * 같은 판이 다시 오면 그 시각으로 잘라 시각이 늘지 않게 한다(parseFieldRequest 의 baseOf). 기록마다 FUT_MAX 개까지(늦은 판부터).
+ */
+const FUT_MAX = 8;
+const futParse = (list: unknown): { raw: number; at: number }[] =>
+  (Array.isArray(list) ? list : [])
+    .map((x) => (typeof x === 'string' ? x.split(':').map(Number) : []))
+    .filter((v) => v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]))
+    .map(([raw, at]) => ({ raw, at }));
+/**
+ * 이 판을 자를 서버 시각. 기억한 판이면 처음 받은 때.
+ * 처음 온 판인데 아직 미래 시각이면서 이 줄에 그보다 늦은 판이 이미 기억돼 있으면(같은 빠른 시계의 더 옛 판이 늦게 도착 — zip 으로 옮긴 사본 등),
+ * 그 늦은 판을 받은 때보다 조금 이르게 — 옛 판이 새 판을 이기지 않게(2026-12-19 검토).
+ * 미래가 아닌 시각(사무실 PC·바른 시계)에는 이 규칙을 쓰지 않는다: 시계가 다른 기기끼리는 판 시각 크기로 앞뒤를 정할 수 없다.
+ */
+export function futAt(list: unknown, raw: number, now: number): number | undefined {
+  const es = futParse(list);
+  const hit = es.find((e) => e.raw === raw);
+  if (hit) return hit.at;
+  if (raw <= now + FUTURE_SKEW_MS) return undefined;
+  const newer = es.filter((e) => e.raw > raw).map((e) => e.at - 1);
+  return newer.length ? Math.min(now, ...newer) : undefined;
+}
+/** 기억에 더한 새 목록. 이미 있거나(같은 판) 너무 옛 판이라 남지 못하면 undefined(쓸 것 없음) */
+export function futAdd(list: unknown, e: { raw: number; at: number }): string[] | undefined {
+  const cur = futParse(list);
+  if (cur.some((x) => x.raw === e.raw)) return undefined;
+  const next = [...cur, e].sort((a, b) => b.raw - a.raw).slice(0, FUT_MAX);
+  return next.includes(e) ? next.map((x) => `${x.raw}:${x.at}`) : undefined;
+}
+
+/**
  * 읽고-합치고-쓰기. 그사이 다른 요청이 먼저 썼으면(rev 가 바뀜) 다시 읽어 합친다.
  * 합친 결과가 지금과 같으면 쓰지 않는다(같은 것을 몇 번 보내도 표가 안 바뀜).
+ * mem = 이번에 처음 받아 시각을 자른 판(줄의 `fut` 에 기억). 기록이 지는 판이어도 기억은 남긴다(다시 와도 같은 시각으로 지게).
+ * 합친 기록이 바뀌었을 때만 true(기억만 적은 것은 「받아 바꿈」이 아니다 — recvAt·fieldAt 을 올리지 않음).
  */
-/** 합쳐서 바뀌었을 때만 쓴다. 썼으면 true. */
-async function upsert<T>(store: Store, pk: string, sk: string, cur: Item | undefined, incoming: T, merge: (a: T | undefined, b: T) => T, extra?: (v: T) => Record<string, unknown>): Promise<boolean> {
+async function upsert<T>(
+  store: Store,
+  pk: string,
+  sk: string,
+  cur: Item | undefined,
+  incoming: T,
+  merge: (a: T | undefined, b: T) => T,
+  extra?: (v: T) => Record<string, unknown>,
+  mem?: { raw: number; at: number },
+): Promise<boolean> {
   let item = cur;
   for (let attempt = 0; attempt < 8; attempt++) {
     const curVal = item?.d ? (JSON.parse(item.d) as T) : undefined;
     const next = merge(curVal, incoming);
-    if (curVal !== undefined && stable(next) === stable(curVal)) return false;
+    const fut = mem ? futAdd(item?.fut, mem) : undefined;
+    const same = curVal !== undefined && stable(next) === stable(curVal);
+    if (same && !fut) return false;
     const rev = item?.rev ?? 0;
-    const ok = await store.update(pk, sk, { set: { d: JSON.stringify(next), rev: rev + 1, ...extra?.(next) }, ifRev: item ? rev : null });
-    if (ok) return true;
+    const set = same ? { fut, rev: rev + 1 } : { d: JSON.stringify(next), rev: rev + 1, ...extra?.(next), ...(fut ? { fut } : {}) };
+    const ok = await store.update(pk, sk, { set, ifRev: item ? rev : null });
+    if (ok) return !same;
     item = await store.get(pk, sk);
   }
   throw new HttpError(503, 'busy');
+}
+
+/** 새 줄을 만들 때: 한 점검의 줄 수 상한(있던 줄만 고치는 요청은 막지 않는다) */
+function checkRows(have: number, adding: number): void {
+  if (adding > 0 && have + adding > ROWS_MAX) throw new HttpError(409, 'too-many-rows');
 }
 
 /** 표의 줄들 → 보일지 계산에 넣을 모양 */
@@ -287,23 +340,56 @@ const metaExtra = (pid: string) => (v: StoredProject) => ({
 });
 
 // ── PUT /p/{pid}/field ─────────────────────────────────────
+/** 기록 종류·id → 서버 표의 줄 이름 */
+const recordSk = (kind: FieldRecordKind, id: string): string =>
+  kind === 'project' ? 'META' : kind === 'sheet' ? `S#${id}` : kind === 'pin' ? `R#${id}` : kind === 'photo' ? fileSk('photo', id) : kind === 'audio' ? fileSk('audio', id) : `T#${id}`;
+
 async function putField(deps: Deps, pid: string, body: unknown): Promise<FieldResponse> {
   const now = deps.now();
-  const { req, dropped, altered } = parseFieldRequest(body, pid, now);
+  // 먼저 모양만 검사(표를 읽기 전에 거절)
+  parseFieldRequest(body, pid, now);
   const { store } = deps;
   const pk = pkOf(pid);
   const bySk = new Map((await store.query(pk)).map((i) => [i.SK, i]));
+  // 시계가 5분 넘게 빨랐던 기기의 판은 처음 받은 서버 시각으로 자른다 — 다시 보내도 시각이 늘지 않고,
+  // 시간이 흘러 그 판의 시각이 더는 미래가 아니게 된 뒤에도 같다(그때 원래 시각을 쓰면 사무실에서 그사이 옮긴 것을 이긴다)
+  const parsed = parseFieldRequest(body, pid, now, (kind, id, raw) => futAt(bySk.get(recordSk(kind, id))?.fut, raw, now));
+  const { req, dropped, altered } = parsed;
+  // 이번에 처음 자른 판 → 그 줄에 기억(이미 기억한 판은 futAdd 가 건너뜀)
+  const memOf = new Map(parsed.clamped.map((c) => [recordSk(c.kind, c.id), { raw: c.raw, at: c.at }]));
+  const mem = (sk: string) => memOf.get(sk);
+
+  // 이 요청이 새로 만들 줄 수
+  const adding = new Set<string>();
+  const sks = [
+    'META',
+    ...req.sheets.map((s) => `S#${s.id}`),
+    ...req.pins.map((p) => `R#${p.id}`),
+    ...req.photos.map((p) => fileSk('photo', p.id)),
+    ...req.audios.map((a) => fileSk('audio', a.id)),
+    ...req.tombstones.map((t) => `T#${t.id}`),
+    ...req.files.map((f) => fileSk(f.kind, f.id)),
+  ];
+  for (const sk of sks) if (!bySk.has(sk)) adding.add(sk);
+  checkRows(bySk.size, adding.size);
+
   const tasks: (() => Promise<void>)[] = [];
   // 무엇이든 바뀌었는지(휴지통의 「지운 뒤 새로 올라옴」은 서버 시각끼리 견준다 — 휴대폰 시각은 틀릴 수 있다)
   let changed = false;
   const recv = () => ({ recvAt: now });
   const put = (p: Promise<boolean>) => p.then((w) => void (w && (changed = true)));
-  tasks.push(() => put(upsert<StoredProject>(store, pk, 'META', bySk.get('META'), req.project, mergeProject, metaExtra(pid))));
-  for (const s of req.sheets) tasks.push(() => put(upsert(store, pk, `S#${s.id}`, bySk.get(`S#${s.id}`), storedSheetOf(s), mergeSheet)));
-  for (const p of req.pins) tasks.push(() => put(upsert(store, pk, `R#${p.id}`, bySk.get(`R#${p.id}`), p, mergePin, recv)));
-  for (const p of req.photos) tasks.push(() => put(upsert(store, pk, fileSk('photo', p.id), bySk.get(fileSk('photo', p.id)), p, mergePhoto, recv)));
-  for (const a of req.audios) tasks.push(() => put(upsert(store, pk, fileSk('audio', a.id), bySk.get(fileSk('audio', a.id)), a, mergeAudio)));
-  for (const t of req.tombstones) tasks.push(() => put(upsert(store, pk, `T#${t.id}`, bySk.get(`T#${t.id}`), t, mergeTomb)));
+  tasks.push(() => put(upsert<StoredProject>(store, pk, 'META', bySk.get('META'), req.project, mergeProject, metaExtra(pid), mem('META'))));
+  for (const s of req.sheets) tasks.push(() => put(upsert(store, pk, `S#${s.id}`, bySk.get(`S#${s.id}`), storedSheetOf(s), mergeSheet, undefined, mem(`S#${s.id}`))));
+  for (const p of req.pins) tasks.push(() => put(upsert(store, pk, `R#${p.id}`, bySk.get(`R#${p.id}`), p, mergePin, recv, mem(`R#${p.id}`))));
+  for (const p of req.photos) {
+    const sk = fileSk('photo', p.id);
+    tasks.push(() => put(upsert(store, pk, sk, bySk.get(sk), p, mergePhoto, recv, mem(sk))));
+  }
+  for (const a of req.audios) {
+    const sk = fileSk('audio', a.id);
+    tasks.push(() => put(upsert(store, pk, sk, bySk.get(sk), a, mergeAudio, undefined, mem(sk))));
+  }
+  for (const t of req.tombstones) tasks.push(() => put(upsert(store, pk, `T#${t.id}`, bySk.get(`T#${t.id}`), t, mergeTomb, undefined, mem(`T#${t.id}`))));
   for (const f of req.files) {
     const dec = decEntry(f.size, f.mime);
     const decs = bySk.get(fileSk(f.kind, f.id))?.dec ?? [];
@@ -513,6 +599,8 @@ async function patchBuilding(deps: Deps, pid: string, body: unknown) {
     // 한 번 확인된 건축물대장 id 에는 다른 내용을 알리지 못하게(사진 원본과 같은 규칙)
     const existing = await deps.store.get(pk, fileSk('ledger', l.id));
     if (existing?.ok?.length && !existing.ok.some((e) => parseOk(e)?.sha256 === l.sha256)) throw new HttpError(409, 'conflict');
+    // 올릴 때마다 새 id(새 줄) — 한 점검의 줄 수 상한
+    if (!existing) checkRows((await deps.store.query(pk)).length, 1);
     const dec = decEntry(size, mime);
     if (!existing?.dec?.includes(dec)) {
       if ((existing?.dec?.length ?? 0) >= DEC_MAX) throw new HttpError(409, 'too-many');
@@ -558,6 +646,10 @@ async function patchHide(deps: Deps, pid: string, body: unknown) {
     want.set(hideSk(kind, x.id), { id: x.id, kind, hidden: x.hidden, at: now });
   }
   const bySk = new Map((await deps.store.query(pk)).map((i) => [i.SK, i]));
+  // 서버에 있는 기록·사진·자료만(서버는 줄을 지우지 않으므로 사무실 화면에 보였던 것은 늘 있다)
+  const target = (h: WireHide) => (h.kind === 'pin' ? `R#${h.id}` : h.kind === 'photo' ? fileSk('photo', h.id) : `D#${h.id}`);
+  if ([...want.values()].some((h) => !bySk.has(target(h)))) throw new HttpError(400, 'item-unknown');
+  checkRows(bySk.size, [...want.keys()].filter((sk) => !bySk.has(sk)).length);
   await pool(
     8,
     [...want.entries()].map(([sk, h]) => () => upsert<WireHide>(deps.store, pk, sk, bySk.get(sk), h, mergeHide)),
@@ -625,6 +717,11 @@ async function patchTags(deps: Deps, pid: string, body: unknown) {
     if (o.add.has(x.tag)) throw new HttpError(400, 'tag-both');
     o.remove.add(x.tag);
   }
+  // 서버에 있는 사진·쪽에만 붙인다(사진 파일만 먼저 올라오고 기록이 아직 없는 것도 — 합치기는 항목을 기록보다 먼저 붙인다)
+  const pk = pkOf(pid);
+  const bySk = new Map((await deps.store.query(pk)).map((i) => [i.SK, i]));
+  if ([...ops.keys()].some((id) => !bySk.has(fileSk('photo', id)) && !bySk.has(fileSk('page', id)))) throw new HttpError(400, 'tag-unknown');
+  checkRows(bySk.size, [...ops.keys()].filter((id) => !bySk.has(`E#F#${id}`)).length);
   // 집합에 더하기·빼기라서 두 PC 가 동시에 다른 항목을 붙여도 둘 다 남는다.
   // 기록(「지난번 지적」)에서 따라온 항목은 tags 에 없으므로, 빼면 off 에 적어 그 사진에서만 안 보이게 한다(다시 붙이면 off 에서 지움)
   await pool(

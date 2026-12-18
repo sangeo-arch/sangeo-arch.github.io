@@ -7,11 +7,13 @@
  *
  * **이 기록에는 지운 기록(tombstone)을 절대 남기지 않는다** — id 가 모든 기기에서 같아서, 한 기기의 지운 기록이 다른 기기가 찍은 사진까지 숨긴다.
  */
+import { FLOOR_PIN, isFloorPinId } from '../shared/sync-model';
 import { defaultPlace } from './record';
 import type { Pin } from './types';
 
-export const FLOOR_PIN = 'floor-';
-export const isUnplaced = (pin: { id: string }): boolean => pin.id.startsWith(FLOOR_PIN);
+// 앞 글자는 서버와 같이 쓴다(서버가 이 id 의 지운 기록을 받지 않는다)
+export { FLOOR_PIN };
+export const isUnplaced = (pin: { id: string }): boolean => isFloorPinId(pin.id);
 /** 층 사진 기록 id. 사무실 휴지통에 간 기록이 있으면 n 을 올려 새로 만든다(되살리면 지운 사진까지 돌아오므로 다시 쓰지 않음) */
 export const floorPinId = (sheetId: string, n = 1): string => `${FLOOR_PIN}${n > 1 ? `${n}-` : ''}${sheetId.slice(-54)}`;
 

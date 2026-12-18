@@ -3,7 +3,7 @@
  * 실제와 같게 하려는 것: 조건부 쓰기(rev), 집합 더하기·빼기, 그리고 S3 가 올리기 때
  * 서명된 형식·해시·크기를 확인하고 내용의 SHA-256 이 다르면 거절(BadDigest)하는 것.
  */
-import { hexToBase64 } from '../../src/shared/sync-model';
+import { hexToBase64, ROWS_READ_MAX } from '../../src/shared/sync-model';
 import type { FileHead, FileStore, Item, Store, UpdateOp } from './ports';
 
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
@@ -17,7 +17,10 @@ export class MemoryStore implements Store {
 
   async query(pk: string): Promise<Item[]> {
     await gap();
-    return [...(this.data.get(pk)?.values() ?? [])].map(clone).sort((a, b) => (a.SK < b.SK ? -1 : a.SK > b.SK ? 1 : 0));
+    const part = this.data.get(pk);
+    // 실제(aws.ts)와 같게: 한 점검의 줄이 읽기 상한을 넘으면 자르지 않고 오류
+    if ((part?.size ?? 0) > ROWS_READ_MAX) throw new Error('too-many-rows');
+    return [...(part?.values() ?? [])].map(clone).sort((a, b) => (a.SK < b.SK ? -1 : a.SK > b.SK ? 1 : 0));
   }
 
   async get(pk: string, sk: string): Promise<Item | undefined> {

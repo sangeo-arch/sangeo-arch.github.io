@@ -6,7 +6,9 @@
  * - 서버는 받은 것을 다 저장하고, 보일지 말지는 읽을 때 계산한다 → 도착 순서와 상관없이 같은 결과.
  * - 합치기는 모두 「더 큰 쪽 고르기」라서 순서를 바꿔도·두 번 받아도 같다(같은 시각이면 내용 글자 순서로 정함).
  * - 들어온 시각은 서버 시각 + 5분까지로 자른다(휴대폰 시계가 틀려도 영영 이기지 않게).
+ *   같은 판을 다시 보내면 그 판을 처음 받은 서버 시각으로 자른다(다시 보낼 때마다 시각이 늘어나지 않게 — `parseFieldRequest` `baseOf`).
  * - 지운 id·모르는 파일 형식도 거절하지 않는다(저장하고 숨김 / application/octet-stream).
+ *   단 「층 사진」 묶음(FLOOR_PIN)의 지운 기록은 받지도 쓰지도 않는다(모든 기기에서 같은 id).
  */
 import { CHECK_METHODS, type CheckMethod, type ItemKind, type Measure, type PinPrior } from '../lib/types';
 import itemsV1 from '../data/seumteo-items.v1.json';
@@ -23,6 +25,20 @@ export const FIELD_MAX_ITEMS = 250;
 export const URLS_MAX = 200;
 /** 항목 붙이기·빼기 한 번에 최대 */
 export const TAGS_MAX = 400;
+/**
+ * 한 점검(서버 표의 한 묶음)의 줄 수 상한 — 사진 한 장에 줄 3~4개(기록·작은 그림·항목·휴지통)라 사진 7천 장쯤.
+ * 새 줄을 만드는 요청이 이것을 넘기면 409 `too-many-rows`(있던 줄 고치기는 된다). 끝없이 늘어 점검이 안 열리지 않게.
+ * 요청마다 읽은 줄 수로 재므로 동시에 온 요청은 조금 넘길 수 있다(한 번에 수만 줄 안쪽) → 읽기 상한 ROWS_READ_MAX 는 넉넉히 둔다.
+ * 읽기 상한을 넘으면 자르지 않고 오류를 낸다(일부만 읽고 판단하지 않게 — 정상으로는 닿지 않는 안전장치).
+ */
+export const ROWS_MAX = 30_000;
+export const ROWS_READ_MAX = 100_000;
+/**
+ * 「층 사진」 묶음 기록 id 의 앞 글자(`lib/floorPin.ts`). id 가 층마다 정해져 모든 기기에서 같으므로,
+ * 한 기기의 지운 기록이 다른 휴대폰 사진까지 숨긴다 → 서버는 이 id 의 지운 기록을 받지도 쓰지도 않는다.
+ */
+export const FLOOR_PIN = 'floor-';
+export const isFloorPinId = (id: string): boolean => id.startsWith(FLOOR_PIN);
 
 /**
  * ledger = 건축물대장(사무실 화면에서 올림, 2026-12-09)
@@ -535,16 +551,56 @@ export function clampTime(v: unknown, now: number): number {
   return Math.min(t, now + FUTURE_SKEW_MS);
 }
 
+/** 기록 하나의 종류(서버가 시각을 기억하는 단위) */
+export type FieldRecordKind = 'project' | 'sheet' | 'pin' | 'photo' | 'audio' | 'tomb';
+/**
+ * 시각을 자른 기록 하나 — 그 판의 「판 시각」(기록이 마지막으로 고쳐진 시각, 기기가 보낸 그대로)과 자를 때 쓴 서버 시각.
+ * 서버는 이것을 그 줄에 기억해 두었다가 같은 판이 다시 오면 at 으로 다시 자른다(`baseOf`).
+ */
+export interface ClampedRecord {
+  kind: FieldRecordKind;
+  id: string;
+  raw: number;
+  at: number;
+}
+/** 이 기록의 이 판을 자를 때 쓸 서버 시각(처음 받은 때). 모르면 undefined → 이번 요청의 서버 시각 */
+export type BaseOf = (kind: FieldRecordKind, id: string, raw: number) => number | undefined;
+
 /**
  * PUT /p/{pid}/field 본문 검사. 점검 id 가 틀리면 요청 전체를 거절하고,
  * 항목 하나의 모양이 틀리면 그것만 빼고(dropped) 나머지는 받는다 — 한 장 때문에 영영 못 올리는 일이 없게.
+ *
+ * 미래 시각(시계가 5분 넘게 빠른 기기): 기록마다 「판 시각」(사진·기록·층·점검 = updatedAt, 녹음 = createdAt, 지운 기록 = deletedAt)으로
+ * 판을 알아보고, `baseOf` 가 그 판을 처음 받은 서버 시각을 알려 주면 그 시각 + 5분으로 자른다. 모르는 판(처음 온 판)은 지금 + 5분.
+ * 예전에는 요청 때마다 「지금 + 5분」이라, 시계가 빠른 휴대폰이 같은 사진을 다시 보낼 때마다 시각이 늘어나
+ * 사무실에서 옮긴 사진을 이기고 되돌렸다(2026-12-18 재검토). 휴대폰이 정말 다시 고치면 판 시각이 바뀌어 새 판으로 받는다.
+ * 잘린 기록은 `clamped` 로 알린다(서버가 기억해 둠).
  */
-export function parseFieldRequest(body: unknown, pid: string, now: number): { req: FieldRequest; dropped: number; altered: number } {
+export function parseFieldRequest(
+  body: unknown,
+  pid: string,
+  now: number,
+  baseOf?: BaseOf,
+): { req: FieldRequest; dropped: number; altered: number; clamped: ClampedRecord[] } {
   if (!isObj(body) || !isObj(body.project)) throw new InputError('project');
   const p = body.project;
   if (p.id !== pid || !isId(pid)) throw new InputError('project.id');
   let dropped = 0;
   let altered = 0;
+  const clamped: ClampedRecord[] = [];
+  /** 기록 하나의 시각 자르개: 판 시각으로 기준 서버 시각을 정하고, 하나라도 잘렸으면 끝낼 때 알린다 */
+  const timer = (kind: FieldRecordKind, id: string, order: unknown) => {
+    const raw = Math.max(0, num(order));
+    const at = baseOf?.(kind, id, raw) ?? now;
+    let cut = false;
+    const t = (v: unknown): number => {
+      const x = clampTime(v, at);
+      if (x < num(v)) cut = true;
+      return x;
+    };
+    const end = () => void (cut && clamped.push({ kind, id, raw, at }));
+    return { t, end };
+  };
   /** 사람이 적은 글: 길면 자르고 「바뀜」으로 센다 */
   const txt = (v: unknown, max: number): string => {
     if (typeof v !== 'string') return '';
@@ -564,7 +620,8 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
   };
   const total = ['sheets', 'pins', 'photos', 'audios', 'tombstones', 'files'].reduce((s, k) => s + (Array.isArray(body[k]) ? (body[k] as unknown[]).length : 0), 0);
   if (total > FIELD_MAX_ITEMS) throw new InputError('too many');
-  const t = (v: unknown) => clampTime(v, now);
+  const pt = timer('project', pid, p.updatedAt);
+  const t = pt.t;
   const createdAt = t(p.createdAt);
   const project: WireProject = {
     id: pid,
@@ -574,10 +631,12 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
     updatedAt: t(p.updatedAt),
     metaUpdatedAt: p.metaUpdatedAt === undefined ? createdAt : t(p.metaUpdatedAt),
   };
+  pt.end();
   const sheets = list<WireSheet>(body.sheets, (s) => {
     if (!isId(s.id)) return null;
     const noplan = s.kind === 'noplan';
-    return {
+    const { t, end } = timer('sheet', s.id, s.updatedAt);
+    const out: WireSheet = {
       id: s.id,
       name: txt(s.name, TEXT_MAX.sheetName),
       order: Math.round(num(s.order)),
@@ -589,9 +648,12 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
       createdAt: t(s.createdAt),
       updatedAt: t(s.updatedAt),
     };
+    end();
+    return out;
   });
   const pins = list<WirePin>(body.pins, (x) => {
     if (!isId(x.id) || !isId(x.sheetId)) return null;
+    const { t, end } = timer('pin', x.id, x.updatedAt);
     const pin: WirePin = {
       id: x.id,
       sheetId: x.sheetId,
@@ -628,12 +690,14 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
         pin.prior = pr.prior;
       } else altered += 1;
     }
+    end();
     return pin;
   });
   const photos = list<WirePhoto>(body.photos, (x) => {
     if (!isId(x.id) || !isId(x.pinId)) return null;
+    const { t, end } = timer('photo', x.id, x.updatedAt === undefined ? x.createdAt : x.updatedAt);
     const created = t(x.createdAt);
-    return {
+    const out: WirePhoto = {
       id: x.id,
       pinId: x.pinId,
       mime: fileMime('photo', x.mime),
@@ -643,14 +707,24 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
       createdAt: created,
       updatedAt: x.updatedAt === undefined ? created : t(x.updatedAt),
     };
+    end();
+    return out;
   });
   const audios = list<WireAudio>(body.audios, (x) => {
     if (!isId(x.id) || !isId(x.pinId)) return null;
-    return { id: x.id, pinId: x.pinId, mime: fileMime('audio', x.mime), durationMs: Math.max(0, num(x.durationMs)), createdAt: t(x.createdAt) };
+    const { t, end } = timer('audio', x.id, x.createdAt);
+    const out: WireAudio = { id: x.id, pinId: x.pinId, mime: fileMime('audio', x.mime), durationMs: Math.max(0, num(x.durationMs)), createdAt: t(x.createdAt) };
+    end();
+    return out;
   });
-  const tombstones = list<WireTomb>(body.tombstones, (x) => {
+  // 「층 사진」 묶음의 지운 기록은 받지 않는다(빠진 것으로도 세지 않음 — 휴대폰이 「기록 남음」에 묶이지 않게)
+  const tombsIn = Array.isArray(body.tombstones) ? body.tombstones.filter((x) => !(isObj(x) && typeof x.id === 'string' && isFloorPinId(x.id))) : body.tombstones;
+  const tombstones = list<WireTomb>(tombsIn, (x) => {
     if (!isId(x.id) || !ITEM_KINDS.includes(x.kind as ItemKind)) return null;
-    return { id: x.id, kind: x.kind as ItemKind, deletedAt: t(x.deletedAt) };
+    const { t, end } = timer('tomb', x.id, x.deletedAt);
+    const out: WireTomb = { id: x.id, kind: x.kind as ItemKind, deletedAt: t(x.deletedAt) };
+    end();
+    return out;
   });
   const files = list<WireFile>(body.files, (x) => {
     const kind = x.kind as FileKind;
@@ -661,7 +735,7 @@ export function parseFieldRequest(body: unknown, pid: string, now: number): { re
     if (!Number.isInteger(size) || size <= 0 || size > MAX_BYTES[kind]) return null;
     return { kind, id: x.id, size, mime: fileMime(kind, x.mime), ...(isSha(x.sha256) ? { sha256: x.sha256 } : {}) };
   });
-  return { req: { project, sheets, pins, photos, audios, tombstones, files, verify: body.verify === true }, dropped, altered };
+  return { req: { project, sheets, pins, photos, audios, tombstones, files, verify: body.verify === true }, dropped, altered, clamped };
 }
 
 // ── 서버에 저장하는 모양 ───────────────────────────────────
@@ -902,7 +976,8 @@ export function visibleTags(own: readonly string[], fromPin: readonly string[], 
  */
 export function computeView(s: ServerState): ProjectView {
   const tomb = new Map<string, number>();
-  for (const t of s.tombs) tomb.set(t.id, Math.max(tomb.get(t.id) ?? -Infinity, t.deletedAt));
+  // 「층 사진」 묶음의 지운 기록은 쓰지 않는다(이 판 전에 받아 둔 것도 — 다른 휴대폰 사진까지 숨기므로)
+  for (const t of s.tombs) if (!isFloorPinId(t.id)) tomb.set(t.id, Math.max(tomb.get(t.id) ?? -Infinity, t.deletedAt));
   const gone = (id: string, at: number) => tomb.has(id) && tomb.get(id)! >= at;
   const files = new Map(s.files.map((f) => [`${f.kind}#${f.id}`, f]));
   const fileOf = (kind: FileKind, id: string) => files.get(`${kind}#${id}`);
