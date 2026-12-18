@@ -159,7 +159,7 @@ check('사진 되살리기', (await page.getByTestId('dash-photo').count()) === 
 // ③ 점검 지우기 → 휴지통 → 되살리기, 목록 주소·주소로 찾기
 await page.getByRole('button', { name: '이 점검 지우기' }).click();
 await page.getByRole('button', { name: '휴지통으로' }).click();
-await page.getByText('올라간 점검').first().waitFor();
+await page.getByRole('heading', { name: '점검 목록' }).waitFor();
 await page.waitForTimeout(500);
 check('점검 지우기 → 목록에서 빠짐', (await page.getByTestId('dash-row').count()) === 0);
 await page.getByRole('button', { name: '휴지통', exact: true }).click();

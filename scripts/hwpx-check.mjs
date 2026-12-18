@@ -64,7 +64,7 @@ const pins = [
 ];
 for (const pin of pins) {
   await p.getByRole('tab', { name: new RegExp(`^${pin.floor}`) }).click();
-  await p.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
+  await p.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
   const box = await p.locator('.plan').boundingBox();
   await p.touchscreen.tap(box.x + box.width * pin.at[0], box.y + box.height * pin.at[1]);
   await p.getByPlaceholder('예: 남자 화장실 천장').waitFor();

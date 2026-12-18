@@ -251,9 +251,11 @@ export function PinRecord(props: Props) {
       {/* 1. 사진 — 가장 먼저, 가장 크게 */}
       {/* 사진을 찍은 뒤에는 「저장하고 닫기」가 주 단추가 된다(한 화면에 주 단추 하나) */}
       <button class={`btn ${props.photos.length ? 'btn-secondary' : 'btn-primary'} btn-block btn-big`} type="button" onClick={startCamera}>
-        사진 찍기{props.photos.length ? ` (${props.photos.length}장)` : ''}
+        {props.photos.length ? '사진 더 찍기' : '사진 찍기'}
       </button>
       {props.photos.length > 0 ? (
+        <>
+        <p class="cap" style="margin:12px 0 0">찍은 사진 <strong class="num">{props.photos.length}장</strong></p>
         <div class="thumbs">
           {props.photos.map((p, i) => (
             <button key={p.id} type="button" class="thumb" onClick={() => setViewer(i)} aria-label={`사진 ${i + 1} 크게 보기`}>
@@ -262,6 +264,7 @@ export function PinRecord(props: Props) {
             </button>
           ))}
         </div>
+        </>
       ) : (
         <p class="cap" style="margin:8px 0 0">휴대폰을 가로로 눕혀, 멀리서 한 장 → 가까이 한 장.</p>
       )}
@@ -359,7 +362,7 @@ export function PinRecord(props: Props) {
       )}
       {canRecord() ? (
         <button class={`btn ${rec ? 'btn-danger' : 'btn-secondary'} btn-block`} style="margin-top:8px" type="button" onClick={toggleRecord}>
-          {rec ? '녹음 멈추고 저장하기' : '녹음하기'}
+          {rec ? '녹음 멈추고 저장하기' : '목소리 그대로 녹음하기'}
         </button>
       ) : (
         <p class="cap">이 브라우저에서는 녹음을 할 수 없어요.</p>

@@ -236,7 +236,8 @@ export function summaryLine(s: SyncSummary): string {
   if (s.photosUp < s.photos) return head;
   const others = s.filesLeft - (s.photos - s.photosUp);
   if (others > 0) return `${head} · 남은 파일 ${others}개`;
-  return `${head} · 기록 남음`;
+  // 「기록 남음」은 뜻을 알기 어려웠다(2026-12-19 60대 재검토)
+  return `${head} · 메모·위치가 아직 안 올라감`;
 }
 
 // ── 이 휴대폰에서만 지우기(H4) ──────────────────────────────

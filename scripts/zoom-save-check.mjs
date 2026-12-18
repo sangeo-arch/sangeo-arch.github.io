@@ -49,7 +49,7 @@ async function seed(page, location = '정문') {
 }
 
 async function openCamera(page) {
-  await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).click();
+  await page.locator('.sheet-panel').getByRole('button', { name: /^사진 (더 )?찍기/ }).click();
   await page.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0, null, { timeout: 15000 });
   await page.locator('.cam-zoom').waitFor({ timeout: 10000 });
 }
@@ -161,7 +161,7 @@ const layout = (page, sel) =>
   const state = await page.locator('[data-testid="save-state"]').textContent();
   ok('④ 저장 상태 줄: 사진 2장·위치 이름', /✓ 이 휴대폰에 저장됨 — 사진 2장 · 위치 「정문」/.test(state ?? ''), state);
   const saveBtnPrimary = await page.locator('[data-testid="pin-save"]').evaluate((b) => b.classList.contains('btn-primary'));
-  const camBtnSecondary = await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).evaluate((b) => b.classList.contains('btn-secondary'));
+  const camBtnSecondary = await page.locator('.sheet-panel').getByRole('button', { name: /^사진 (더 )?찍기/ }).evaluate((b) => b.classList.contains('btn-secondary'));
   ok('④ 사진이 있으면 「저장하고 닫기」가 주 단추(사진 찍기는 보조)', saveBtnPrimary && camBtnSecondary);
   await page.screenshot({ path: `${outDir}/4-record-saved.png`, fullPage: false });
   await page.locator('[data-testid="pin-save"]').scrollIntoViewIfNeeded();

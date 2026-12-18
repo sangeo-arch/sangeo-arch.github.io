@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { blobUrl, saveFile } from '../lib/browser';
 import type { Photo } from '../lib/types';
+import { useBackToClose } from './ui';
 
 export interface ViewerItem {
   photo: Photo;
@@ -19,6 +20,8 @@ export function PhotoViewer(props: {
   action?(photo: Photo): { label: string; run(): void } | null;
 }) {
   const [i, setI] = useState(props.start);
+  // 안드로이드 「뒤로」 = 사진만 닫기(아래 기록 창은 그대로 — 2026-12-19 60대 재검토)
+  useBackToClose(true, props.onClose);
   const item = props.items[Math.min(i, props.items.length - 1)];
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -38,11 +41,6 @@ export function PhotoViewer(props: {
         {props.allowSave && (
           <button type="button" onClick={() => saveFile(item.photo.blob, item.fileName)}>
             원본 받기
-          </button>
-        )}
-        {props.onDelete && (
-          <button type="button" onClick={() => props.onDelete!(item.photo)}>
-            사진 지우기
           </button>
         )}
         <button type="button" onClick={props.onClose}>
@@ -69,6 +67,14 @@ export function PhotoViewer(props: {
           </span>
           <button type="button" disabled={i >= props.items.length - 1} onClick={() => setI(i + 1)}>
             다음 사진
+          </button>
+        </div>
+      )}
+      {/* 지우기는 「닫기」에서 멀리, 맨 아래에(2026-12-19 60대 재검토 — 닫으려다 누르지 않게. 확인 창은 그대로) */}
+      {props.onDelete && (
+        <div class="vdel">
+          <button type="button" onClick={() => props.onDelete!(item.photo)}>
+            사진 지우기
           </button>
         </div>
       )}

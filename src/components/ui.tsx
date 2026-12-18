@@ -1,6 +1,7 @@
 /** 화면 공통 부품: 알림, 확인 창, 진행 표시, 아래에서 올라오는 칸. */
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { pushBackClose } from '../lib/backGuard';
 
 // ── 작은 저장소 ─────────────────────────────────────────
 export function createStore<T>(initial: T) {
@@ -26,13 +27,18 @@ export function createStore<T>(initial: T) {
   };
 }
 
-// ── 알림(3초) ──────────────────────────────────────────
+// ── 알림(글 길이만큼, 4~12초) ──────────────────────────────────────────
 const toastStore = createStore<{ id: number; text: string; error: boolean } | null>(null);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
+/** 알림이 떠 있는 시간 — 글이 길수록 길게(2026-12-19 60대 재검토: 3초는 다 읽기 전에 사라졌다). 오류는 더 길게 */
+export function toastMs(text: string, error = false): number {
+  const n = text.length;
+  return error ? Math.min(12000, Math.max(7000, 2500 + n * 110)) : Math.min(9000, Math.max(4000, 1500 + n * 90));
+}
 export function toast(text: string, error = false): void {
   clearTimeout(toastTimer);
   toastStore.set({ id: Date.now(), text, error });
-  toastTimer = setTimeout(() => toastStore.set(null), error ? 6000 : 3000);
+  toastTimer = setTimeout(() => toastStore.set(null), toastMs(text, error));
 }
 export function ToastHost() {
   const t = toastStore.use();
@@ -76,6 +82,13 @@ export function ConfirmHost() {
     // 되돌릴 수 없는 일에는 처음 초점을 '그대로 두기'에
     if (!req?.danger) okRef.current?.focus();
   }, [req]);
+  // 「뒤로」 = 「그대로 두기」(아래 창이 대신 닫히지 않게)
+  useBackToClose(!!req, () => {
+    const cur = confirmStore.get();
+    if (!cur) return;
+    confirmStore.set(null);
+    cur.resolve(false);
+  });
   if (!req) return null;
   const close = (ok: boolean) => {
     if (ok && req.requireCheck && !checked) {
@@ -175,6 +188,15 @@ export function BusyHost() {
 }
 
 // ── 아래에서 올라오는 칸 ─────────────────────────────────
+/** 「뒤로」로 닫히는 것(아래에서 올라온 칸·사진 크게 보기·확인 창)을 켜져 있는 동안 맨 위에 올린다 — 「뒤로」는 맨 위 하나만 닫는다(lib/backGuard.ts) */
+export function useBackToClose(active: boolean, close: () => void): void {
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useLayoutEffect(() => {
+    if (!active) return;
+    return pushBackClose(() => closeRef.current());
+  }, [active]);
+}
 export function BottomSheet(props: { title: ComponentChildren; onClose(): void; children: ComponentChildren; closeLabel?: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -183,6 +205,7 @@ export function BottomSheet(props: { title: ComponentChildren; onClose(): void; 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [props.onClose]);
+  useBackToClose(true, props.onClose);
   return (
     <>
       <div class="scrim" onClick={props.onClose} />

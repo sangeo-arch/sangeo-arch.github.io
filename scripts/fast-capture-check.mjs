@@ -6,7 +6,7 @@
 //   ⑤ 있던 핀을 누르면 그 핀에 넣기
 //   ⑥ 안드로이드 「뒤로」는 덮은 화면만 닫고, 카메라는 그대로
 //   ⑦ 층 화면 사진 줄에서 나중에 핀, 핀 지우기 → 사진이 남는지
-//   ⑧ 도면에 핀 찍고 찍기 → 바로 카메라(핀 모드)
+//   ⑧ 핀 놓고 사진 찍기 → 바로 카메라(핀 모드)
 //   ⑩ 「목록」을 누르면 나가기 전 확인: 사진 없는 층, 열 가지, 「지금 찍기」, 다 확인하면 다시 안 뜸
 //   ⑨ 저장이 실패한 사진을 층을 바꾼 뒤 다시 저장해도 찍은 층으로
 // 사용: npm run dev (다른 창, 5180) → node scripts/fast-capture-check.mjs [주소] [그림 폴더]
@@ -142,7 +142,7 @@ await btn('말이나 글로 남기기').click();
 await page.locator('.cam-cover textarea').fill('보 옆 세로 균열');
 await page.waitForTimeout(200);
 await pic('6-class-crack');
-await btn('저장하고 계속 찍기').click();
+await btn('저장하고 다음 곳 찍기').click();
 await page.locator('.cam-cover').waitFor({ state: 'detached' });
 await ready();
 d = await load();
@@ -179,7 +179,7 @@ ok('④ 핀 2에 모두 3장', d.photos.filter((p) => p.pinId === p2.id).length 
 ok('④ 개수 2개', p2.measures?.[0]?.value === '2' && p2.measures[0].unit === '개', JSON.stringify(p2));
 await btn('핀 끝내기').click();
 await page.locator('.cam-cover').waitFor();
-await btn('저장하고 계속 찍기').click();
+await btn('저장하고 다음 곳 찍기').click();
 await page.locator('.cam-top:not(.pin-mode)').waitFor();
 
 await shutter.click();
@@ -238,7 +238,7 @@ await page.waitForTimeout(400);
 d = await load();
 ok('⑦ 핀을 지워도 사진 수 그대로', d.photos.length === before && !d.pins.some((p) => p.id === p1.id), JSON.stringify(d));
 
-await btn('도면에 핀 찍고 찍기').click();
+await btn('핀 놓고 사진 찍기').click();
 await tapPlan(0.8, 0.3);
 await page.locator('.cam-top.pin-mode').waitFor();
 await ready();
@@ -292,7 +292,7 @@ await saved('1장 저장됨');
 await btn('이 사진 기록').click();
 await page.locator('.class-q').waitFor();
 await page.waitForTimeout(400);
-await btn('저장하고 계속 찍기').click();
+await btn('저장하고 다음 곳 찍기').click();
 await btn('다 찍었어요').click();
 await page.locator('.cam').waitFor({ state: 'detached' });
 await page.waitForTimeout(300);

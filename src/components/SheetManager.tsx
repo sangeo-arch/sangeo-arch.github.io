@@ -234,7 +234,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
     const ok = await confirmDialog({
       title: `「${s.name}」 그림을 바꿀까요?`,
       message:
-        `${s.width.toLocaleString()}×${s.height.toLocaleString()}px → ${next.width.toLocaleString()}×${next.height.toLocaleString()}px. 핀 ${n}개는 같은 비율 위치에 남아요.` +
+        `핀 ${n}개는 도면의 같은 자리에 남아요.` +
         (off && n ? ' 그림 가로세로 비율이 달라 핀 위치가 어긋날 수 있어요. 바꾼 뒤 핀 위치를 꼭 확인해 주세요.' : ''),
       confirmLabel: '그림 바꾸기',
     });
@@ -278,7 +278,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
         도면 파일 고르기
       </button>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" multiple hidden onChange={onFiles} data-testid="sheet-input" />
-      <p class="field-note">크게 키워도 글자가 또렷하려면 가로 4,000px 이상 그림이나 PDF가 좋아요.</p>
+      <p class="field-note">도면은 PDF 파일이 가장 또렷해요. 사진으로 찍은 도면은 크게 키우면 글자가 흐려질 수 있어요.</p>
 
       <h2>도면 없는 곳</h2>
       <p class="small muted" style="margin:0 0 8px">외부·옥상·세대 내부처럼 도면이 없는 곳은 그림 없이 기록 목록으로 남겨요.</p>
@@ -295,7 +295,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
           <h2>
             층 {sheets.length}개{' '}
             {!pulled && (
-              <button class="link" type="button" style="font-size:15px;margin-left:8px" onClick={sortByFloor}>
+              <button class="link" type="button" style="margin-left:8px" onClick={sortByFloor}>
                 층 순서대로 정리
               </button>
             )}
@@ -341,10 +341,10 @@ export function SheetManager({ data }: { data: ProjectData }) {
                 </div>
                 {!pulled && (
                   <div style="display:flex;flex-direction:column;gap:4px;flex:none">
-                    <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 위로`} disabled={i === 0} onClick={() => move(i, -1)} style="padding:0 12px">
+                    <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 위로`} disabled={i === 0} onClick={() => move(i, -1)} style="padding:0 12px;min-width:48px">
                       ▲
                     </button>
-                    <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 아래로`} disabled={i === sheets.length - 1} onClick={() => move(i, 1)} style="padding:0 12px">
+                    <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 아래로`} disabled={i === sheets.length - 1} onClick={() => move(i, 1)} style="padding:0 12px;min-width:48px">
                       ▼
                     </button>
                   </div>

@@ -41,7 +41,7 @@ const ids = await page.evaluate(async () => {
   return { pid: p.id, sid: sheet.id, pinId: pin.id };
 });
 await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.sid}&pin=${ids.pinId}`);
-await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).click();
+await page.locator('.sheet-panel').getByRole('button', { name: /^사진 (더 )?찍기/ }).click();
 await page.locator('.cam video').waitFor();
 await page.waitForFunction(() => {
   const v = document.querySelector('.cam video');
@@ -109,7 +109,7 @@ await page.evaluate(() => {
     return orig.apply(this, a);
   };
 });
-await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).click();
+await page.locator('.sheet-panel').getByRole('button', { name: /^사진 (더 )?찍기/ }).click();
 await page.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0);
 await page.getByRole('button', { name: '찍기', exact: true }).click();
 const failShown = await page.getByText('사진 1장을 저장하지 못했어요.').waitFor({ timeout: 10000 }).then(() => true, () => false);
@@ -159,7 +159,7 @@ await page.evaluate(() => {
     return orig.apply(this, a);
   };
 });
-await page.locator('.sheet-panel').getByRole('button', { name: /^사진 찍기/ }).click();
+await page.locator('.sheet-panel').getByRole('button', { name: /^사진 (더 )?찍기/ }).click();
 await page.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0);
 await page.getByRole('button', { name: '찍기', exact: true }).click();
 await page.waitForTimeout(500);

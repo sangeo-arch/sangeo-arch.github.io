@@ -252,7 +252,7 @@ function ProjectFields(props: { id: string; name: string; date: string }) {
   const [date, setDate] = useState(props.date);
   if (!editing)
     return (
-      <button class="link" type="button" style="padding:0;min-height:0" onClick={() => setEditing(true)}>
+      <button class="link" type="button" onClick={() => setEditing(true)}>
         이름·날짜 고치기
       </button>
     );

@@ -265,12 +265,12 @@ export async function receivePhotos(pid: string, scope: ExportScope): Promise<vo
   if (res.failed.length) {
     const again = await confirmDialog({
       title: `${res.failed.length}개는 받지 못했어요`,
-      message: `${listNames(res.failed)} — 나머지는 내려받기 폴더에 있어요(빠진 이름은 묶음 안 「빠진 사진」에도 적었어요).`,
+      message: `${listNames(res.failed)} — 나머지는 「다운로드」 폴더에 있어요(빠진 이름은 묶음 안 「빠진 사진」에도 적었어요).`,
       confirmLabel: '처음부터 다시 받기',
       cancelLabel: '닫기',
     });
     if (again) await receivePhotos(pid, scope);
     return;
   }
-  toast(`${res.photos ? `사진 ${res.photos}장을` : '파일을'} 받았어요. 내려받기 폴더에 있어요.`);
+  toast(`${res.photos ? `사진 ${res.photos}장을` : '파일을'} 받았어요. 「다운로드」 폴더에 있어요.`);
 }

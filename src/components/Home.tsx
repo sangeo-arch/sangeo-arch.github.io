@@ -134,7 +134,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                   <span class="main">
                     <span class="name">{project.name}</span>
                     <span class="sub num">
-                      {formatDate(project.date)} · 층 {summary.sheets} · 핀 {summary.pins} · 사진 {summary.photos}장 · {formatBytes(summary.bytes)}
+                      {formatDate(project.date)} · 층 {summary.sheets} · 핀 {summary.pins} · 사진 {summary.photos}장
                     </span>
                     {syncOn && sync ? (
                       <span class={sync.allUp ? 'sub' : 'status'} data-testid="sync-line">

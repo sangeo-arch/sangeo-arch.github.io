@@ -193,7 +193,7 @@ await a.getByRole('button', { name: '들어가기' }).click();
 await a.getByLabel('아이디').fill(USER);
 await a.getByLabel('비밀번호').fill(PASS);
 await a.getByRole('button', { name: '들어가기' }).click();
-await a.locator('h1', { hasText: '올라간 점검' }).waitFor();
+await a.locator('h1', { hasText: '점검 목록' }).waitFor();
 await a.locator('[data-testid="dash-row"]').first().waitFor();
 const names = await a.locator('[data-testid="dash-row"] .name').allTextContents();
 check('휴대폰에서 올린 점검이 목록에 보임(점검일 최근 순)', names.join('|') === '푸른마을 아파트|한빛빌딩|한빛빌딩 별관', names.join(' | '));

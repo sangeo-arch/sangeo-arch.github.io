@@ -11,6 +11,11 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fakeProfile } from './fake-profile.mjs';
+// 아래에서 올라온 칸을 닫은 바로 뒤에는 그 칸이 넣어 둔 「뒤로」 기록을 걷는 중이다 → 다 걷힌 뒤 새로 고친다(사람은 이렇게 빨리 누르지 않음)
+const settle = async (pg) => {
+  await pg.waitForFunction(() => !document.querySelector('.sheet-panel') && !history.state?.bottomSheet, null, { timeout: 5000 }).catch(() => {});
+  await pg.waitForTimeout(300);
+};
 
 const APP = process.argv[2] ?? 'http://127.0.0.1:5186/';
 const cfg = fakeProfile();
@@ -193,7 +198,7 @@ await putFiles(phone, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'i
 await phone.getByText('도면 1장을 넣었어요').waitFor();
 await phone.getByRole('button', { name: '+ 옥상' }).click();
 await phone.getByRole('button', { name: '기록하러 가기' }).click();
-await phone.getByRole('button', { name: '도면에 핀 찍고 찍기' }).waitFor();
+await phone.getByRole('button', { name: '핀 놓고 사진 찍기' }).waitFor();
 const synced = await until(async () => (await getView(PID))?.project, 30000);
 check('휴대폰 점검이 서버에 올라감', !!synced);
 const stripBefore = await phone.getByTestId('prior-strip').count();
@@ -252,6 +257,7 @@ await pc.getByRole('dialog').getByLabel('11. 서류 이름').fill('가스 안전
 await pc.getByRole('dialog').getByRole('button', { name: '저장' }).click();
 await pc.getByText('받을 서류 목록을 고쳤어요.').waitFor();
 check('목록 고치기: 11개 중 2개 받음', await seen(chk.getByText('11개 중 2개 받음'), 5000));
+await settle(pc);
 await pc.reload();
 await pc.getByRole('heading', { name: '한빛빌딩 지난 지적 확인' }).waitFor({ timeout: 15000 });
 await pc.getByRole('tab', { name: '건물 정보·서류' }).click();
@@ -382,6 +388,7 @@ check('인터넷이 끊겨도 「지난번 지적」이 보임(올리기 뒤에�
 await phoneCtx.setOffline(false);
 
 console.log('PC — 휴대폰 기록이 지난번 지적과 함께 보임, 세움터 순서');
+await settle(pc);
 await pc.reload();
 await pc.getByRole('heading', { name: '한빛빌딩 지난 지적 확인' }).waitFor({ timeout: 15000 });
 await pc.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
@@ -426,6 +433,7 @@ check('되살리면 다시 2개', await until(async () => (await pc.getByTestId(
 
 console.log('사무실 화면 375px(휴대폰)');
 await pc.setViewportSize({ width: 375, height: 812 });
+await settle(pc);
 await pc.reload();
 await pc.getByRole('heading', { name: '한빛빌딩 지난 지적 확인' }).waitFor({ timeout: 15000 });
 await pc.getByRole('tab', { name: '건물 정보·서류' }).click();

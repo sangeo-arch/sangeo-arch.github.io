@@ -67,7 +67,7 @@ function Gate(props: { back: string }) {
           <SwitchButton to="field" onClick={() => go('/')} />
         </TopNav>
       </header>
-      <h1>올라간 점검</h1>
+      <h1>점검 목록</h1>
       {SYNC ? (
         <>
           <p class="lead">사무소 아이디로 들어가면 휴대폰에서 올린 점검을 볼 수 있어요.</p>
@@ -173,8 +173,8 @@ export function DashList(props: { query: string }) {
           <SwitchButton to="field" onClick={() => go('/')} />
         </TopNav>
       </header>
-      <h1>올라간 점검</h1>
-      <p class="lead">휴대폰에서 올린 점검이에요. 점검일 최근 순.</p>
+      <h1>점검 목록</h1>
+      <p class="lead">휴대폰에서 올린 점검이에요. 점검일이 최근인 것이 위에 있어요.</p>
       {showTrash && (
         <div id="list-trash">
           <ListTrash onChanged={reload} />
@@ -525,7 +525,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
         )}
       </div>
       <p class="lead" style="margin-top:12px">
-        사진을 눌러 고른 뒤 아래 「항목 붙이기」를 누르세요. 사진 아래 항목 이름을 누르면 뺄 수 있어요.
+        사진을 누르면 테두리와 「고름」이 붙어요. 그다음 화면 맨 아래에 나오는 「항목 붙이기」를 누르세요. 잘못 붙인 항목은 사진 아래 항목 이름을 누르면 빠져요.
       </p>
       <label class="dash-filter">
         <input type="checkbox" checked={onlyUntagged} onChange={(e) => setOnlyUntagged(e.currentTarget.checked)} />
@@ -707,6 +707,7 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap }) {
     <>
       <p class="lead" style="margin-top:12px">
         세움터 항목 순서예요. 설명을 복사해 세움터에 붙이고, 사진은 항목마다 받으세요. 사무실에서 올린 자료는 현장 사진 뒤에 와요.
+        사진은 한 장씩 따로 받아져요 — 브라우저가 「여러 파일 다운로드」를 물으면 「허용」을 눌러 주세요.
       </p>
       {groups.map((g) => (
         <section key={g.item.code} data-testid="order-item">

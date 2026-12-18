@@ -229,7 +229,7 @@ check('B 현장 화면: 「지난번 지적 2개 보기」', await seen(b.getByT
 await b.screenshot({ path: resolve(out, 'b-field.png') });
 
 console.log('3 휴대폰 B: 1층에 기록 + 사진 2장 → 모두 올라감, 도면은 다시 안 올림');
-await b.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
+await b.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
 let box = await b.locator('.plan').boundingBox();
 await b.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.5);
 await b.getByPlaceholder('예: 남자 화장실 천장').fill('로비 기둥');
@@ -248,7 +248,7 @@ const rowC = c.locator('[data-testid="pull-row"]', { hasText: '받기 확인 빌
 check('C: 목록에 「다른 기기 사진 2장 올라옴」', await seen(rowC.filter({ hasText: '다른 기기 사진 2장 올라옴' }), 10000), await rowC.first().textContent().catch(() => ''));
 await rowC.getByRole('button', { name: '이 휴대폰으로 받기' }).click();
 await c.waitForURL(new RegExp(`#/p/${pid}`), { timeout: 20000 });
-await c.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
+await c.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
 box = await c.locator('.plan').boundingBox();
 await c.touchscreen.tap(box.x + box.width * 0.6, box.y + box.height * 0.55);
 await c.getByPlaceholder('예: 남자 화장실 천장').fill('계단실 벽');

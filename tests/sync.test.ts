@@ -177,7 +177,7 @@ describe('휴대폰 올리기', () => {
     await db.updatePin(pin.id, { memo: '균열 0.3mm' });
     const s = (await projectSyncSummary(p.id))!;
     expect(s.allUp).toBe(false);
-    expect(summaryLine(s)).toBe('사진 1장 중 1장 올라감 · 기록 남음');
+    expect(summaryLine(s)).toBe('사진 1장 중 1장 올라감 · 메모·위치가 아직 안 올라감');
     await syncProject(p.id, makeClient());
     expect((await projectSyncSummary(p.id))!.allUp).toBe(true);
     expect((await serverView(p.id)).pins[0].memo).toBe('균열 0.3mm');
@@ -240,7 +240,7 @@ describe('이 휴대폰에서만 지우기', () => {
     expect(r.dropped).toBe(1);
     const s = (await projectSyncSummary(p.id))!;
     expect(s.allUp).toBe(false);
-    expect(summaryLine(s)).toBe('사진 2장 중 2장 올라감 · 기록 남음');
+    expect(summaryLine(s)).toBe('사진 2장 중 2장 올라감 · 메모·위치가 아직 안 올라감');
     expect(await deleteFromPhoneOnly(p.id, makeClient())).toEqual({ deleted: false, reason: 'left' });
     expect(await db.getProject(p.id)).toBeTruthy();
   });

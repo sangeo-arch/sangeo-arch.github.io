@@ -162,7 +162,7 @@ const PID = decodeURIComponent(phone.url().match(/#\/p\/([^/]+)\//)[1]);
 await putFiles(phone, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'image/png', w: 1000, h: 700, label: 'PLAN 1F' }]);
 await phone.getByText('도면 1장을 넣었어요').waitFor();
 await phone.getByRole('button', { name: '기록하러 가기' }).click();
-await phone.getByRole('button', { name: '도면에 핀 찍고 찍기' }).waitFor();
+await phone.getByRole('button', { name: '핀 놓고 사진 찍기' }).waitFor();
 check('휴대폰 점검이 서버에 올라감', !!(await until(async () => (await getView(PID))?.project, 30000)));
 const pr = await api('PUT', `/p/${PID}/prior`, {
   items: [

@@ -1,5 +1,5 @@
 /**
- * 현장 화면: 층 탭 → 「사진 찍기」(핀 없이 계속 찍기, FastCapture) 또는 「도면에 핀 찍고 찍기」.
+ * 현장 화면: 층 탭 → 「사진 찍기」(핀 없이 계속 찍기, FastCapture) 또는 「핀 놓고 사진 찍기」.
  * 찍은 사진은 도면 아래 줄에 바로 보이고, 눌러서 나중에 「이 사진에 핀」을 할 수 있다(2026-12-16).
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -9,7 +9,7 @@ import { askMotionPermission, canLiveCamera } from '../lib/camera';
 import { isUnplaced } from '../lib/floorPin';
 import { loadLeave, saveLeave } from '../lib/leaveCheck';
 import { savePhotoFilesKeep } from '../lib/savePhotos';
-import { keepUnsavedPhotos } from './UnsavedPhotos';
+import { keepUnsavedPhotos, unsavedPhotoCount } from './UnsavedPhotos';
 import { filledMeasures } from '../lib/record';
 import { nextPinNumber } from '../lib/numbering';
 import { isNoPlan, type Photo, type Pin, type ProjectData } from '../lib/types';
@@ -77,7 +77,9 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   const { project, sheets, pins, photos, audios } = data;
   const sheet = sheets.find((s) => s.id === props.sheetParam) ?? sheets[0];
   const [mode, setMode] = useState<Mode>({ kind: 'view' });
-  const [openPinId, setOpenPinId] = useState<string | null>(props.pinParam);
+  // 주소의 핀은 아래 효과가 주소에서 뺀 다음에 연다(먼저 열면 기록 창이 넣는 「뒤로」 기록 아래에 핀 주소가 남는다)
+  const [openPinId, setOpenPinId] = useState<string | null>(null);
+  const closeFailAt = useRef(0);
   const [focus, setFocus] = useState<{ id: string; nonce: number } | null>(null);
   const stopRef = useRef<() => Promise<'ok' | 'error' | 'slow'>>(async () => 'ok');
   const [recBusy, setRecBusy] = useState(false);
@@ -98,8 +100,19 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   };
 
   useEffect(() => {
+    // 주소의 핀(앱이 다시 시작된 뒤 「그 핀 열기」)은 한 번만 쓴다 — 열고 나서 이 기록의 주소에서 핀을 빼 둔다.
+    // 닫을 때 다른 주소로 옮기면 「뒤로」가 그 핀 주소로 돌아가 기록 창이 또 열린다(2026-12-19).
+    // 주소를 듣는 곳(useRoute)에도 알려 핀 없는 주소로 맞춘다 — 같은 핀 주소로 다시 오면 또 열리게. 핀이 빠질 때 창을 닫지는 않는다.
+    // 이 점검의 핀일 때만(다른 점검으로 넘어가는 첫 그림은 아직 앞 점검 자료라 그 핀이 없다 — 거기서 쓰면 새 점검에서 안 열림)
+    if (!props.pinParam || !pins.some((p) => p.id === props.pinParam)) return;
+    const [path, q = ''] = location.hash.split('?');
+    const sp = new URLSearchParams(q);
+    sp.delete('pin');
+    const rest = sp.toString();
+    history.replaceState(history.state, '', `${path}${rest ? `?${rest}` : ''}`);
     setOpenPinId(props.pinParam);
-  }, [props.pinParam]);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }, [props.pinParam, project.id]);
 
   /** 바로 찍기(카메라가 화면 전체) — 처음 찍을 층과, 핀부터 찍었으면 그 핀 */
   const [capture, setCapture] = useState<{ sheetId: string; pin?: Pin } | null>(null);
@@ -324,10 +337,29 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   const closePin = async () => {
     const id = openPinId;
     const res = await stopRef.current();
-    // 저장이 실패하면 닫지 않는다(적은 글이 화면에 남아 있게 — 알림은 기록 창이 띄움)
-    if (res === 'error') return;
+    // 저장이 실패하면 닫지 않는다(적은 글이 화면에 남아 있게 — 알림은 기록 창이 띄움).
+    // 다만 10초 안에 또 실패하면(저장 공간이 찼을 때 등) 「그래도 닫기」를 묻는다 — 안 그러면 「뒤로」까지 막혀 나갈 길이 없다(2026-12-19)
+    if (res === 'error') {
+      const again = Date.now() - closeFailAt.current < 10_000;
+      closeFailAt.current = Date.now();
+      if (!again) return;
+      const ok = await confirmDialog({
+        title: '저장하지 못했어요',
+        message: '적은 내용이 이 휴대폰에 저장되지 않았어요. 그래도 닫으면 저장 못 한 글이 사라질 수 있어요. 휴대폰 저장 공간이 꽉 찼는지 봐 주세요.',
+        confirmLabel: '그래도 닫기',
+        cancelLabel: '다시 해 보기',
+        danger: true,
+      });
+      if (!ok) return;
+      closeFailAt.current = 0;
+      setOpenPinId(null);
+      return;
+    }
+    closeFailAt.current = 0;
+    // 앨범 사진 저장이 일부 실패해 「저장 못 한 사진」 창이 같은 때에 떴으면 기록 창은 그대로 둔다
+    // (그 창의 「뒤로」 기록과 이 칸이 걷어 내는 기록이 엇갈려 그 창이 처음부터 「버리기」 확인으로 열리지 않게 — 2026-12-19 검토)
+    if (unsavedPhotoCount() > 0) return;
     setOpenPinId(null);
-    if (props.pinParam) go(`/p/${project.id}?sheet=${sheet.id}`);
     if (!id || res === 'slow') return;
     try {
       const p = await getPin(id);
@@ -486,7 +518,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             <span>
               사진 <strong class="num">{strip.length}장</strong> · {word} <strong class="num">{sheetPins.length}곳</strong>
             </span>
-            <span class="go">목록 ›</span>
+            <span class="go">모두 보기 ›</span>
           </button>
           {strip.length > 0 && (
             <div class="strip-row" role="group" aria-label={`${sheet.name} 사진`}>
@@ -525,7 +557,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
               사진 찍기
             </button>
             <button class="btn btn-secondary" type="button" onClick={() => (noPlan ? void placePin(0.5, 0.5) : setMode({ kind: 'place' }))}>
-              {noPlan ? '기록 더하고 찍기' : '도면에 핀 찍고 찍기'}
+              {noPlan ? '기록 더하고 찍기' : '핀 놓고 사진 찍기'}
             </button>
           </>
         )}
@@ -704,10 +736,9 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
                   >
                     <span class="main">
                       <span class="name">{it.text || it.tags.join(', ')}</span>
-                      <span class="sub">
-                        {it.tags.map((t) => t.split(' ')[0]).join(', ') || '항목 없음'}
-                        {n ? ` · 이 휴대폰에 기록 ${n}개` : ''}
-                      </span>
+                      {(it.tags.length > 0 || n > 0) && (
+                        <span class="sub">{[it.tags.map((t) => t.split(' ')[0]).join(', '), n ? `이 휴대폰에 기록 ${n}개` : ''].filter(Boolean).join(' · ')}</span>
+                      )}
                     </span>
                     <span class="go">기록하기 ›</span>
                   </button>

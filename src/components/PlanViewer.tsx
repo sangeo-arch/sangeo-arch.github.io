@@ -282,7 +282,7 @@ export function PlanViewer(props: Props) {
           −
         </button>
         <button type="button" class="fit" aria-label="도면 전체 보기" onClick={fit}>
-          전체
+          전체 보기
         </button>
       </div>
     </>

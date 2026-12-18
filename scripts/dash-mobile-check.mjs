@@ -210,7 +210,7 @@ async function run(label, ctxOpts, phone) {
 
   // 들어가기 전 #/d — 「현장 앱 ›」
   await pg.goto(`${APP}#/d`);
-  await pg.getByRole('heading', { name: '올라간 점검' }).waitFor();
+  await pg.getByRole('heading', { name: '점검 목록' }).waitFor();
   let h = await headInfo(pg);
   check(`[${label}] 들어가기 전 사무실 화면에도 「현장 앱 ›」`, h?.text === '현장 앱 ›' && h.sameRow && h.inView, JSON.stringify(h));
   await measure('gate');

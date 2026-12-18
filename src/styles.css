@@ -296,16 +296,36 @@ label.field > span, .group-label { font-size: 16px; }
 .field-more summary { font-size: 17px; }
 .field-more summary .cap { font-weight: 400; margin-left: 8px; }
 .pin { width: 36px; height: 36px; margin: -18px 0 0 -18px; font-size: 16px; }
-.cap { font-size: 14px; }
-.field-note { font-size: 15px; }
+.cap { font-size: 16px; }
+.field-note { font-size: 16px; }
+/* 2026-12-19 60대 재검토: 보조 글·안내 글·날짜 줄도 16px 아래로 내리지 않는다(노안). 사진 위 번호표처럼 그림을 가리는 것만 15px. */
+.lead, .small, .field-error, .check-name-note, .row-btn .sub, .status, .box p, .notice, .update-bar, .interim, .pin-card .files, .kv, .check, .record-more summary, .sheet-ph { font-size: 16px; }
+.tab { font-size: 16px; }
+.tab .count { font-size: 15px; }
+.zoom-ctl button.fit { font-size: 16px; }
+.toast { font-size: 17px; line-height: 1.45; }
+.viewer .vbar .name { font-size: 16px; }
+.thumb .n { font-size: 15px; }
+/* 고른 것이 햇빛 아래에서도 보이게(2026-12-19 60대 재검토): 고른 층 탭·고른 칸은 바다색을 채우고 흰 글자, 칸에는 ✓.
+   안 고른 탭도 테두리를 둬 단추로 보이게 */
+.tab { min-height: 52px; border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
+.tab[aria-selected="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.tab[aria-selected="true"] .count { color: #fff; }
+.chip[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.chip[aria-pressed="true"]::before { content: '✓ '; }
+.floor-grid .chip[aria-pressed="true"]::before { content: none; }
+.viewer .vbar button, .viewer .vbar a, .viewer .vnav button { min-height: 52px; font-size: 16px; }
+.viewer .vdel { flex: none; display: flex; justify-content: center; padding: 0 12px calc(8px + var(--safe-b)); }
+.viewer .vdel button { min-height: 48px; padding: 0 16px; border: 0; background: transparent; color: #ffb4a8; font-size: 16px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .topbar .logo-text { display: inline-flex; align-items: center; gap: 8px; line-height: 1.2; font-size: 17px; font-weight: 700; color: var(--ink); text-decoration: none; padding: 8px 0; }
 .topbar .logo-text img { width: 32px; height: 32px; }
 
 /* 앱 안 카메라(여러 장 연속) — 카메라 화면이라 바탕만 검정 */
 .link-row { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.link-row .link { min-width: 44px; text-align: center; }
 .cam { position: fixed; inset: 0; z-index: 65; background: #000; color: #f8f7f2; display: flex; flex-direction: column; }
 .cam-top { display: flex; align-items: center; gap: 12px; padding: calc(8px + var(--safe-t)) 12px 8px; }
-.cam-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cam-title { flex: 1; min-width: 0; font-size: 20px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cam-count { font-weight: 400; }
 .cam-view { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .cam-view video { width: 100%; height: 100%; object-fit: contain; background: #000; }
@@ -448,3 +468,10 @@ label.field > span, .group-label { font-size: 16px; }
 .class-count .chip { width: 72px; min-height: 52px; font-size: 22px; font-weight: 600; }
 .class-count .chip:disabled { opacity: 0.4; }
 .class-count strong { min-width: 80px; text-align: center; font-size: 19px; }
+
+/* 2026-12-19 60대 재검토 — 위의 카메라·지난 점검 보기 규칙보다 뒤에 있어야 이긴다 */
+.prior-viewer .pv-zoom-label, .prior-viewer .pv-hint, .cam-note, .cam-warn { font-size: 16px; }
+/* 고른 칸(바다색)의 작은 글(층 칸의 사진 수 등)도 흰 글자 */
+.chip[aria-pressed="true"] .cap { color: #fff; }
+/* 사무실 정리 화면의 핀 번호 단추 — 누름 칸 44px */
+.pin-card .badge { width: 44px; height: 44px; }

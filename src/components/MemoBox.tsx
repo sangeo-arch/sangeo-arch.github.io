@@ -92,7 +92,7 @@ export function MemoBox(props: { state: MemoState; onSaveError(e: unknown): void
       {canDictate() ? (
         <>
           <button class={`btn ${m.listening ? 'btn-danger' : 'btn-secondary'} btn-block`} style="margin-top:8px" type="button" onClick={m.toggle}>
-            {m.listening ? '다 말했어요' : '말로 메모하기'}
+            {m.listening ? '다 말했어요' : '말하면 글로 적기'}
           </button>
           <p class="interim" aria-live="polite">
             {m.listening ? m.interim || '듣고 있어요. 말해 주세요…' : ''}

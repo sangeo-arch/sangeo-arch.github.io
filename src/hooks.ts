@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { afterOurBack, onSheetMark } from './lib/backGuard';
 import { loadProjectData, onDbChange } from './lib/db';
 import type { ProjectData } from './lib/types';
 
@@ -36,7 +37,12 @@ export function useRoute(): Route {
 }
 
 export function go(path: string): void {
-  location.hash = path;
+  // 덮인 것(아래에서 올라온 칸 등)을 닫으며 걷어 내는 「뒤로」가 아직이면 끝난 뒤에 간다(먼저 가면 그 「뒤로」가 이동을 되돌린다).
+  // 그 기록(lib/backGuard.ts) 위에서 다른 화면으로 가면 그 자리를 바꿔 쓴다 — 그냥 더하면 뒤에 남아 「뒤로」를 한 번 헛누르게 된다
+  afterOurBack(() => {
+    if (onSheetMark() && location.hash !== `#${path}`) location.replace(`#${path}`);
+    else location.hash = path;
+  });
 }
 
 /** 점검 하나의 모든 기록. 저장소가 바뀌면 다시 읽는다. */

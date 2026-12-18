@@ -134,7 +134,7 @@ export function FastCapture(props: {
           <>
             {next && (
               <button class="cam-btn" type="button" data-testid="cam-next-floor" onClick={() => stepFloor(next.sheet.id, next.dir)}>
-                <span aria-hidden="true">{next.dir === 'down' ? '▼' : '▲'}</span> {next.sheet.name}
+                <span aria-hidden="true">{next.dir === 'down' ? '▼' : '▲'}</span> {next.sheet.name} 가기
               </button>
             )}
             <button class="cam-btn" type="button" onClick={() => setCover({ kind: 'floors' })}>
@@ -347,7 +347,7 @@ export function ClassCover(props: {
           </button>
         )}
         <button class="btn btn-primary btn-block btn-big" type="button" onClick={back} disabled={leaving}>
-          {leaving ? '저장하는 중…' : (props.doneLabel ?? '저장하고 계속 찍기')}
+          {leaving ? '저장하는 중…' : (props.doneLabel ?? '저장하고 다음 곳 찍기')}
         </button>
         {props.onMore && (
           <button class="link" type="button" onClick={() => void leave(props.onMore!)} disabled={leaving}>

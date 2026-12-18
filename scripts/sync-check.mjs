@@ -181,7 +181,7 @@ const pid = decodeURIComponent(p.url().match(/#\/p\/([^/]+)\//)[1]);
 const planHash = await putFiles(p, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'image/png', w: 1000, h: 700, label: 'PLAN 1F' }]);
 await p.getByText('도면 1장을 넣었어요').waitFor();
 await p.getByRole('button', { name: '기록하러 가기' }).click();
-await p.getByRole('button', { name: '도면에 핀 찍고 찍기' }).click();
+await p.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
 const box = await p.locator('.plan').boundingBox();
 await p.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.5);
 await p.getByPlaceholder('예: 남자 화장실 천장').fill('로비 기둥');

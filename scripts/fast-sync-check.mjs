@@ -120,7 +120,7 @@ await a.locator('.class-q').waitFor();
 await sleep(400);
 await btn(a, '설비').click();
 await btn(a, '승강기').click();
-await btn(a, '저장하고 계속 찍기').click();
+await btn(a, '저장하고 다음 곳 찍기').click();
 await closeCam(a);
 let v = await until(async () => {
   const x = await viewOf(pid);

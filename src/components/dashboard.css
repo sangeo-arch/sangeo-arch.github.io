@@ -170,3 +170,7 @@
   .dash .dash-plan { min-height: 320px; max-height: calc(100vh - 200px); }
   .dash-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
 }
+
+/* 2026-12-19 60대 재검토: 사무실 화면도 보조 글을 16px 아래로 내리지 않는다. 사진 위 표시(고름·뺌·자동)만 그림을 덜 가리게 15px */
+.dash-file, .dash-dl dt, .dash-trash-new, .dash-check-date, .dash-hot-label { font-size: 16px; }
+.dash-check, .dash-off, .dash-auto { font-size: 15px; }

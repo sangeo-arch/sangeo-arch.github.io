@@ -23,9 +23,11 @@ export function Login(props: { back?: string }) {
     setError('');
     try {
       await login(id, pw);
-      toast('들어갔어요. 와이파이에서 기록이 저절로 올라가요.');
       // PC(넓은 화면)는 올라간 점검 목록으로, 휴대폰은 처음 화면으로
-      go(back ?? (window.matchMedia('(min-width: 900px)').matches ? '/d' : '/'));
+      const dest = back ?? (window.matchMedia('(min-width: 900px)').matches ? '/d' : '/');
+      // 사무실 화면으로 가면 현장 앱 안내(와이파이에서 올라감)는 맞지 않으므로 뺀다(2026-12-19 60대 재검토)
+      toast(dest.startsWith('/d') ? '들어갔어요.' : '들어갔어요. 와이파이에서 기록이 저절로 올라가요.');
+      go(dest);
     } catch (err) {
       setError(err instanceof LoginError ? err.message : '들어가지 못했어요. 잠시 뒤에 다시 해 주세요.');
     } finally {
