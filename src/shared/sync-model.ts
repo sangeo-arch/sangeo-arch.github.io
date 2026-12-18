@@ -400,6 +400,9 @@ export const DEFAULT_CHECK: readonly CheckItem[] = [
   ['check-septic00', '정화조 청소'],
   ['check-watertnk', '저수조 청소'],
   ['check-ledger00', '건축물대장'],
+  // 2026-12-18 사장님 「권장진행」(수정안 — 보고서 검토에서 가져온 것)
+  ['check-strsafe0', '구조안전확인서'],
+  ['check-strcalc0', '구조계산서'],
 ].map(([id, name]) => ({ id, name, got: false, date: '' }));
 
 /** PUT /p/{pid}/check 의 items 검사. 이름 없는 줄은 뺀다 */

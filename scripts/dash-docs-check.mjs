@@ -235,12 +235,12 @@ check('PC 목록에 3줄 · 현장 기록 0개', (await prior.getByTestId('prior
 console.log('③ PC — 받을 서류');
 const chk = pc.getByTestId('check-panel');
 await chk.locator('summary').click();
-check('처음 목록 8개 · 0개 받음', (await chk.getByTestId('check-count').textContent()).includes('8개 중 0개 받음'));
+check('처음 목록 10개 · 0개 받음', (await chk.getByTestId('check-count').textContent()).includes('10개 중 0개 받음'));
 const boxes = chk.locator('input[type="checkbox"]');
 await boxes.nth(0).click();
 await boxes.nth(5).click();
 await pc.waitForTimeout(1500);
-check('빨리 두 번 눌러도 화면 2개 받음', (await chk.getByTestId('check-count').textContent()).includes('8개 중 2개 받음'));
+check('빨리 두 번 눌러도 화면 2개 받음', (await chk.getByTestId('check-count').textContent()).includes('10개 중 2개 받음'));
 const cv = await until(async () => {
   const v = await getView(PID);
   return v.check && v.check.items.filter((x) => x.got).length === 2 ? v.check : null;
@@ -248,14 +248,14 @@ const cv = await until(async () => {
 check('서버에도 둘 다 저장(승강기 검사·정화조 청소, 받은 날 오늘)', !!cv && cv.items[0].got && cv.items[5].got && /^\d{4}-\d{2}-\d{2}$/.test(cv.items[0].date), JSON.stringify(cv?.items.filter((x) => x.got)));
 await chk.getByRole('button', { name: '목록 고치기' }).click();
 await pc.getByRole('dialog').getByRole('button', { name: '한 줄 더하기' }).click();
-await pc.getByRole('dialog').getByLabel('9. 서류 이름').fill('가스 안전점검');
+await pc.getByRole('dialog').getByLabel('11. 서류 이름').fill('가스 안전점검');
 await pc.getByRole('dialog').getByRole('button', { name: '저장' }).click();
 await pc.getByText('받을 서류 목록을 고쳤어요.').waitFor();
-check('목록 고치기: 9개 중 2개 받음', await seen(chk.getByText('9개 중 2개 받음'), 5000));
+check('목록 고치기: 11개 중 2개 받음', await seen(chk.getByText('11개 중 2개 받음'), 5000));
 await pc.reload();
 await pc.getByRole('heading', { name: '한빛빌딩 지난 지적 확인' }).waitFor({ timeout: 15000 });
 await pc.getByRole('tab', { name: '건물 정보·서류' }).click();
-check('새로 고쳐도 9개 중 2개 받음(서버 저장)', (await pc.getByTestId('check-count').textContent()).includes('9개 중 2개 받음'));
+check('새로 고쳐도 11개 중 2개 받음(서버 저장)', (await pc.getByTestId('check-count').textContent()).includes('11개 중 2개 받음'));
 
 console.log('① PC — 서류·사진 올리기');
 const pdf = makePdf(['SEPTIC RECEIPT 1', 'SEPTIC RECEIPT 2', 'SEPTIC RECEIPT 3']);

@@ -137,8 +137,8 @@ describe('공용 검사·합치기', () => {
     expect(sanitizePrior({ items: [] })).toBeNull();
     expect(sanitizePrior({ items: [{ id: 'prior-0001-aa', tags: ['3.9.9 새 항목'], text: ' a ' }, { id: 'bad' }], at: 3 })).toEqual({ items: [{ id: 'prior-0001-aa', tags: ['3.9.9 새 항목'], text: 'a' }], at: 3 });
   });
-  it('받을 서류: 처음 목록 8개(id 가 정해져 있음), 이름 없는 줄은 뺀다', () => {
-    expect(DEFAULT_CHECK.map((x) => x.name)).toEqual(['승강기 검사', '전기 정기검사', '도시가스', '보일러 등 검사대상기기', '소방 자체점검', '정화조 청소', '저수조 청소', '건축물대장']);
+  it('받을 서류: 처음 목록 10개(id 가 정해져 있음), 이름 없는 줄은 뺀다', () => {
+    expect(DEFAULT_CHECK.map((x) => x.name)).toEqual(['승강기 검사', '전기 정기검사', '도시가스', '보일러 등 검사대상기기', '소방 자체점검', '정화조 청소', '저수조 청소', '건축물대장', '구조안전확인서', '구조계산서']);
     expect(DEFAULT_CHECK.every((x) => isId(x.id))).toBe(true);
     expect(parseCheckItems([{ id: 'check-aaaa0001', name: ' ', got: true, date: '' }])).toEqual([]);
   });
