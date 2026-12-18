@@ -7,12 +7,18 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handle, type Deps } from '../server/src/app';
-import { DynamoStore } from '../server/src/aws';
 import { MemoryFiles, MemoryStore } from '../server/src/memory';
 import { notMoved, planMove, wireProjectOf } from '../src/lib/officePhotos';
 import { sendItems, type OfficeClient } from '../src/lib/officeUpload';
 import { StatusError } from '../src/lib/sync/http';
 import { FUTURE_SKEW_MS, ROWS_MAX, ROWS_READ_MAX, SEUMTEO_ITEMS, tagOf, type ProjectView, type WireAudio, type WirePhoto, type WirePin, type WireProject, type WireSheet } from '../src/shared/sync-model';
+
+// 실제 표(server/src/aws.ts)는 AWS 부품(server/node_modules)이 있어야 읽힌다. GitHub 빌드는 앱 부품만 설치하므로
+// 거기서는 그 확인 하나만 건너뛴다(노트북에서는 돈다). 부품이 없는 것 말고 다른 오류는 그대로 낸다.
+const aws = await import('../server/src/aws').catch((e: unknown) => {
+  if (String((e as { code?: string })?.code) === 'ERR_MODULE_NOT_FOUND' || /Cannot find (package|module) '@aws-sdk\//.test(String(e))) return null;
+  throw e;
+});
 
 const CLIENT = 'test-client';
 const PID = 'proj-fix-0001';
@@ -348,7 +354,8 @@ describe('3. 서버 입력 검사 보강', () => {
     await call('PATCH /p/{pid}/building', PID, { building: { address: '서울' } });
   });
 
-  it('표에서 한 점검을 읽을 때 상한을 넘으면 조용히 자르지 않고 오류', async () => {
+  it.skipIf(!aws)('실제 표(AWS)에서 한 점검을 읽을 때 상한을 넘으면 조용히 자르지 않고 오류', async () => {
+    const DynamoStore = aws!.DynamoStore;
     const page = (n: number, from: number) => Array.from({ length: n }, (_, i) => ({ PK: 'P#x', SK: `X#${from + i}` }));
     const fakeDoc = (total: number, per: number) => {
       let sent = 0;
@@ -365,7 +372,9 @@ describe('3. 서버 입력 검사 보강', () => {
     expect(await ok.query('P#x')).toHaveLength(25_000);
     const big = new DynamoStore(fakeDoc(ROWS_READ_MAX + 1, 9_000) as never, 'tbl');
     await expect(big.query('P#x')).rejects.toThrow();
-    // 가짜 표(가짜 서버·시험)도 같게
+  });
+
+  it('가짜 표(가짜 서버·시험)도 읽기 상한을 넘으면 오류', async () => {
     const mem = new MemoryStore();
     for (let k = 0; k <= ROWS_READ_MAX; k++) await mem.update('P#x', `X#${k}`, { set: { d: '{}' } });
     await expect(mem.query('P#x')).rejects.toThrow();
