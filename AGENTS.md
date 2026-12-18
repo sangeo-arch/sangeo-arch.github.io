@@ -151,7 +151,7 @@
 - hwpx 틀을 바꿀 땐 한글 2022로 빈 문서를 .hwpx 로 저장해 `Contents/header.xml` 을 `src/lib/hwpx-header.xml` 로 바꾸고 `npm test`(개수·id 검사). 사용자 이름이 들어가는 `content.hpf` 는 틀로 쓰지 않는다(코드가 만듦).
 - 한글 자동화(COM `HWPFrame.HwpObject`)로 견본을 만들면 그림 넣기·저장 때 **보안 승인 창**이 뜬다(보안 모듈 미등록) → 화면에서 허용. PowerShell 5.1 스크립트에 한글이 있으면 **UTF-8 BOM** 으로 저장해야 한다. 한글 창은 다른 모니터에 열릴 수 있다.
 - `@types/node` 가 없다 → `tests/` 에서 `node:fs` 등을 쓰면 `tsc` 가 실패한다(실제 파일 확인은 `scripts/` 로).
-- **GitHub 빌드(`pages.yml`)는 앱 부품만 설치한다**(`server/node_modules` 없음) → `tests/`·`server/tests/` 에서 AWS 부품을 쓰는 `server/src/aws.ts` 를 바로 import 하면 노트북에선 통과해도 GitHub 에서 시험이 떨어져 **배포가 멈춘다**(2026-12-19 실제로 한 번 멈춤). 필요하면 `await import(...)` 로 읽고 부품이 없을 때만 그 시험을 건너뛴다(`tests/server-fixes.test.ts` 처럼). 확인: `server/node_modules` 를 잠깐 다른 이름으로 바꾸고 `npm test`.
+- **GitHub 빌드(`pages.yml`)는 앱 부품만 설치한다**(`server/node_modules` 없음) → `tests/`·`server/tests/` 에서 AWS 부품을 쓰는 `server/src/aws.ts` 를 바로 import 하면 노트북에선 통과해도 GitHub 에서 시험과 앱 타입 검사(`npm run build` 의 `tsc`)가 떨어져 **배포가 멈춘다**(2026-12-19 실제로 두 번 멈춤 — 공개 앱은 그대로). 필요하면 경로를 글자 변수로 둔 `await import(...)` 로 읽고(그래야 `tsc` 가 따라가지 않음) 부품이 없을 때만 그 시험을 건너뛴다(`tests/server-fixes.test.ts` 처럼). 확인: `server/node_modules` 를 잠깐 다른 이름으로 바꾸고 `npm test` **와** `npm run build`.
 - docx 에 `autoSpaceDE/DN` 을 끄지 않으면 한컴에서 "지하 1 층"처럼 벌어진다.
 - 이 노트북의 `python3` 는 스토어 빈 바로가기(멈춤) — 파이썬은 `C:/work/modeling/.venv/Scripts/python.exe`.
 - `sed` 로 두 번 빠르게 고치면 Vite 개발 서버가 두 번째 변경을 놓칠 수 있다 → `touch` 로 다시 알림.

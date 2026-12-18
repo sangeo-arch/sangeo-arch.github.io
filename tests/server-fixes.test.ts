@@ -15,10 +15,14 @@ import { FUTURE_SKEW_MS, ROWS_MAX, ROWS_READ_MAX, SEUMTEO_ITEMS, tagOf, type Pro
 
 // 실제 표(server/src/aws.ts)는 AWS 부품(server/node_modules)이 있어야 읽힌다. GitHub 빌드는 앱 부품만 설치하므로
 // 거기서는 그 확인 하나만 건너뛴다(노트북에서는 돈다). 부품이 없는 것 말고 다른 오류는 그대로 낸다.
-const aws = await import('../server/src/aws').catch((e: unknown) => {
+// 경로를 글자 변수로 두어 앱 타입 검사(tsc)가 aws.ts 를 따라가지 않게 한다(GitHub 빌드의 타입 검사에도 부품이 없다).
+// aws.ts 자체의 타입은 서버 타입 검사(server/tsconfig.json)가 본다.
+const AWS_STORE = '../server/src/aws';
+type DynamoLike = new (doc: never, table: string) => { query(pk: string): Promise<unknown[]> };
+const aws = (await import(/* @vite-ignore */ AWS_STORE).catch((e: unknown) => {
   if (String((e as { code?: string })?.code) === 'ERR_MODULE_NOT_FOUND' || /Cannot find (package|module) '@aws-sdk\//.test(String(e))) return null;
   throw e;
-});
+})) as { DynamoStore: DynamoLike } | null;
 
 const CLIENT = 'test-client';
 const PID = 'proj-fix-0001';
