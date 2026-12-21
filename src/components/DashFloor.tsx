@@ -4,6 +4,8 @@
  * 받기 네 가지(전체·이 층·고른 사진·한 장)와 다른 층으로 옮기기도 여기서.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { go } from '../hooks';
+import { isOfficeFloor } from '../lib/officeRegister';
 import { hasContent, hasText, notMoved, officeFloors, photoPlaces, pinWord, planMove, planMoveBack, wireProjectOf, type MovePlan, type OfficeFloor, type PinGroup } from '../lib/officePhotos';
 import { officeClient, sendItems } from '../lib/officeUpload';
 import { recordText } from '../lib/record';
@@ -13,6 +15,7 @@ import { AudioPlay, BigPhoto, FloorPicker, friendly, receivePhotos, toPlace, use
 import { ImportPanel } from './DashImport';
 import { MergePanel } from './DashMerge';
 import { dropEmptyFloor } from './DashTrash';
+import { setupPath } from './DashRegister';
 import { PlanViewer } from './PlanViewer';
 import { SuggestTags } from './SuggestTags';
 import { patchTags, thumbFile, ukey, type UrlMap } from './dashUtil';
@@ -143,7 +146,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
   return (
     <>
       <div class="dash-tools">
-        <button class="btn btn-primary" type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
+        <button class={`btn ${floor ? 'btn-primary' : 'btn-secondary'}`} type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
           전체 받기 <span class="num">(사진 {total}장)</span>
         </button>
         <button class="btn btn-secondary" type="button" onClick={() => setPanel('import')}>
@@ -177,7 +180,12 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
         </div>
       )}
       {!floor ? (
-        <p class="empty">아직 올라온 층이 없어요. 휴대폰에서 도면을 넣으면 여기에 보여요.</p>
+        <div class="empty">
+          <p>{view.sheets.length ? '아직 도면이나 사진이 없어요. 휴대폰에서 사진을 찍으면 여기에 보여요.' : '아직 도면이 없어요.'}</p>
+          <button class="btn btn-primary" type="button" onClick={() => go(setupPath(pid))}>
+            도면 넣기
+          </button>
+        </div>
       ) : (
         <div class="dash-office">
           <nav class="dash-floors" aria-label="층 고르기" data-testid="floor-list">
@@ -223,8 +231,8 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
               />
             ))}
             {floor.photos.length === 0 && <p class="empty">이 층에는 사진이 없어요.</p>}
-            {/* 휴대폰에서 지운 층인데 빈 「층 사진」 묶음 때문에 남아 있을 수 있는 것 */}
-            {floor.groups.length > 0 && floor.groups.every((g) => !g.placed && !hasContent(g)) && (
+            {/* 휴대폰에서 지운 층인데 빈 「층 사진」 묶음 때문에 남아 있을 수 있는 것. 사무실에서 넣은 층은 휴대폰에서 지우지 못하므로 권하지 않는다 */}
+            {!isOfficeFloor(floor.sheet.id) && floor.groups.length > 0 && floor.groups.every((g) => !g.placed && !hasContent(g)) && (
               <button class="link" type="button" data-testid="drop-floor" onClick={async () => (await dropEmptyFloor(pid, floor.sheet, view)) && props.onChanged()}>
                 휴대폰에서 지운 층이면 목록에서 빼기
               </button>

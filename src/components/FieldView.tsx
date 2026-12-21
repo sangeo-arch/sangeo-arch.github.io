@@ -15,6 +15,7 @@ import { nextPinNumber } from '../lib/numbering';
 import { isNoPlan, type Photo, type Pin, type ProjectData } from '../lib/types';
 import { defaultPlace, locationLabel } from '../lib/record';
 import { localPrior, onPriorChange, refreshPrior } from '../lib/sync/prior';
+import { refreshFloors } from '../lib/sync/pull';
 import { localPriorDocs, onPriorDocsChange, refreshPriorDocs, type PriorDoc } from '../lib/sync/priorDocs';
 import { priorItemCodes } from '../lib/priorDocs';
 import type { PriorItem, PriorList } from '../shared/sync-model';
@@ -75,7 +76,16 @@ const STRIP_MAX = 30;
 export function FieldView(props: { data: ProjectData; sheetParam: string | null; pinParam: string | null }) {
   const { data } = props;
   const { project, sheets, pins, photos, audios } = data;
-  const sheet = sheets.find((s) => s.id === props.sheetParam) ?? sheets[0];
+  // 주소에 층이 없을 때 처음 보인 층을 기억해 그 층에 머문다 — 사무실이 더 넣은 층이 앞에 들어와도 보던 도면이 바뀌지 않게(핀이 다른 층에 찍히지 않게)
+  const shownId = useRef<string | null>(null);
+  const sheet = sheets.find((s) => s.id === props.sheetParam) ?? sheets.find((s) => s.id === shownId.current) ?? sheets[0];
+  if (!props.sheetParam) shownId.current = sheet?.id ?? null;
+  // 이 집을 받은 뒤 사무실이 더 넣은 도면·고친 층 이름을 들여온다(현장 화면을 열 때, 1분에 한 번까지 — 층이 아직 없는 집은 열 때마다)
+  useEffect(() => {
+    let here = true;
+    void refreshFloors(project.id, sheets.length ? 60_000 : 0).then((n) => here && n > 0 && toast(`사무실에서 넣은 층 ${n}개를 받았어요.`));
+    return () => void (here = false);
+  }, [project.id]);
   const [mode, setMode] = useState<Mode>({ kind: 'view' });
   // 주소의 핀은 아래 효과가 주소에서 뺀 다음에 연다(먼저 열면 기록 창이 넣는 「뒤로」 기록 아래에 핀 주소가 남는다)
   const [openPinId, setOpenPinId] = useState<string | null>(null);
@@ -176,7 +186,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           <span class="title">{project.name}</span>
         </div>
         <div class="empty">
-          <p>아직 도면이 없어요. 층별 평면도 그림이나 PDF를 넣어 주세요.</p>
+          <p>{project.pulledAt ? '사무실에서 아직 도면을 넣지 않은 집이에요. 사무실에서 넣은 뒤 이 집을 다시 열면 들어와요. 급하면 여기서 직접 넣거나 「도면 없는 곳」을 더해 찍을 수 있어요.' : '아직 도면이 없어요. 층별 평면도 그림이나 PDF를 넣어 주세요.'}</p>
         </div>
         <div class="bottombar">
           <div class="inner">

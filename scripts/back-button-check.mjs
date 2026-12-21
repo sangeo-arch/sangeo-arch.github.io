@@ -1,10 +1,10 @@
 // 안드로이드 「뒤로」(브라우저 뒤로)로 아래에서 올라온 칸 닫기(2026-12-19 60대 재검토) 확인 — 실제 Edge, 가짜 카메라:
 //   ① 기록 창: 메모를 적고 「뒤로」 → 칸만 닫히고 층 화면 그대로, 메모 저장됨
 //   ② 단추로 닫은 뒤 「뒤로」 한 번 → 점검 목록(헛 「뒤로」가 남지 않음)
-//   ③ 메뉴 칸·새 점검 만들기 칸도 「뒤로」로 닫힘
+//   ③ 메뉴 칸도 「뒤로」로 닫힘
 //   ④ 기록 창 → 앱 안 카메라 → 「뒤로」는 카메라만, 또 「뒤로」는 기록 창, 또 「뒤로」는 점검 목록
 //   ⑥ 메뉴에서 다른 화면(PC로 보내기)으로 → 「뒤로」 한 번에 층 화면(헛 「뒤로」 없음)
-//   ⑦ 새 점검 만들기 → 도면 넣기 화면 → 「뒤로」 한 번에 처음 화면
+//   ⑦ 사무실 화면 「집 등록하기」 칸 → 「뒤로」는 칸만 닫음 / 등록 → 도면 넣기 화면 → 「뒤로」 한 번에 점검 목록
 //   ⑨ 기록 창 → 사진 크게 보기 → 「뒤로」는 사진만 닫음 / 사진 지우기 확인 창 → 「뒤로」는 확인 창만(사진 그대로)
 //   ⑧ 저장이 계속 실패(저장 공간 꽉 참 흉내): 한 번은 닫히지 않고, 10초 안에 또 닫으려 하면(「뒤로」 포함) 「그래도 닫기」를 묻는다 — 나갈 길이 있음
 //   ⑤ 사무실 화면(PC): 건물 정보 칸 → 「뒤로」는 칸만 닫고 점검 화면 그대로
@@ -107,11 +107,6 @@ const errors = [];
   ok('③ 메뉴 칸 「뒤로」 → 칸만 닫힘', (await sheetOpen()) === 0 && (await pg.getByTestId('capture-start').isVisible()), await where());
   await back();
   ok('③ 한 번 더 「뒤로」 → 점검 목록', await home());
-  // 새 점검 만들기
-  await pg.getByRole('button', { name: '새 점검 만들기' }).click();
-  await pg.locator('.sheet-panel').waitFor();
-  await back();
-  ok('③ 새 점검 만들기 칸 「뒤로」 → 칸만 닫히고 처음 화면', (await sheetOpen()) === 0 && (await home()));
 
   // ④ 기록 창 → 카메라
   await toFloor();
@@ -140,18 +135,6 @@ const errors = [];
   ok('⑥ 메뉴 → PC로 보내기 → 「뒤로」 한 번에 층 화면', (await pg.getByTestId('capture-start').isVisible()) && (await sheetOpen()) === 0, await where());
   await back();
   ok('⑥ 또 「뒤로」 → 점검 목록', await home(), await where());
-
-  // ⑦ 새 점검 만들기 → 도면 넣기 화면
-  await pg.getByRole('button', { name: '새 점검 만들기' }).click();
-  await pg.locator('.sheet-panel').waitFor();
-  await pg.locator('.sheet-panel input').first().fill('예시빌딩 별관');
-  await pg.getByRole('button', { name: '만들고 도면 넣기' }).click();
-  // 점검일이 같은 점검이 있으면 「이 점검인가요?」 칸으로 바뀜(칸 → 칸)
-  await pg.getByRole('button', { name: '아니요, 새로 만들기' }).click({ timeout: 4000 }).catch(() => {});
-  await pg.waitForFunction(() => location.hash.endsWith('/sheets'));
-  await pg.waitForTimeout(300);
-  await back();
-  ok('⑦ 새 점검 → 도면 넣기 화면 → 「뒤로」 한 번에 처음 화면', await home(), await where());
 
   // ⑨ 사진 크게 보기·확인 창
   await toFloor();
@@ -230,12 +213,32 @@ const errors = [];
   await pg.getByRole('button', { name: '들어가기' }).last().click();
   await pg.getByTestId('dash-row').first().click();
   await pg.getByRole('tab', { name: '건물 정보·서류' }).click();
-  await pg.getByRole('button', { name: /직접 적기|고치기/ }).first().click();
+  await pg.getByRole('button', { name: /^(직접 적기|고치기)$/ }).first().click();
   await pg.locator('.sheet-panel').waitFor();
   const hash = await pg.evaluate(() => location.hash);
   await pg.goBack({ waitUntil: 'commit' }).catch(() => {});
   await pg.waitForTimeout(500);
   ok('⑤ 사무실 화면 건물 정보 칸 「뒤로」 → 칸만 닫히고 점검 화면 그대로', (await pg.locator('.sheet-panel').count()) === 0 && (await pg.evaluate(() => location.hash)) === hash, await pg.evaluate(() => location.hash));
+
+  // ⑦ 집 등록하기
+  const sheets = () => pg.locator('.sheet-panel').count();
+  const back = async () => {
+    await pg.goBack({ waitUntil: 'commit' }).catch(() => {});
+    await pg.waitForTimeout(500);
+  };
+  await pg.evaluate(() => (location.hash = '#/d'));
+  await pg.getByRole('button', { name: '집 등록하기' }).click();
+  await pg.locator('.sheet-panel').waitFor();
+  await back();
+  ok('⑦ 「집 등록하기」 칸 「뒤로」 → 칸만 닫히고 점검 목록', (await sheets()) === 0 && (await pg.getByRole('button', { name: '집 등록하기' }).isVisible()));
+  await pg.getByRole('button', { name: '집 등록하기' }).click();
+  await pg.getByLabel('건물 이름', { exact: true }).fill('한빛빌딩 별관');
+  await pg.getByRole('button', { name: '등록하고 도면 넣기' }).click();
+  await pg.getByRole('button', { name: '아니요, 새로 등록하기' }).click();
+  await pg.waitForFunction(() => location.hash.endsWith('/setup'));
+  await pg.locator('h1', { hasText: '한빛빌딩 별관' }).waitFor();
+  await back();
+  ok('⑦ 등록(칸 → 칸) → 도면 넣기 화면 → 「뒤로」 한 번에 점검 목록', (await sheets()) === 0 && (await pg.getByRole('button', { name: '집 등록하기' }).isVisible()), await pg.evaluate(() => location.hash));
   await ctx.close();
 }
 await browser.close();

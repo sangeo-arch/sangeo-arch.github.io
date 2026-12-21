@@ -6,7 +6,7 @@ import { Home } from './components/Home';
 import { OfficeView } from './components/OfficeView';
 import { SendView } from './components/SendView';
 import { SheetManager } from './components/SheetManager';
-import { DashList, DashProject } from './components/Dashboard';
+import { DashList, DashProject, DashSetup } from './components/Dashboard';
 import { Login } from './components/Login';
 import { BusyHost, ConfirmHost, ToastHost, confirmDialog } from './components/ui';
 import { UnsavedPhotosHost } from './components/UnsavedPhotos';
@@ -28,6 +28,8 @@ export function App(props: { updateReady: boolean; onUpdate(): void }) {
         <DashList query={route.params.toString()} />
       ) : route.name === 'dashProject' ? (
         <DashProject pid={route.projectId!} />
+      ) : route.name === 'dashSetup' ? (
+        <DashSetup key={route.projectId} pid={route.projectId!} />
       ) : (
         <ProjectRoute />
       )}

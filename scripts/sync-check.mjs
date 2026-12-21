@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fakeProfile } from './fake-profile.mjs';
+import { makeHouse } from './house.mjs';
 
 const APP = process.argv[2] ?? 'http://127.0.0.1:5180/';
 const cfg = fakeProfile();
@@ -166,18 +167,14 @@ await p.goto(APP);
 await p.locator('h1', { hasText: '현장 점검 기록' }).waitFor();
 check(
   '앱을 껐다 켜도 들어가 있음',
-  !(await p.getByRole('button', { name: '들어가기' }).isVisible()) && (await p.getByText('와이파이에 연결되면 사무소 서버로 저절로 올라가요.').isVisible()),
+  !(await p.getByRole('button', { name: '들어가기' }).isVisible()) && (await p.getByText('찍은 사진은 와이파이에 연결되면 저절로 올라가요.').isVisible()),
 );
 const savedKeys = await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('inspection-login:')));
 const savedText = await p.evaluate(() => Object.entries(localStorage).map(([k, v]) => k + v).join(''));
 check('비밀번호는 기기에 저장하지 않음(갱신 토큰만)', savedKeys.length === 1 && !savedText.includes(PASS));
 
 console.log('H2 저절로 올리기 — 사진 30장, 보내는 중 와이파이 끊김');
-await p.getByRole('button', { name: '새 점검 만들기' }).click();
-await p.getByPlaceholder('예: 한빛빌딩').fill('한빛빌딩 올리기 확인');
-await p.getByRole('button', { name: '만들고 도면 넣기' }).click();
-await p.waitForURL(/#\/p\/[^/]+\/sheets/);
-const pid = decodeURIComponent(p.url().match(/#\/p\/([^/]+)\//)[1]);
+const pid = await makeHouse(p, '한빛빌딩 올리기 확인');
 const planHash = await putFiles(p, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'image/png', w: 1000, h: 700, label: 'PLAN 1F' }]);
 await p.getByText('도면 1장을 넣었어요').waitFor();
 await p.getByRole('button', { name: '기록하러 가기' }).click();
@@ -294,6 +291,8 @@ check('사용 토큰이 끝나도 다시 받아 계속 올림', allUp3 && memoOn
 await T('access-ttl?ms=1800000');
 
 console.log('H4 이 휴대폰에서만 지우기');
+await p.getByRole('button', { name: /^그 밖의 기능/ }).click();
+await p.getByRole('button', { name: '점검 지우기' }).click();
 const delBtn = p.getByRole('button', { name: '이 휴대폰에서만 지우기' });
 check('「모두 올라갔어요」인 점검에만 단추가 보임', await delBtn.isVisible());
 const objs = await T('objects');
@@ -310,7 +309,9 @@ check('빠진 파일을 다시 올림', reup && back);
 await p.getByRole('button', { name: '이 휴대폰에서만 지우기' }).click();
 await p.getByRole('alertdialog').getByRole('button', { name: '이 휴대폰에서만 지우기' }).click();
 const gone = await seen(p.getByText('이 휴대폰에서 지웠어요. 서버에는 그대로 있어요.'), 15000);
-check('빠진 파일이 0이면 휴대폰에서 지움', gone && !(await p.getByRole('button', { name: /한빛빌딩 올리기 확인/ }).isVisible()));
+const leftRow = p.locator('[data-testid="project-row"]', { hasText: '한빛빌딩 올리기 확인' });
+check('빠진 파일이 0이면 휴대폰에서 지움', gone && (await seen(leftRow.getByText('처음 열 때 도면을 받아요'), 10000)), await p.locator('[data-testid="project-row"]').allTextContents());
+check('지운 집은 목록에 「서버에 있는 집」으로 남음(올라간 수 줄 없음)', (await leftRow.count()) === 1 && (await leftRow.locator('[data-testid="sync-line"]').count()) === 0);
 const list = (await api('/p')).projects;
 const v4 = (await api(`/p/${pid}`)).view;
 check('서버 자료는 그대로', list.some((x) => x.id === pid) && v4.counts.photos === 33 && v4.counts.photosUp === 33, JSON.stringify(v4.counts));
@@ -319,15 +320,15 @@ console.log('로그인이 풀리면 「들어가기」');
 await T('revoke-all');
 await p.reload();
 check('갱신 토큰이 취소되면 앱을 열 때 「들어가기」 단추가 다시 보임', await seen(p.getByRole('button', { name: '들어가기' }), 15000));
-await p.getByRole('button', { name: '새 점검 만들기' }).click();
-await p.getByPlaceholder('예: 한빛빌딩').fill('한빛빌딩 로그아웃 확인');
-await p.getByRole('button', { name: '만들고 도면 넣기' }).click();
-await p.waitForURL(/sheets/);
+await makeHouse(p, '한빛빌딩 로그아웃 확인');
+await p.getByRole('button', { name: '+ 외부' }).click();
+await p.getByText('층 1개').waitFor();
 await home(p);
 check(
-  '로그인이 풀리면 점검 줄의 숫자 자리에 「들어가기」(기록은 그대로 됨)',
-  (await seen(p.locator('[data-testid="project-row"]').getByRole('button', { name: '들어가기' }), 5000)) && (await p.locator('[data-testid="sync-line"]').count()) === 0,
+  '로그인이 풀려도 휴대폰에 있는 집은 보이고, 아래 큰 단추가 「들어가기」(기록은 그대로 됨)',
+  (await seen(p.locator('[data-testid="project-row"]', { hasText: '한빛빌딩 로그아웃 확인' }), 5000)) && (await p.locator('.bottombar').getByRole('button', { name: '들어가기' }).isVisible()) && (await p.locator('[data-testid="sync-line"]').count()) === 0,
 );
+check('로그인이 풀리면 서버에만 있는 집은 목록에서 빠짐', (await p.locator('[data-testid="project-row"]').count()) === 1, await p.locator('[data-testid="project-row"]').allTextContents());
 await p.screenshot({ path: resolve(out, 'h1-logged-out.png') });
 
 const csp = consoleErrors.filter((e) => /Content Security Policy|Refused to/i.test(e));

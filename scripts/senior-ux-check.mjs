@@ -235,17 +235,12 @@ async function login(pg) {
     await login(pg);
     await pg.getByRole('heading', { name: '현장 점검 기록' }).waitFor();
   });
-  await safe('새 점검 만들기', async () => {
-    await pg.getByRole('button', { name: '새 점검 만들기' }).click();
-    await pg.waitForTimeout(300);
-    await measure(pg, '현장-새점검');
-    await pg.getByRole('button', { name: '그만두기' }).click();
-  });
-  await safe('서버에서 점검 받기', async () => {
-    await pg.getByRole('button', { name: '서버에서 점검 받기' }).click();
-    await pg.getByTestId('pull-row').first().waitFor({ timeout: 15000 });
-    await measure(pg, '현장-서버에서받기');
-    await pg.getByTestId('pull-row').filter({ hasText: '한빛빌딩' }).getByRole('button', { name: /받기/ }).click();
+  await safe('집 목록', async () => {
+    await pg.getByTestId('project-row').first().waitFor({ timeout: 15000 });
+    await measure(pg, '현장-집목록');
+    await pg.getByRole('button', { name: /^그 밖의 기능/ }).click();
+    await measure(pg, '현장-집목록-그밖의기능');
+    await pg.getByTestId('project-row').filter({ hasText: '한빛빌딩' }).first().getByRole('button').click();
     await pg.waitForFunction(() => /#\/p\//.test(location.hash), null, { timeout: 30000 });
   });
   // 도면이 있는 점검은 이 휴대폰에서 만든다(사진·핀 포함)
@@ -391,6 +386,16 @@ for (const [W, H, touch] of [
   await login(pg);
   await pg.getByTestId('dash-row').first().waitFor({ timeout: 15000 });
   await measure(pg, `${tag}-목록`);
+  await safe(`${tag} 집 등록하기`, async () => {
+    await pg.getByRole('button', { name: '집 등록하기' }).click();
+    await pg.getByLabel('건물 이름', { exact: true }).waitFor();
+    await measure(pg, `${tag}-집등록`);
+    await pg.getByRole('button', { name: '그만두기' }).click();
+    await pg.goto(`${APP}#/d/${PID}/setup`);
+    await pg.getByRole('button', { name: '도면 파일 고르기' }).waitFor();
+    await pg.waitForTimeout(800);
+    await measure(pg, `${tag}-도면넣기`);
+  });
   await safe(`${tag} 점검 화면`, async () => {
     await pg.goto(`${APP}#/d/${PID}`);
     await pg.waitForTimeout(1500);

@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fakeProfile } from './fake-profile.mjs';
+import { makeHouse } from './house.mjs';
 // 아래에서 올라온 칸을 닫은 바로 뒤에는 그 칸이 넣어 둔 「뒤로」 기록을 걷는 중이다 → 다 걷힌 뒤 새로 고친다(사람은 이렇게 빨리 누르지 않음)
 const settle = async (pg) => {
   await pg.waitForFunction(() => !document.querySelector('.sheet-panel') && !history.state?.bottomSheet, null, { timeout: 5000 }).catch(() => {});
@@ -189,11 +190,7 @@ watch(phone, '휴대폰');
 await phone.goto(APP);
 await login(phone);
 await phone.locator('h1', { hasText: '현장 점검 기록' }).waitFor();
-await phone.getByRole('button', { name: '새 점검 만들기' }).click();
-await phone.getByPlaceholder('예: 한빛빌딩').fill('한빛빌딩 지난 지적 확인');
-await phone.getByRole('button', { name: '만들고 도면 넣기' }).click();
-await phone.waitForURL(/#\/p\/[^/]+\/sheets/);
-const PID = decodeURIComponent(phone.url().match(/#\/p\/([^/]+)\//)[1]);
+const PID = await makeHouse(phone, '한빛빌딩 지난 지적 확인');
 await putFiles(phone, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'image/png', w: 1000, h: 700, label: 'PLAN 1F' }]);
 await phone.getByText('도면 1장을 넣었어요').waitFor();
 await phone.getByRole('button', { name: '+ 옥상' }).click();

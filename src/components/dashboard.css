@@ -174,3 +174,20 @@
 /* 2026-12-19 60대 재검토: 사무실 화면도 보조 글을 16px 아래로 내리지 않는다. 사진 위 표시(고름·뺌·자동)만 그림을 덜 가리게 15px */
 .dash-file, .dash-dl dt, .dash-trash-new, .dash-check-date, .dash-hot-label { font-size: 16px; }
 .dash-check, .dash-off, .dash-auto { font-size: 15px; }
+
+/* 집 등록하기 — 도면 넣기 화면(2026-12-21) */
+.setup-row { display: flex; gap: 12px; align-items: center; padding: 12px 0; }
+.setup-plan { flex: none; width: 168px; height: 118px; padding: 0; background: #fff; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; cursor: zoom-in; }
+.setup-plan img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.setup-row .sheet-ph { width: 168px; height: 118px; text-align: center; }
+.setup-name { flex: 1; min-width: 0; }
+.setup-row .link { flex: none; min-width: 44px; min-height: 48px; }
+@media (max-width: 640px) {
+  .setup-plan, .setup-row .sheet-ph { width: 96px; height: 72px; }
+}
+.dash-register { margin: 4px 0 20px; min-width: 240px; }
+.dash-setup-link { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.dash-setup-link p { margin: 0; flex: 1; min-width: 220px; }
+@media (max-width: 640px) {
+  .dash-register, .dash-setup-link .btn { width: 100%; }
+}

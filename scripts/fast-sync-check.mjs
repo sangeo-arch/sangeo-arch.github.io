@@ -9,6 +9,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 import { fakeProfile } from './fake-profile.mjs';
+import { makeHouse, openRow, registerHouse, setupPid } from './house.mjs';
 
 const APP = process.argv[2] ?? 'http://127.0.0.1:5180/';
 const cfg = fakeProfile();
@@ -79,23 +80,10 @@ const closeCam = async (p) => {
   await btn(p, '다 찍었어요').click();
   await p.locator('.cam').waitFor({ state: 'detached' });
 };
-const create = async (p, name, date = '2026-12-16') => {
-  await p.evaluate(() => (location.hash = '#/'));
-  await btn(p, '새 점검 만들기').click();
-  await p.getByPlaceholder('예: 한빛빌딩').fill(name);
-  await p.locator('input[type="date"]').fill(date);
-  await btn(p, '만들고 도면 넣기').click();
-};
-const pidOf = async (p) => {
-  await p.waitForURL(/#\/p\/[^/]+\/sheets/);
-  return decodeURIComponent(p.url().match(/#\/p\/([^/]+)\//)[1]);
-};
 
 console.log('① 휴대폰 A: 새 점검, 도면 2장, 바로 찍기');
 const a = await phone('A');
-await create(a, '한빛빌딩');
-const pid = await pidOf(a);
-check('비슷한 점검이 없으면 묻지 않고 바로 만듦', true);
+const pid = await makeHouse(a, '한빛빌딩');
 const plan = await a.evaluate(async () => {
   const c = new OffscreenCanvas(1200, 800);
   const g = c.getContext('2d');
@@ -174,13 +162,16 @@ check('나중 사진 1장만 다시 여쭘', /항목 없는 사진 1장/.test(aw
 check('층 사진에는 제안 없음', (await pc.getByTestId('suggest').count()) === 1);
 await pc.screenshot({ path: resolve(out, '2-항목-탭.png') });
 
-console.log('④ 휴대폰 B: 같은 건물로 새 점검을 만들려 하면');
+console.log('④ 휴대폰 B: 휴대폰에서 사무실 화면을 열어 같은 건물을 또 등록하려 하면');
 const b = await phone('B');
-await create(b, '261216 한빛 빌딩 정기점검');
+await registerHouse(b, { name: '261216 한빛 빌딩 정기점검' });
 await b.getByTestId('similar-list').waitFor();
-check('「이 점검인가요?」에 서버 점검', /한빛빌딩.*서버에 있음 · 사진 4장/s.test(await b.getByTestId('similar-list').textContent()), await b.getByTestId('similar-list').textContent());
-await b.screenshot({ path: resolve(out, '3-이-점검인가요.png') });
+check('「이 집인가요?」에 이미 있는 집', /한빛빌딩/.test(await b.getByTestId('similar-list').textContent()), await b.getByTestId('similar-list').textContent());
+await b.screenshot({ path: resolve(out, '3-이-집인가요.png') });
 await b.getByTestId('similar-list').getByRole('button').first().click();
+await b.waitForURL(new RegExp(`#/d/${pid}`));
+await btn(b, '현장 앱 ›').click();
+await openRow(b, '한빛빌딩');
 await b.waitForURL(new RegExp(`#/p/${pid}`));
 await b.getByTestId('capture-start').waitFor();
 await b.locator('.tab', { hasText: /^1층/ }).click();
@@ -275,22 +266,40 @@ v = await viewOf(pid);
 check('지운 층이 사무실 목록에서 빠짐', v.sheets.every((s) => s.name !== '지하1층') && v.photos.length === was + 1, JSON.stringify(v.sheets.map((s) => s.name)));
 await pc.screenshot({ path: resolve(out, '4-층-뺀-뒤.png') });
 
-console.log('⑦ 새로 만들기·인터넷 없음');
-await create(b, '푸른상가');
-await b.getByTestId('same-day-list').waitFor();
-check('이름이 다르고 점검일만 같으면 「비슷한 점검」이라 하지 않음', (await b.getByTestId('similar-list').count()) === 0 && (await b.getByText('점검일이 같은 점검이에요').count()) === 1);
-await b.screenshot({ path: resolve(out, '5-같은-날.png') });
-await btn(b, '그만두기').click();
-await create(b, '한빛빌딩 별관');
-await b.getByTestId('similar-list').waitFor();
-check('이 휴대폰에 있는 점검도 보여 줌', /이 휴대폰에 있음/.test(await b.getByTestId('similar-list').textContent()));
-await btn(b, '아니요, 새로 만들기').click();
-check('「아니요, 새로 만들기」 → 새 점검', (await pidOf(b)) !== pid);
-await b.context().setOffline(true);
-await create(b, '새벽타워', '2026-03-02');
-const t0 = Date.now();
-await pidOf(b);
-check('인터넷이 없어도 바로 만들고 알려 줌', Date.now() - t0 < 4000 && (await b.locator('.toast').filter({ hasText: '서버에 같은 점검이 있는지는 보지 못했어요' }).count()) === 1);
+console.log('⑦ 사무실 화면에서 새로 등록하기');
+await registerHouse(pc, { name: '푸른상가' });
+await pc.getByTestId('similar-list').waitFor();
+check('이름이 다르고 점검일만 같으면 그렇다고 적음', /점검일만 같아요/.test(await pc.getByTestId('similar-list').textContent()), await pc.getByTestId('similar-list').textContent());
+await pc.screenshot({ path: resolve(out, '5-같은-날.png') });
+await btn(pc, '그만두기').click();
+await registerHouse(pc, { name: '한빛빌딩 별관' });
+await pc.getByTestId('similar-list').waitFor();
+await btn(pc, '아니요, 새로 등록하기').click();
+check('「아니요, 새로 등록하기」 → 새 집', (await setupPid(pc)) !== pid);
+await registerHouse(pc, { name: '새벽타워', date: '2026-03-02' });
+check('비슷한 집이 없으면 묻지 않고 바로 등록', !!(await setupPid(pc).catch(() => null)) && (await pc.locator('h1', { hasText: '새벽타워' }).waitFor().then(() => true, () => false)));
+await pc.context().setOffline(true);
+await registerHouse(pc, { name: '끊긴집', date: '2026-01-05' });
+await pc.locator('.toast').first().waitFor();
+check('인터넷이 없으면 등록되지 않고, 적은 이름은 그대로', (await pc.getByLabel('건물 이름', { exact: true }).inputValue()) === '끊긴집', await pc.locator('.toast').allTextContents());
+await pc.context().setOffline(false);
+// 서버는 받았는데 답만 끊긴 경우 — 이름을 고쳐 다시 눌러도 한 채, 고친 이름
+let lost = 0;
+await pc.route('**/p/*/field', async (r) => {
+  await r.fetch();
+  lost += 1;
+  await r.abort();
+});
+await btn(pc, '등록하고 도면 넣기').click();
+await until(async () => (lost > 0 ? true : null));
+await pc.locator('.busy, .overlay').waitFor({ state: 'detached' }).catch(() => {});
+await sleep(1500);
+await pc.unroute('**/p/*/field');
+await pc.getByLabel('건물 이름', { exact: true }).fill('이어진집');
+await btn(pc, '등록하고 도면 넣기').click();
+await pc.locator('h1', { hasText: '이어진집' }).waitFor();
+const houses = await pc.evaluate(async () => (await (await import('/src/lib/sync/api.ts')).api.list()).projects.map((x) => x.name));
+check('답이 끊겨 다시 눌러도 한 채만, 고친 이름으로', lost > 0 && houses.filter((n) => n === '이어진집').length === 1 && !houses.includes('끊긴집'), JSON.stringify({ lost, houses }));
 check('화면 오류 없음', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 통과`);
 await browser.close();

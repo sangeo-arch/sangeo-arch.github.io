@@ -107,7 +107,7 @@ export function filterQuery(f: DashFilter): string {
 
 export const isFiltered = (f: DashFilter): boolean => !!(f.q || f.stage || f.year || f.month || f.region || f.use);
 
-const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, '').toLowerCase();
+export const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, '').toLowerCase();
 
 const valueOf = (p: ProjectListItem, k: FacetKey): string =>
   k === 'stage' ? stageOf(p.stage) : k === 'year' ? yearOf(p.date) : k === 'month' ? monthOf(p.date) : k === 'region' ? regionOf(p.address) : useOf(p);

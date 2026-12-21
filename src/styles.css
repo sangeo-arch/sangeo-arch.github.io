@@ -475,3 +475,8 @@ label.field > span, .group-label { font-size: 16px; }
 .chip[aria-pressed="true"] .cap { color: #fff; }
 /* 사무실 정리 화면의 핀 번호 단추 — 누름 칸 44px */
 .pin-card .badge { width: 44px; height: 44px; }
+/* 처음 화면 = 찾기 + 집 목록(2026-12-21) */
+.home-search { margin-top: 4px; }
+.home-search input { min-height: 56px; }
+.home-offline { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; margin: 0 0 8px; }
+.home-more { margin-top: 24px; min-height: 48px; }

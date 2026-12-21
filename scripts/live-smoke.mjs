@@ -1,10 +1,11 @@
 // 배포 주소 종합 확인(실제 Edge, 휴대폰 크기, 가짜 마이크):
-// 새 점검 → 도면 넣기 → 핀 찍기 → 사진·메모·녹음 → PC로 보낼 파일 → (빈 PC에서) 열기 → 보고서 자료 내려받기
+// (휴대폰 저장소에 시험 집 — 서버에 들어가지 않음) → 도면 넣기 → 핀 찍기 → 사진·메모·녹음 → PC로 보낼 파일 → (빈 PC에서) 열기 → 보고서 자료 내려받기
 // 사용: node scripts/live-smoke.mjs [주소]   — test-fixtures/check_F1.png 가 있어야 한다(깃 제외 폴더).
 // 내려받은 파일은 test-output/live/ 에 저장된다.
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { makeHouse } from './house.mjs';
 
 const url = process.argv[2] ?? 'https://sangeo-arch.github.io/';
 const out = resolve('test-output/live');
@@ -22,9 +23,8 @@ const browser = await chromium.launch({
 const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, acceptDownloads: true, permissions: ['microphone'] });
 const p = await phone.newPage();
 await p.goto(url);
-await p.getByRole('button', { name: '새 점검 만들기' }).click();
-await p.getByPlaceholder('예: 한빛빌딩').fill('배포 확인용 건물');
-await p.getByRole('button', { name: '만들고 도면 넣기' }).click();
+await p.getByRole('heading', { name: '현장 점검 기록' }).waitFor();
+await makeHouse(p, '배포 확인용 건물');
 await p.locator('[data-testid="sheet-input"]').setInputFiles(plan);
 await p.getByText('도면 1장을 넣었어요').waitFor();
 log('도면 넣기:', await p.locator('input[aria-label="층 이름"]').inputValue());

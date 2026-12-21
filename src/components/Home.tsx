@@ -1,5 +1,9 @@
-/** 처음 화면: 점검 목록, 새 점검 만들기, 점검 파일 열기. */
-import { useEffect, useRef, useState } from 'preact/hooks';
+/**
+ * 처음 화면 = 찾기 + 집 목록(2026-12-21 사장님 「세팅되어 있는 점검 집 리스트가 바로 나오면」「집 등록은 대시보드에서만」).
+ * 들어가 있으면 서버(사무실 화면)에 등록된 집이 모두 나오고, 누르면 도면을 받아 바로 현장 화면이 열린다.
+ * 자주 안 쓰는 것(점검 파일 열기·지우기·저장 공간)은 「그 밖의 기능」에. 「새 점검 만들기」는 서버가 없는 빌드(build: none, npm run dev)에만 있다.
+ */
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { inAppBrowserName, isIos, isPersisted, isStandalone, requestPersistentStorage, storageEstimate } from '../lib/browser';
 import { createProject, deleteProject, listProjects, onDbChange, summarizeProject, type ProjectSummary } from '../lib/db';
 import { formatBytes, formatDate, formatDateTime, todayIso } from '../lib/naming';
@@ -13,8 +17,11 @@ import { deleteFromPhoneOnly, kick, onSyncChange, projectSyncSummary, summaryLin
 import type { Project } from '../lib/types';
 import { go, useRoute } from '../hooks';
 import { findSimilar } from '../lib/similarProject';
-import { serverProjectsToPull } from '../lib/sync/pull';
-import { ServerPullSheet, pullAndOpen } from './ServerPull';
+import { serverProjects } from '../lib/sync/pull';
+import { AuthError } from '../lib/sync/http';
+import { joinHouses, searchHouses } from '../lib/houses';
+import type { ProjectListItem } from '../shared/sync-model';
+import { pullAndOpen } from './ServerPull';
 import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, runBusy, toast } from './ui';
 
 interface Row {
@@ -24,11 +31,65 @@ interface Row {
   sync: SyncSummary | null;
 }
 
+/** 서버의 집 목록. wait = 아직 답을 기다림, offline = 못 물어봄(마지막으로 본 목록을 보인다) */
+interface ServerList {
+  state: 'wait' | 'ok' | 'offline';
+  list: ProjectListItem[];
+}
+/** 앱이 열려 있는 동안만 기억(현장 화면에서 돌아올 때 목록이 바로 나오게). 휴대폰에 저장하지 않는다 — 고객 집 목록이 남지 않게 */
+let remembered: ProjectListItem[] | null = null;
+/** 서버 답을 이만큼 기다린 뒤에는 휴대폰에 있는 집부터 보인다 */
+const WAIT_SERVER_MS = 4000;
+
+/** 목록이 바뀐 뒤 이만큼은 누름을 받지 않는다(줄이 밀려 다른 집이 열리지 않게) */
+const SETTLE_MS = 500;
+
+function useServerList(on: boolean): ServerList & { asking: boolean; ask(): void } {
+  const [s, setS] = useState<ServerList>(() => (remembered ? { state: 'ok', list: remembered } : { state: 'wait', list: [] }));
+  const [asking, setAsking] = useState(false);
+  const busy = useRef(false);
+  const ask = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setAsking(true);
+    try {
+      const list = await serverProjects();
+      // 묻는 사이에 로그아웃했으면 기억하지 않는다
+      if (!isLoggedIn()) return;
+      remembered = list;
+      setS({ state: 'ok', list });
+    } catch (e) {
+      if (!(e instanceof AuthError)) console.warn('집 목록', e);
+      setS({ state: 'offline', list: remembered ?? [] });
+    } finally {
+      busy.current = false;
+      setAsking(false);
+    }
+  };
+  useEffect(() => {
+    if (!on) {
+      remembered = null;
+      setS({ state: 'wait', list: [] });
+      return;
+    }
+    void ask();
+    // 답이 늦으면 휴대폰에 있는 집부터(늦게 온 답은 그때 더한다)
+    const timer = setTimeout(() => setS((c) => (c.state === 'wait' ? { ...c, state: 'offline' } : c)), WAIT_SERVER_MS);
+    const again = () => void (document.visibilityState === 'visible' && ask());
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('online', again);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', again);
+      window.removeEventListener('online', again);
+    };
+  }, [on]);
+  return { ...s, asking, ask: () => void ask() };
+}
+
 export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [creating, setCreating] = useState(false);
-  // 서버에서 점검 받기(2026-12-14) — 사무실에서 만든 점검을 휴대폰으로
-  const [pulling, setPulling] = useState(false);
   // 현장 화면 메뉴 「이 점검 지우기」 → #/?del=<점검 id>
   const delId = useRoute().params.get('del');
   const [usage, setUsage] = useState<{ usage: number; quota: number } | null>(null);
@@ -36,6 +97,25 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [loggedIn, setLoggedIn] = useState(isLoggedIn);
+  const syncOn = !!SYNC && loggedIn;
+  const server = useServerList(syncOn);
+  const [q, setQ] = useState('');
+  const [more, setMore] = useState(!!delId);
+  useEffect(() => {
+    if (delId) setMore(true);
+  }, [delId]);
+  const houses = useMemo(() => joinHouses(rows ?? [], syncOn ? server.list : []), [rows, server.list, syncOn]);
+  const shown = searchHouses(houses, q);
+  const waiting = rows === null || (syncOn && server.state === 'wait');
+  // 늦게 온 서버 답이 위에 줄을 끼워 넣는 순간 누르면 다른 집이 열려 사진이 엉뚱한 건물로 간다 → 줄이 바뀐 직후의 누름은 받지 않는다
+  const order = waiting ? '' : houses.map((h) => h.id).join();
+  const settled = useRef({ order: '', at: 0 });
+  if (settled.current.order !== order) settled.current = { order, at: settled.current.order ? performance.now() + SETTLE_MS : 0 };
+  const open = (id: string, here: boolean) => {
+    if (performance.now() < settled.current.at) return;
+    if (here) go(`/p/${id}`);
+    else void pullAndOpen(id);
+  };
 
   const load = async () => {
     const ps = await listProjects();
@@ -68,7 +148,6 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const ios = isIos() && !isStandalone();
   const inApp = inAppBrowserName();
   // 서버에 들어가 있으면 「PC로 보낼 파일」 대신 올라간 수가 알려 준다
-  const syncOn = !!SYNC && loggedIn;
   const pending = syncOn ? [] : (rows?.filter((r) => r.summary.pins + r.summary.photos > 0 && r.project.updatedAt > (r.project.lastExportedAt ?? 0)) ?? []);
 
   return (
@@ -90,9 +169,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         </div>
       )}
       <h1>현장 점검 기록</h1>
-      <p class="lead">
-        층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. {syncOn ? '와이파이에 연결되면 사무소 서버로 저절로 올라가요.' : '기록은 이 기기 안에만 저장돼요.'}
-      </p>
+      <p class="lead">{syncOn ? '점검할 집을 누르세요. 찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.'}</p>
       {inApp ? (
         <p class="notice" style="margin-bottom:16px">
           지금은 {inApp} 안의 브라우저예요. 여기서 남긴 기록은 크롬·사파리에서 보이지 않고 지워질 수 있어요. 오른쪽 위(또는 아래) 메뉴에서 「다른 브라우저로 열기」를 눌러 주세요.
@@ -112,99 +189,114 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
           </p>
         </div>
       )}
-      <hr class="rule" />
-      {rows === null ? (
-        <p class="empty">불러오는 중…</p>
-      ) : rows.length === 0 ? (
-        <>
-          <p class="empty">{syncOn ? '아직 이 휴대폰에 점검이 없어요. 사무실에서 만든 점검은 「서버에서 점검 받기」로 받으세요.' : '아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.'}</p>
-          {SYNC && !loggedIn && (
-            <button class="btn btn-secondary btn-block" type="button" onClick={() => go('/login')}>
-              들어가기
-            </button>
-          )}
-        </>
+      {(syncOn || houses.length > 0) && (
+        <label class="field home-search">
+          <span>건물 이름·주소로 찾기</span>
+          <input class="input" type="search" value={q} placeholder="예: 한빛, 세종대로" onInput={(e) => setQ(e.currentTarget.value)} />
+        </label>
+      )}
+      {syncOn && server.state === 'offline' && (
+        <div class="notice home-offline" role="status">
+          <span>{server.list.length ? '인터넷이 안 돼요. 마지막으로 본 목록이에요.' : '아직 집 목록을 다 불러오지 못했어요. 이 휴대폰에 받아 둔 집만 보여요.'}</span>
+          <button class="link" type="button" disabled={server.asking} onClick={server.ask}>
+            {server.asking ? '불러오는 중…' : '다시 불러오기'}
+          </button>
+        </div>
+      )}
+      {waiting ? (
+        <p class="empty">집 목록 불러오는 중…</p>
+      ) : shown.length === 0 ? (
+        <p class="empty">
+          {houses.length
+            ? syncOn && server.state !== 'ok'
+              ? `지금 보이는 목록에는 「${q.trim()}」 집이 없어요. 인터넷이 되는 곳에서 「다시 불러오기」를 눌러 주세요.`
+              : `「${q.trim()}」 집이 없어요. 이름이나 주소를 한두 글자만 적어 보세요.${syncOn ? ' 없는 집은 사무실 화면에서 등록해요.' : ''}`
+            : syncOn
+              ? server.state === 'ok'
+                ? '아직 등록한 집이 없어요. 집은 사무실 화면에서 등록해요.'
+                : '이 휴대폰에 받아 둔 집이 없어요. 인터넷이 되는 곳에서 「다시 불러오기」를 눌러 주세요. 급하면 휴대폰 카메라로 먼저 찍어 두세요 — 나중에 사무실 화면의 「휴대폰 사진 넣기」로 넣을 수 있어요.'
+              : SYNC
+                ? '「들어가기」를 누르면 점검할 집이 나와요.'
+                : '아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.'}
+        </p>
       ) : (
         <ul class="list">
-          {rows.map(({ project, summary, sync }) => {
-            const unsent = !syncOn && summary.pins + summary.photos > 0 && project.updatedAt > (project.lastExportedAt ?? 0);
+          {shown.map(({ id, name, date, address, local }) => {
+            const { project, summary, sync } = local ?? {};
+            const has = summary ? summary.pins + summary.photos > 0 : false;
+            const unsent = !syncOn && has && project!.updatedAt > (project!.lastExportedAt ?? 0);
             return (
-              <li key={project.id} data-testid="project-row">
-                <button class="row-btn" type="button" onClick={() => go(`/p/${project.id}`)}>
+              <li key={id} data-testid="project-row">
+                <button class="row-btn" type="button" onClick={() => open(id, !!local)}>
                   <span class="main">
-                    <span class="name">{project.name}</span>
-                    <span class="sub num">
-                      {formatDate(project.date)} · 층 {summary.sheets} · 핀 {summary.pins} · 사진 {summary.photos}장
-                    </span>
+                    <span class="name">{name}</span>
+                    <span class="sub num">{[formatDate(date), address].filter(Boolean).join(' · ')}</span>
+                    {has && (
+                      <span class="sub num">
+                        핀 {summary!.pins} · 사진 {summary!.photos}장
+                      </span>
+                    )}
                     {syncOn && sync ? (
                       <span class={sync.allUp ? 'sub' : 'status'} data-testid="sync-line">
                         {summaryLine(sync)}
                       </span>
                     ) : unsent ? (
-                      <span class="status">PC로 보낼 파일을 아직 안 만든 기록 있음</span>
-                    ) : project.lastExportedAt ? (
+                      <span class="status">{SYNC ? '「들어가기」를 누르면 사진이 올라가요' : 'PC로 보낼 파일을 아직 안 만든 기록 있음'}</span>
+                    ) : project?.lastExportedAt ? (
                       <span class="sub">PC로 보낼 파일 만든 때 {formatDateTime(project.lastExportedAt)}</span>
                     ) : null}
+                    {!local && <span class="sub home-first">처음 열 때 도면을 받아요(인터넷 필요)</span>}
                   </span>
                   <span class="go">열기 ›</span>
                 </button>
-                {SYNC && !loggedIn && (
-                  <div style="padding:0 0 12px">
-                    <button class="btn btn-secondary btn-sm" type="button" onClick={() => go('/login')}>
-                      들어가기
-                    </button>
-                  </div>
-                )}
-                {syncOn && sync?.allUp && (
-                  <div style="padding:0 0 12px">
-                    <button class="btn btn-secondary btn-sm" type="button" onClick={() => phoneOnlyDelete(project, sync)}>
-                      이 휴대폰에서만 지우기
-                    </button>
-                  </div>
-                )}
               </li>
             );
           })}
         </ul>
       )}
-      {rows && rows.length > 0 && <ManageList rows={rows} only={delId} syncOn={syncOn} />}
-      <div style="margin-top:24px" class="btn-row">
-        {syncOn && (
-          <button class="btn btn-secondary" type="button" onClick={() => setPulling(true)}>
-            서버에서 점검 받기
+      <button class="link home-more" type="button" aria-expanded={more} onClick={() => setMore(!more)}>
+        그 밖의 기능 {more ? '▴' : '▾'}
+      </button>
+      {more && (
+        <div data-testid="home-more">
+          {rows && rows.length > 0 && <ManageList rows={rows} only={delId} syncOn={syncOn} />}
+          <button class="btn btn-secondary btn-sm" style="margin-top:16px" type="button" onClick={() => fileRef.current?.click()}>
+            점검 파일 열기
           </button>
-        )}
-        <button class="btn btn-secondary" type="button" onClick={() => fileRef.current?.click()}>
-          점검 파일 열기
-        </button>
-      </div>
-      <p class="field-note">
-        {syncOn ? '「서버에서 점검 받기」는 사무실에서 만든 점검을 도면째 받아요. ' : ''}「점검 파일 열기」는 「PC로 보내기」로 만든 zip 파일을 열어 이 기기에서 기록을 보고 내려받게 해요.
-      </p>
-      <input ref={fileRef} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={onImport} data-testid="import-input" />
-      {usage && rows && rows.length > 0 && usage.usage > 0 && (
-        <p class="cap" style="margin-top:24px">
-          이 기기에 저장된 기록 {formatBytes(usage.usage)}
-          {usage.quota ? ` (쓸 수 있는 공간 약 ${formatBytes(usage.quota)})` : ''}
-        </p>
+          <p class="field-note">「PC로 보내기」로 만든 zip 파일을 열어 이 기기에서 기록을 보고 내려받게 해요.</p>
+          {usage && rows && rows.length > 0 && usage.usage > 0 && (
+            <p class="cap" style="margin-top:16px">
+              이 기기에 저장된 기록 {formatBytes(usage.usage)}
+              {usage.quota ? ` (쓸 수 있는 공간 약 ${formatBytes(usage.quota)})` : ''}
+            </p>
+          )}
+          {persisted && rows && rows.length > 0 && <p class="cap">저장 공간 보존: 켜짐 — 휴대폰 공간이 모자라도 브라우저가 기록을 지우지 않아요.</p>}
+        </div>
       )}
-      {rows && rows.length > 0 && persisted !== null && (
-        <p class={persisted ? 'cap' : 'notice'} style={persisted ? 'margin-top:4px' : 'margin-top:12px'}>
-          {persisted
-            ? '저장 공간 보존: 켜짐 — 휴대폰 공간이 모자라도 브라우저가 기록을 지우지 않아요.'
-            : '저장 공간 보존: 꺼짐 — 휴대폰 공간이 모자라면 브라우저가 기록을 지울 수 있어요. 크롬 메뉴(⋮) → 「홈 화면에 추가」로 설치해 쓰면 켜질 수 있어요. 그 전까지는 현장이 끝나면 바로 PC로 보내 주세요.'}
+      <input ref={fileRef} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={onImport} data-testid="import-input" />
+      {rows && rows.length > 0 && persisted === false && (
+        <p class="notice" style="margin-top:12px">
+          저장 공간 보존: 꺼짐 — 휴대폰 공간이 모자라면 브라우저가 기록을 지울 수 있어요. 크롬 메뉴(⋮) → 「홈 화면에 추가」로 설치해 쓰면 켜질 수 있어요. 그 전까지는 현장이 끝나면{' '}
+          {syncOn ? '와이파이에서 「모두 올라갔어요」가 뜨는지 봐 주세요.' : '바로 PC로 보내 주세요.'}
         </p>
       )}
 
-      <div class="bottombar">
-        <div class="inner">
-          <button class="btn btn-primary" type="button" onClick={() => setCreating(true)}>
-            새 점검 만들기
-          </button>
+      {!syncOn && (
+        <div class="bottombar">
+          <div class="inner">
+            {SYNC ? (
+              <button class="btn btn-primary" type="button" onClick={() => go('/login')}>
+                들어가기
+              </button>
+            ) : (
+              <button class="btn btn-primary" type="button" onClick={() => setCreating(true)}>
+                새 점검 만들기
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       {creating && <CreateSheet onClose={() => setCreating(false)} />}
-      {pulling && <ServerPullSheet onClose={() => setPulling(false)} />}
     </div>
   );
 }
@@ -343,32 +435,10 @@ async function phoneOnlyDelete(project: Project, sync: SyncSummary): Promise<voi
   else toast('아직 올라가지 않은 기록이 있어 지우지 않았어요.', true);
 }
 
-/** 비슷한 점검 하나(이 휴대폰에 있거나 서버에 있거나) */
-interface Similar {
-  id: string;
-  name: string;
-  date: string;
-  here: boolean;
-  photos?: number;
-}
 /** named = 이름까지 비슷함(아니면 점검일만 같음) */
-type Found = Similar & { named: boolean };
-const ASK_SERVER_MS = 6000;
-/** 이 휴대폰과 서버(들어가 있고 인터넷이 될 때)에서 비슷한 점검을 찾는다. asked = 서버까지 봤는지 */
-async function lookForSimilar(name: string, date: string): Promise<{ found: Found[]; asked: boolean }> {
-  const here: Similar[] = (await listProjects()).map((p) => ({ id: p.id, name: p.name, date: p.date, here: true }));
-  let there: Similar[] = [];
-  let asked = !SYNC || !isLoggedIn();
-  if (!asked && navigator.onLine !== false) {
-    const list = await Promise.race([serverProjectsToPull().catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ASK_SERVER_MS))]);
-    if (list) {
-      asked = true;
-      there = list.map((p) => ({ id: p.id, name: p.name, date: p.date, here: false, photos: p.photos }));
-    }
-  }
-  return { found: findSimilar([...here, ...there], name, date), asked };
-}
+type Found = Pick<Project, 'id' | 'name' | 'date'> & { named: boolean };
 
+/** 서버가 없는 빌드에서만 쓴다(있으면 집 등록은 사무실 화면 — DashRegister) */
 function CreateSheet(props: { onClose(): void }) {
   const [name, setName] = useState('');
   const [date, setDate] = useState(todayIso());
@@ -383,13 +453,12 @@ function CreateSheet(props: { onClose(): void }) {
     if (busy.current) return;
     busy.current = true;
     try {
-      const r = await runBusy('비슷한 점검이 있는지 보는 중', () => lookForSimilar(name, date || todayIso()));
-      if (r?.found.length) {
-        setSimilar(r.found);
+      const found = findSimilar(await listProjects(), name, date || todayIso());
+      if (found.length) {
+        setSimilar(found);
         return;
       }
       await create();
-      if (r && !r.asked) toast('인터넷이 안 되어 서버에 같은 점검이 있는지는 보지 못했어요.');
     } finally {
       busy.current = false;
     }
@@ -411,22 +480,16 @@ function CreateSheet(props: { onClose(): void }) {
               <button
                 class="row-btn"
                 type="button"
-                onClick={async () => {
-                  if (!s.here) {
-                    if (await pullAndOpen(s.id)) props.onClose();
-                    return;
-                  }
+                onClick={() => {
                   props.onClose();
                   go(`/p/${s.id}`);
                 }}
               >
                 <span class="main">
                   <span class="name">{s.name}</span>
-                  <span class="sub">
-                    {formatDate(s.date)} · {s.here ? '이 휴대폰에 있음' : `서버에 있음 · 사진 ${s.photos ?? 0}장`}
-                  </span>
+                  <span class="sub">{formatDate(s.date)}</span>
                 </span>
-                <span class="go">{s.here ? '열기 ›' : '받기 ›'}</span>
+                <span class="go">열기 ›</span>
               </button>
             </li>
           ))}

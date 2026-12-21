@@ -39,6 +39,7 @@ import { SuggestTags } from './SuggestTags';
 import { FloorTab, Thumb } from './DashFloor';
 import { AudioPlay, BigPhoto } from './DashParts';
 import { PriorPanel } from './DashPrior';
+import { RegisterSheet, SetupPage, setupPath } from './DashRegister';
 import { CheckPanel } from './DashCheck';
 import { fetchUrls, pageThumbFile, patchTags, saveBlob, thumbFile, ukey, type UrlMap } from './dashUtil';
 import './dashboard.css';
@@ -114,6 +115,7 @@ export function DashList(props: { query: string }) {
   const [load, setLoad] = useState<Load<ProjectListItem[]>>({ state: 'loading' });
   const [f, setF] = useState<DashFilter>(() => parseFilter(new URLSearchParams(props.query)));
   const [showTrash, setShowTrash] = useState(false);
+  const [registering, setRegistering] = useState(false);
   const touchOnly = useMemo(isTouchOnly, []);
   // 뒤로 가기 등으로 주소의 거르기 값이 바뀌면 따라간다
   useEffect(() => {
@@ -174,7 +176,11 @@ export function DashList(props: { query: string }) {
         </TopNav>
       </header>
       <h1>점검 목록</h1>
-      <p class="lead">휴대폰에서 올린 점검이에요. 점검일이 최근인 것이 위에 있어요.</p>
+      <p class="lead">여기에 등록한 집이 휴대폰 첫 화면에 나와요. 점검일이 최근인 것이 위에 있어요.</p>
+      <button class="btn btn-primary dash-register" type="button" onClick={() => setRegistering(true)}>
+        집 등록하기
+      </button>
+      {registering && <RegisterSheet onClose={() => setRegistering(false)} />}
       {showTrash && (
         <div id="list-trash">
           <ListTrash onChanged={reload} />
@@ -198,7 +204,7 @@ export function DashList(props: { query: string }) {
       )}
       {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
       {load.state === 'error' && <Retry message={load.message} onRetry={reload} />}
-      {load.state === 'ok' && rows.length === 0 && <p class="empty">{all.length === 0 ? '아직 올라간 점검이 없어요.' : f.q.trim() && !isFiltered({ ...f, q: '' }) ? '그 이름·주소의 건물이 없어요.' : '고른 조건에 맞는 점검이 없어요.'}</p>}
+      {load.state === 'ok' && rows.length === 0 && <p class="empty">{all.length === 0 ? '아직 등록한 집이 없어요. 「집 등록하기」로 시작하세요.' : f.q.trim() && !isFiltered({ ...f, q: '' }) ? '그 이름·주소의 건물이 없어요.' : '고른 조건에 맞는 점검이 없어요.'}</p>}
       {rows.length > 0 && (
         <ul class="list" style="margin-top:8px">
           {rows.map((p) => (
@@ -413,6 +419,12 @@ export function DashProject(props: { pid: string }) {
           {tab === 'order' && <OrderTab pid={pid} view={view} urls={urls} />}
           {tab === 'info' && (
             <div style="margin-top:16px">
+              <section class="dash-setup-link">
+                <button class="btn btn-secondary" type="button" onClick={() => go(setupPath(pid))}>
+                  집 이름·도면 고치기
+                </button>
+                <p class="small muted">도면을 더 넣거나 층 이름을 고쳐요. 휴대폰에서 이 집을 다시 열면 저절로 들어가요.</p>
+              </section>
               <BuildingPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />
               {/* 지난번 지적·받을 서류는 이 칸을 아는 서버(2026-12-11~)일 때만 */}
               {view.prior !== undefined && <PriorPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
@@ -422,6 +434,43 @@ export function DashProject(props: { pid: string }) {
           <ProjectTrash pid={pid} view={view} sheetName={new Map(view.sheets.map((s) => [s.id, s.name]))} onChanged={() => refresh({ quiet: true })} />
         </>
       )}
+    </div>
+  );
+}
+
+// ── 집 등록: 도면 넣기 ───────────────────────────────────
+export function DashSetup(props: { pid: string }) {
+  const loggedIn = useLoggedIn();
+  const { pid } = props;
+  const [load, setLoad] = useState<Load<ProjectView>>({ state: 'loading' });
+  const reload = useCallback(async (): Promise<ProjectView | null> => {
+    try {
+      const view = (await api.get(pid)).view;
+      setLoad({ state: 'ok', data: view });
+      return view;
+    } catch (e) {
+      // 이미 보이던 화면은 그대로 두고 알리기만
+      setLoad((l) => (l.state === 'ok' ? l : { state: 'error', message: loadError(e) }));
+      return null;
+    }
+  }, [pid]);
+  useEffect(() => {
+    if (loggedIn) void reload();
+  }, [loggedIn, reload]);
+  if (!SYNC || !loggedIn) return <Gate back={setupPath(pid)} />;
+  return (
+    <div class="page dash">
+      <div class="topbar topbar-nav">
+        <button class="back" type="button" onClick={() => go(listPath())}>
+          ‹ 점검 목록
+        </button>
+        <TopNav>
+          <SwitchButton to="field" onClick={() => go('/')} />
+        </TopNav>
+      </div>
+      {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
+      {load.state === 'error' && <Retry message={load.message} onRetry={() => void reload()} />}
+      {load.state === 'ok' && (load.data.project ? <SetupPage pid={pid} view={load.data} reload={reload} /> : <p class="empty">서버에 없는 점검이에요.</p>)}
     </div>
   );
 }
