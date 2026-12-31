@@ -339,6 +339,8 @@ function findManifest(entries: Map<string, ZipEntryRef>): { entry: ZipEntryRef; 
 export async function importProjectPackage(
   file: Blob,
   onProgress?: (done: number, total: number) => void,
+  /** 이 기기에 없는 점검일 때 묻는다 — 열지 말아야 하면 그 까닭 */
+  whyNot?: (projectId: string) => string | null,
 ): Promise<ImportResult> {
   let entries: Map<string, ZipEntryRef>;
   try {
@@ -357,6 +359,10 @@ export async function importProjectPackage(
   if (raw?.format !== PACKAGE_FORMAT) throw new PackageError('점검 기록 파일이 아니에요.');
   if (num(raw.version) > PACKAGE_VERSION) throw new PackageError('더 새 버전의 앱에서 만든 파일이에요. 앱을 새로 고친 뒤 다시 열어 주세요.');
   const manifest = normalize(raw);
+  if (whyNot && !(await (await getDb()).get('projects', manifest.project.id))) {
+    const no = whyNot(manifest.project.id);
+    if (no) throw new PackageError(no);
+  }
 
   const need = (path: string) => {
     const e = entries.get(found.prefix + path);

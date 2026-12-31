@@ -108,14 +108,15 @@ export function looksOff(pairs: readonly Pair[], spots: readonly Spot[], had: re
 
 /**
  * 사람이 「이 사진은 이 자리」라고 알려 준 한 장으로 시계 차이를 구한다.
- * 누르고 찍기까지 몇 초 걸렸는지는 모르므로 0~60초 가운데 나머지 사진이 가장 많이 맞는 값을, 같으면 10초에 가까운 값을 쓴다.
+ * 누르고 찍기까지 얼마나 걸렸는지는 모르므로 0초~`LATE_MS` 가운데 나머지 사진이 가장 많이 맞는 값을, 같으면 10초에 가까운 값을 쓴다.
+ * 1분까지만 보면, 75초 걸려 찍은 사진으로 맞췄을 때 거의 모두 한 자리씩 밀린다(2026-12-31 재검토).
  */
 export function offsetFromOne(shot: Shot, spot: Spot, shots: readonly Shot[], spots: readonly Spot[]): number | null {
   if (shot.takenAt === null) return null;
   let best: { offset: number; n: number; lag: number } | null = null;
   // 다시 누른 자리면 누름마다 해 보고 가장 잘 맞는 것
   for (const press of pressTimes(spot))
-    for (let lag = 0; lag <= 60_000; lag += 2000) {
+    for (let lag = 0; lag <= LATE_MS; lag += 2000) {
       const offset = shot.takenAt - lag - press;
       const pairs = pairPanos(shots, spots, offset);
       if (pairs.find((p) => p.key === shot.key)?.near !== spot.id) continue;

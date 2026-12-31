@@ -220,6 +220,8 @@
 .pano-gather .btn:disabled, .pano-view .btn:disabled, .pano-picker .btn:disabled { background: var(--paper-2); border-color: var(--line); color: var(--ink-2); }
 .pano-fix .btn { margin-top: 12px; }
 .pano-main { width: 100%; margin-top: 16px; }
+.pano-part > .box, .pano-part > .notice { margin: 12px 0; }
+.pano-blank { margin: 16px 0 0; font-size: 16px; color: var(--ink); word-break: keep-all; }
 .pano-fix { margin: 0 0 12px; }
 .dash .pano-picker .topbar { padding-left: 20px; padding-right: 20px; }
 .pano-picker .cover-lead img, .pano-pick-wait { flex: none; width: 200px; height: 100px; border-radius: var(--r-btn); background: var(--paper-2); }
@@ -258,7 +260,10 @@
   /* 자르는 칸 모서리를 가리지 않게 칸 아래에 옆으로 */
   .pano-stage .zoom-ctl { flex-direction: row; bottom: 5px; }
   .pano-do .btn { width: 100%; }
+  /* 까닭 글이 좁은 칸에서 여러 줄로 접히지 않게 「자리 고르기」는 글 아래로 */
+  .pano-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 12px; align-items: center; }
   .pano-row .thumb { width: 104px; }
+  .pano-row .go { grid-column: 2; }
   .pano-picker .cover-lead img, .pano-pick-wait { width: 128px; height: 64px; }
   .pano-pick-foot { flex-direction: column-reverse; align-items: stretch; }
   .pano-pick-foot .btn { flex: none; width: 100%; }

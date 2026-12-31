@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
 import { deletePin, newId, putPin, updatePin } from '../lib/db';
 import { newPanoPin, panoName, pressAgain } from '../lib/panoPin';
-import { panosOnServer } from '../lib/panoServer';
+import { clearShooting, markShooting } from '../lib/lastFloor';
+import { whyKeepPanos } from '../lib/panoServer';
 import { isNoPlan, type Pin, type ProjectData } from '../lib/types';
 import { PlanViewer } from './PlanViewer';
 import { BottomSheet, confirmDialog, errorText, runBusy, toast, useBackToClose } from './ui';
@@ -35,6 +36,10 @@ export function PanoShoot(props: { data: ProjectData; startId: string; onClose(s
   useEffect(() => {
     tabs.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [sheet.id]);
+
+  // 여기서 층을 바꿔도 주소는 처음 층 → 뒤에서 앱이 꺼졌다 다시 열려도 찍던 층의 이 화면으로 오게 적어 둔다
+  useEffect(() => markShooting({ sheetId: sheet.id, waiting: 0, pano: true }), [sheet.id]);
+  useEffect(() => clearShooting, []);
 
   const here = panos.filter((p) => p.sheetId === sheet.id);
   const now = panos.find((p) => p.id === nowId);
@@ -80,8 +85,8 @@ export function PanoShoot(props: { data: ProjectData; startId: string; onClose(s
       setOpenId(null);
     });
   const remove = async (pin: Pin) => {
-    const n = await runBusy('확인하는 중', () => panosOnServer(data.project.id, [pin.id]));
-    if (n) return toast(`사무실에서 이 자리에 360 사진 ${n}장을 넣었어요. 사진을 잃지 않게 지우지 않았어요.`, true);
+    const keep = await runBusy('확인하는 중', () => whyKeepPanos(data.project.id, [pin], '자리'));
+    if (keep) return toast(keep, true);
     const ok = await confirmDialog({
       title: `${panoName(pin.number)}번을 지울까요?`,
       message: '도면에서 이 자리가 없어지고 되돌릴 수 없어요. 사무실에서 이 자리에 이미 넣은 360 사진이 있으면 함께 안 보이게 돼요.',

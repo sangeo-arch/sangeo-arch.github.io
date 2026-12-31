@@ -22,7 +22,7 @@ import { AuthError } from '../lib/sync/http';
 import { joinHouses, resumeFirst, searchHouses, shortAddress } from '../lib/houses';
 import type { ProjectListItem } from '../shared/sync-model';
 import { pullAndOpen } from './ServerPull';
-import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, runBusy, toast } from './ui';
+import { BottomSheet, Logo, SwitchButton, TopNav, UpdateBar, confirmDialog, isTouchOnly, runBusy, toast } from './ui';
 
 interface Row {
   project: Project;
@@ -127,16 +127,24 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   useEffect(() => {
     load();
     const offs = [onDbChange(() => load()), onSyncChange(() => load()), onAuthChange((v) => setLoggedIn(v))];
+    setLoggedIn(isLoggedIn()); // 듣기 시작하기 전에 로그인이 끝났을 수 있다
     return () => offs.forEach((off) => off());
   }, []);
 
+  // 집 등록은 사무실 PC 에서만 → 휴대폰에서 점검 파일로 없는 집이 새로 생기지 않게(있는 집에 합치기는 그대로)
+  const newOnPhone = (id: string) =>
+    !SYNC || !isTouchOnly() || server.list.some((p) => p.id === id)
+      ? null
+      : server.state === 'ok'
+        ? '사무실에 등록되지 않은 집이에요. 이 파일은 사무실 PC에서 열어 주세요.'
+        : '사무실에 등록된 집인지 확인하지 못했어요. 로그인하고 인터넷이 될 때 다시 열어 주세요.';
   const onImport = async (e: Event) => {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
     await requestPersistentStorage();
-    const res = await runBusy('점검 파일 여는 중', (progress) => importProjectPackage(file, (d, t) => progress('점검 파일 여는 중', d, t)));
+    const res = await runBusy('점검 파일 여는 중', (progress) => importProjectPackage(file, (d, t) => progress('점검 파일 여는 중', d, t), newOnPhone));
     if (!res) return;
     const parts = [`핀 ${res.added.pins}개`, ...(res.added.panos ? [`360 자리 ${res.added.panos}곳`] : []), `사진 ${res.added.photos}장`, `녹음 ${res.added.audios}개`];
     const head = res.merged ? `「${res.projectName}」 점검에 합쳤어요 — 새 ${parts.join(', ')}` : `「${res.projectName}」 점검을 열었어요 — ${parts.join(', ')}`;
@@ -161,14 +169,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
           </TopNav>
         )}
       </header>
-      {props.updateReady && (
-        <div class="update-bar" role="status">
-          <span>새 버전이 있어요.</span>
-          <button class="btn btn-secondary btn-sm" type="button" onClick={props.onUpdate}>
-            새 버전으로 다시 열기
-          </button>
-        </div>
-      )}
+      {props.updateReady && <UpdateBar onUpdate={props.onUpdate} />}
       <h1>현장 점검 기록</h1>
       <p class="lead">{syncOn ? '점검할 집을 누르세요. 찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.'}</p>
       {inApp ? (

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { panoCanvas } from '../lib/panoImage';
 import { frameHfov, type Look } from '../lib/panoView';
 import type { PannellumViewer } from '../vendor/pannellum/pannellum.js';
+import { isTouchOnly } from './ui';
 import '../vendor/pannellum/pannellum.css';
 
 /** 자르는 칸 = 보통 사진 비율(휴대폰 사진과 같음) */
@@ -52,7 +53,9 @@ export function PanoStage(props: { blob: Blob; size: { width: number; height: nu
     setReady(false);
     (async () => {
       await import('../vendor/pannellum/pannellum.js');
-      canvas = await panoCanvas(props.blob, props.size);
+      canvas = await panoCanvas(props.blob, props.size, isTouchOnly() ? 4096 : undefined);
+      // 멈춘 그림이라고 적어 둔다 → 돌릴 때마다 큰 그림을 그래픽 메모리에 다시 올리지 않는다(부품에서 고친 한 곳)
+      (canvas as HTMLCanvasElement & { still?: boolean }).still = true;
       if (!alive) return void (canvas.width = canvas.height = 0);
       const v = window.pannellum!.viewer(el.current!, {
         type: 'equirectangular',

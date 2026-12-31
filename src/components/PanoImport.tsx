@@ -105,8 +105,17 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
   const ask = open.filter((p) => p.why !== 'old');
   const old = open.filter((p) => p.why === 'old');
   const skipped = pairs.filter((p) => choice.get(p.key) === null);
-  /** 시계가 다른 것 같으면 그것부터 — 다른 단추는 숨긴다. 「그대로 보기」를 누르면 다시 묻지 않는다 */
-  const off = !asIs && !byHand && choice.size === 0 && looksOff(pairs, pins, inside);
+  /**
+   * 시계가 다른 것 같으면 그것부터 — 다른 단추는 숨긴다. 「그대로 보기」를 누르면 다시 묻지 않는다.
+   * 한 장으로 맞춘 뒤에도 본다: 알려 준 자리가 한 칸 옆이면 나머지도 모두 한 칸씩 밀린다
+   */
+  const off = !asIs && choice.size === 0 && looksOff(pairs, pins, inside);
+  // 사진이 들어갈 층에서 비는 자리. 시계만 보고는 알 수 없는 밀림도 여기에 드러난다(끝자리가 빈다)
+  const hit = new Set([...found.map(whereOf), ...inside.map((p) => p.pinId)]);
+  const floorsHit = new Set(found.map((p) => spotOf.get(whereOf(p)!)?.pin.sheetId));
+  const blank = spots.filter((s) => floorsHit.has(s.pin.sheetId) && !hit.has(s.pin.id));
+  /** 옛 화면에서 보통 사진처럼 다른 층으로 옮겨져 360 자리를 잃은 원본 */
+  const stray = (view.panos?.photos ?? []).filter((p) => p.uploaded && !spotOf.has(p.pinId)).length;
   const time = (key: string) => {
     const t = takenOf.get(key);
     return t ? clock(t - offset) : '찍은 시각 모름';
@@ -152,6 +161,7 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
     if (next === null) return toast('그 자리로는 맞출 수 없어요. 다른 사진으로 해 보세요.', true);
     setOffset(next);
     setByHand(true);
+    setAsIs(false);
     setChoice(new Map());
     setFixing(false);
   };
@@ -175,6 +185,8 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
     setPicked((l) => l.filter((p) => !done.has(p.key)));
     setResult(res);
     setOpenAll(false);
+    // 자리를 보고 넣었으니 남은 몇 장을 두고 시계를 또 묻지 않는다
+    setAsIs(true);
   };
 
   const close = async () => {
@@ -250,6 +262,11 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
       <div class="pano-part">
         <h3>X6 사진</h3>
         {result && <Done result={result} picked={picked} />}
+        {stray > 0 && (
+          <p class="notice" data-testid="pano-stray">
+            자리를 잃은 X6 사진이 {stray}장 있어요. 같은 사진을 다시 골라 넣으면 자리를 찾아 드려요.
+          </p>
+        )}
         {spots.length === 0 ? (
           <p class="cap">아직 360 자리가 없어요. 휴대폰에서 이 점검을 열고 「360 촬영」을 눌러 주세요. 도면에서 선 자리를 누르고 찍은 사진을 여기서 넣어요.</p>
         ) : picked.length === 0 ? (
@@ -272,14 +289,14 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
         ) : (
           <>
             <p class="cap num" data-testid="pano-count">
-              {picked.length}장 가운데 {found.length}장은 자리를 찾았어요
+              {off || fixing ? `사진 ${picked.length}장을 골랐어요` : countText(picked.length, found.length)}
               {had > 0 ? `. ${had}장은 이미 들어 있어 뺐어요` : ''}
             </p>
             <BadFiles bad={bad} />
             {offset !== 0 && (
               <p class="notice" data-testid="clock-note">
                 {clockGap(offset) ? `카메라 시계가 휴대폰보다 ${clockGap(offset)} ${offset > 0 ? '빨라서' : '느려서'} 맞췄어요. ` : byHand ? '알려 주신 자리에 맞췄어요. ' : '지난번에 맞춘 시계로 찾았어요. '}
-                <button class="link" type="button" onClick={() => (setOffset(0), setByHand(false), setChoice(new Map()))}>
+                <button class="link" type="button" onClick={() => (setOffset(0), setByHand(false), setAsIs(false), setChoice(new Map()))}>
                   되돌리기
                 </button>
               </p>
@@ -287,7 +304,7 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
             {(off || fixing) && (
               <div class="box pano-fix" data-testid="clock-fix">
                 <p>
-                  <strong>{fixing ? '자리를 아는 사진 한 장을 누르세요.' : '카메라와 휴대폰의 시계가 다른 것 같아요.'}</strong>
+                  <strong>{fixing ? '자리를 아는 사진 한 장을 누르세요.' : byHand ? '맞춘 뒤에도 사진과 자리가 어긋나 보여요.' : '카메라와 휴대폰의 시계가 다른 것 같아요.'}</strong>
                 </p>
                 {fixing ? (
                   <>
@@ -306,12 +323,12 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
                   </>
                 ) : (
                   <>
-                    <p>사진 한 장만 자리를 골라 주시면 나머지를 맞춰요.</p>
+                    <p>{byHand ? '자리가 확실한 다른 사진으로 한 번 더 맞춰 보세요.' : '사진 한 장만 자리를 골라 주시면 나머지를 맞춰요.'}</p>
                     <button class="btn btn-primary" type="button" onClick={() => setFixing(true)}>
-                      한 장 고르기
+                      {byHand ? '다른 한 장 고르기' : '한 장 고르기'}
                     </button>
                     <button class="link pano-more" type="button" onClick={() => setAsIs(true)}>
-                      맞추지 않고 그대로 보기 ›
+                      {byHand ? '이대로 보기 ›' : '맞추지 않고 그대로 보기 ›'}
                     </button>
                   </>
                 )}
@@ -331,8 +348,14 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
                   </button>
                 )}
                 {openAsk && ask.length > 0 && <ul class="pano-rows">{ask.map((p) => row(p, null, whyText(p, spotOf), '자리 고르기'))}</ul>}
+                {blank.length > 0 && (
+                  <p class="pano-blank" data-testid="pano-blank">
+                    사진이 없는 자리 {blank.length}곳: {blank.slice(0, SHOW).map((s) => `${s.sheet?.name ?? ''} ${s.label}번`).join(', ')}
+                    {blank.length > SHOW ? ' …' : ''}
+                  </p>
+                )}
                 <button class="btn btn-primary pano-main btn-big" type="button" disabled={!found.length} onClick={run} data-testid="pano-run">
-                  X6 사진 {found.length}장 넣기
+                  {found.length ? `X6 사진 ${found.length}장 넣기` : '자리를 고르면 넣을 수 있어요'}
                 </button>
                 {old.length > 0 && (
                   <button class="link pano-more" type="button" aria-expanded={openOld} data-testid="pano-old" onClick={() => setOpenOld(!openOld)}>
@@ -345,7 +368,7 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
                     넣지 않기로 한 {skipped.length}장 되돌리기
                   </button>
                 )}
-                {found.length > 1 && (
+                {picked.length > 1 && (
                   <button class="link pano-more" type="button" onClick={() => setFixing(true)}>
                     자리가 모두 밀려 보이면 ›
                   </button>
@@ -372,6 +395,9 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
     </section>
   );
 }
+
+/** 자리를 찾은 장수 */
+const countText = (all: number, found: number): string => (found === all ? `${all}장 모두 자리를 찾았어요` : found ? `${all}장 가운데 ${found}장은 자리를 찾았어요` : `${all}장 모두 자리를 골라 주세요`);
 
 function whyText(p: Pair, spotOf: ReadonlyMap<string, PanoSpot>): string {
   const near = p.near ? `「${spotOf.get(p.near)?.title ?? ''}」` : '';

@@ -365,7 +365,7 @@ async function phoneThenGather() {
   // 남은 것이 있으면 그만둘지 여쭌다
   if (await o.getByText('사진 모으기를 그만둘까요?').isVisible().catch(() => false)) await o.getByRole('button', { name: '그만두기' }).last().click();
   await o.getByTestId('floor-list').waitFor();
-  check('보고서 사진 수는 그대로 2장, 360 은 따로', /사진 2장 모두 올라옴 · 360 사진 6장$/.test((await o.locator('.dash-sub').first().textContent()).trim()), await o.locator('.dash-sub').first().textContent());
+  check('사진 수에 360 이 몇 장인지 따로 적음(목록과 같은 수)', /사진 8장 모두 올라옴 \(360 사진 6장 포함\)$/.test((await o.locator('.dash-sub').first().textContent()).trim()), await o.locator('.dash-sub').first().textContent());
 
   // 사무실이 사진을 넣은 자리는 휴대폰에서 지울 수 없다(휴대폰에는 그 사진이 없어 모르고 지운다)
   await p.getByTestId('project-row').filter({ hasText: '한빛빌딩' }).getByRole('button').first().click();
@@ -567,9 +567,21 @@ async function clockOff() {
     return [...el.querySelectorAll('.plan img.sheet')].map((e) => e.getBoundingClientRect()).every((r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1);
   });
   check('작은 그림이 늦게 떠도 도면이 가려지지 않음', seat);
+  // 한 칸 옆자리로 잘못 알려 주면 맞춘 뒤에도 어긋난 것을 알리고, 다시 맞출 수 있다
+  await tapSquare(picker, '9');
+  await o.getByRole('button', { name: '「1층 360 자리 9」로 하기' }).click();
+  check('옆자리로 잘못 맞추면 말없이 넣지 않고 다시 묻는다', /맞춘 뒤에도/.test(await o.getByTestId('clock-fix').textContent()) && (await o.getByTestId('pano-run').count()) === 0);
+  await o.screenshot({ path: resolve(out, '11-2-맞춘뒤에도.png'), fullPage: true });
+  await o.getByRole('button', { name: '이대로 보기 ›' }).click();
+  check('그대로 보면 사진이 없는 자리를 알려 준다', /사진이 없는 자리 \d+곳: 1층 \d+번/.test(await o.getByTestId('pano-blank').textContent()), await o.getByTestId('pano-blank').textContent());
+  await o.getByRole('button', { name: '자리가 모두 밀려 보이면 ›' }).click();
+  await o.getByTestId('fix-photo').nth(9).click();
+  await picker.locator('.pin.pano').first().waitFor();
+  await picker.locator('.cover-lead img').waitFor({ timeout: 30000 });
+  await sleep(400);
   await tapSquare(picker, '10');
   await o.getByRole('button', { name: '「1층 360 자리 10」로 하기' }).click();
-  check('한 장으로 10장 모두 맞음', /10장 가운데 10장은 자리를 찾았어요/.test(await o.getByTestId('pano-count').textContent()) && /약 9시간 빨라서/.test(await o.getByTestId('clock-note').textContent()), `${await o.getByTestId('pano-count').textContent()} · ${await o.getByTestId('clock-note').textContent()}`);
+  check('한 장으로 10장 모두 맞음', /10장 모두 자리를 찾았어요/.test(await o.getByTestId('pano-count').textContent()) && /약 9시간 빨라서/.test(await o.getByTestId('clock-note').textContent()), `${await o.getByTestId('pano-count').textContent()} · ${await o.getByTestId('clock-note').textContent()}`);
 
   // 여섯 장만 넣고 나머지 넷을 나중에 고르면, 맞춰 둔 시계를 이어 쓴다
   await o.getByTestId('pano-input').setInputFiles(late.slice(0, 6));
@@ -583,7 +595,7 @@ async function clockOff() {
   await o.getByTestId('pano-result').waitFor({ timeout: 60000 });
   await o.getByTestId('pano-input').setInputFiles(late.slice(6));
   await o.getByTestId('pano-count').waitFor();
-  check('나머지를 나중에 골라도 맞춘 시계를 이어 씀', /4장 가운데 4장은 자리를 찾았어요/.test(await o.getByTestId('pano-count').textContent()) && (await o.getByTestId('clock-fix').count()) === 0 && /약 9시간 빨라서/.test(await o.getByTestId('clock-note').textContent()), await o.getByTestId('pano-count').textContent());
+  check('나머지를 나중에 골라도 맞춘 시계를 이어 씀', /4장 모두 자리를 찾았어요/.test(await o.getByTestId('pano-count').textContent()) && (await o.getByTestId('clock-fix').count()) === 0 && /약 9시간 빨라서/.test(await o.getByTestId('clock-note').textContent()), await o.getByTestId('pano-count').textContent());
   await o.getByTestId('pano-run').click();
   await o.waitForFunction(() => /4장을 넣었어요/.test(document.querySelector('[data-testid="pano-result"]')?.textContent ?? ''), null, { timeout: 60000 });
   const v = await viewOf(PID2);

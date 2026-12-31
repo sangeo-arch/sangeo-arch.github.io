@@ -263,9 +263,23 @@ export function SwitchButton(props: { to: 'field' | 'office'; onClick(): void })
  */
 export const isTouchOnly = (): boolean => {
   if (/Android|iPhone|iPod/i.test(navigator.userAgent)) return true;
+  // 갤럭시에서 「데스크톱 사이트」를 켜면 이름이 리눅스 PC 로 바뀐다(윈도우 터치 노트북은 그대로 PC)
+  if (/Linux/i.test(navigator.userAgent) && navigator.maxTouchPoints > 0) return true;
   try {
     return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
   } catch {
     return false;
   }
 };
+
+/** 새 버전 알림(현장 앱 첫 화면·사무실 점검 목록). 누르기 전에는 옛 버전 그대로다 */
+export function UpdateBar(props: { onUpdate(): void }) {
+  return (
+    <div class="update-bar" role="status">
+      <span>새 버전이 있어요.</span>
+      <button class="btn btn-secondary btn-sm" type="button" onClick={props.onUpdate}>
+        새 버전으로 다시 열기
+      </button>
+    </div>
+  );
+}

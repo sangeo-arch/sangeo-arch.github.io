@@ -58,7 +58,10 @@ export function MergePanel(props: { pid: string; view: ProjectView; onChanged():
     if (!v?.project) return;
     const src = mergeSources(v);
     if (!src.length) {
-      toast('그 점검에는 사진·녹음·글이 없어요. 지우려면 그 점검을 열어 맨 아래 「이 점검 지우기」를 누르세요.', true);
+      const n = v.panos?.photos.length ?? 0;
+      const spots = v.panos?.pins.length ?? 0;
+      if (n || spots) toast(`그 점검에는 ${n ? `360 사진 ${n}장` : `360 자리 ${spots}곳`}만 있어요. 360 사진은 여기로 옮기지 못해요. 그 점검은 지우지 말고 두세요.`, true);
+      else toast('그 점검에는 사진·녹음·글이 없어요. 지우려면 그 점검을 열어 「건물 정보·서류」 맨 아래 「이 점검 지우기」를 누르세요.', true);
       return;
     }
     // 앞서 가져온 적이 있으면 그때 그 층으로, 처음이면 이름이 같은 층으로

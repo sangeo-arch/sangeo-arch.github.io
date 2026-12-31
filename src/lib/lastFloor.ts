@@ -28,27 +28,32 @@ export interface Shooting {
   pinId: string | null;
   /** 그때 아직 저장되지 않은 사진 수 */
   waiting: number;
+  /** 「360 촬영」 화면이었나 */
+  pano: boolean;
 }
-export function markShooting(s: { sheetId: string; pinId?: string | null; waiting: number }): void {
+// localStorage: 홈 화면에 추가한 앱은 완전히 꺼지면 sessionStorage 가 빈다(2026-12-31 재검토)
+export function markShooting(s: { sheetId: string; pinId?: string | null; waiting: number; pano?: boolean }): void {
   try {
-    sessionStorage.setItem(SHOOTING, JSON.stringify({ sheetId: s.sheetId, pinId: s.pinId ?? null, waiting: s.waiting, at: Date.now() }));
+    localStorage.setItem(SHOOTING, JSON.stringify({ sheetId: s.sheetId, pinId: s.pinId ?? null, waiting: s.waiting, pano: !!s.pano, at: Date.now() }));
   } catch {
     /* 저장 못 해도 찍기는 계속 */
   }
 }
 export function clearShooting(): void {
   try {
-    sessionStorage.removeItem(SHOOTING);
+    localStorage.removeItem(SHOOTING);
   } catch {
     /* 무시 */
   }
 }
-/** 찍다가 꺼진 곳(한 번만 돌려주고 지운다). 그 점검의 층인지는 부르는 쪽이 본다 */
-export function takeShooting(now = Date.now()): Shooting | null {
+/** 찍다가 꺼진 곳(한 번만 돌려주고 지운다). 다른 점검의 층이면 그 점검을 열 때까지 그대로 둔다 */
+export function takeShooting(mine: (sheetId: string) => boolean, now = Date.now()): Shooting | null {
   try {
-    const m = JSON.parse(sessionStorage.getItem(SHOOTING) ?? 'null') as (Shooting & { at: number }) | null;
+    const m = JSON.parse(localStorage.getItem(SHOOTING) ?? 'null') as (Shooting & { at: number }) | null;
+    const live = !!m?.sheetId && now - m.at < RESUME_MS;
+    if (live && !mine(m.sheetId)) return null;
     clearShooting();
-    return m?.sheetId && now - m.at < RESUME_MS ? { sheetId: m.sheetId, pinId: m.pinId ?? null, waiting: Number(m.waiting) || 0 } : null;
+    return live ? { sheetId: m.sheetId, pinId: m.pinId ?? null, waiting: Number(m.waiting) || 0, pano: !!m.pano } : null;
   } catch {
     return null;
   }

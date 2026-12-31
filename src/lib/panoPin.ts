@@ -13,6 +13,7 @@ export const PANO_PIN = 'pano-';
 export const isPano = (pin: { id: string }): boolean => pin.id.startsWith(PANO_PIN);
 /** 360 원본 사진 id 앞 글자(뒤는 파일 내용으로) */
 export const PANO_PHOTO = 'p360-';
+const isPanoPhoto = (photo: { id: string }): boolean => photo.id.startsWith(PANO_PHOTO);
 /** 360 에서 잘라 만든 보고서 사진 */
 export const CUT_PHOTO = 'cut-';
 export const isCut = (photo: { id: string }): boolean => photo.id.startsWith(CUT_PHOTO);
@@ -52,13 +53,16 @@ export function splitPanos(d: ProjectData): ProjectData {
 export function splitPanoView(view: ProjectView): ProjectView {
   // 점검이 하나도 없는 답·예전 서버 답에도 멈추지 않게
   const pins = Array.isArray(view?.pins) ? view.pins : [];
-  if (!pins.some(isPano)) return view && { ...view, panos: { pins: [], photos: [] } };
+  const list = Array.isArray(view?.photos) ? view.photos : [];
+  if (!pins.some(isPano) && !list.some(isPanoPhoto)) return view && { ...view, panos: { pins: [], photos: [] } };
   const at = new Set(pins.filter(isPano).map((p) => p.id));
-  const photos = view.photos.filter((p) => at.has(p.pinId));
+  // 옛 화면은 360 원본도 보통 사진으로 보여 다른 층으로 옮길 수 있었다 → 자리를 잃어도 보고서 사진이 되지 않게(「사진 모으기」에서 다시 넣는다)
+  const is360 = (p: ViewPhoto) => at.has(p.pinId) || isPanoPhoto(p);
+  const photos = list.filter(is360);
   return {
     ...view,
     pins: pins.filter((p) => !isPano(p)),
-    photos: view.photos.filter((p) => !at.has(p.pinId)),
+    photos: list.filter((p) => !is360(p)),
     panos: { pins: pins.filter(isPano), photos },
     counts: view.counts && { ...view.counts, photos: view.counts.photos - photos.length, photosUp: view.counts.photosUp - photos.filter((p) => p.uploaded).length },
   };

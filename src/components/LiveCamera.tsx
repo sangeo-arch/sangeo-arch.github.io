@@ -886,7 +886,7 @@ export function LiveCamera(props: Props) {
         {state === 'error' && (
           <div class="cam-msg">
             <p>{message}</p>
-            <button class="btn btn-primary" type="button" onClick={() => open()} disabled={closing}>
+            <button class="btn btn-primary" type="button" onClick={() => (stop(), open())} disabled={closing}>
               카메라 다시 켜기
             </button>
             <button class="btn btn-secondary" type="button" onClick={props.onFallback} disabled={pending > 0 || failed > 0}>

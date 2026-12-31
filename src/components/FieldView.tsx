@@ -105,13 +105,14 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   // 찍는 사이 휴대폰이 앱을 꺼 버렸으면 찍던 층으로, 핀에 넣던 중이면 그 핀의 기록 창(「사진 더 찍기」)까지.
   // 카메라가 넣어 둔 「뒤로」 기록도 걷어 낸다
   useEffect(() => {
-    const was = takeShooting();
+    const was = takeShooting((id) => !!byId(id));
     const at = was && byId(was.sheetId);
     const show = () => {
       if (!was || !at) return;
       if (at.id !== sheet?.id) go(`/p/${project.id}?sheet=${at.id}`, true);
       const pin = was.pinId ? pins.find((p) => p.id === was.pinId && p.sheetId === at.id && !isUnplaced(p)) : undefined;
       if (pin) setOpenPinId(pin.id);
+      if (was.pano) setPano(at.id);
       if (was.waiting) toast(`앱이 꺼져서 마지막 사진 ${was.waiting}장이 저장되지 않았을 수 있어요. ${at.name} 사진을 확인해 주세요.`, true);
     };
     if (!(history.state as { liveCamera?: boolean } | null)?.liveCamera) return show();
@@ -159,7 +160,8 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   /** 바로 찍기(카메라가 화면 전체) — 처음 찍을 층과, 핀부터 찍었으면 그 핀 */
   const [capture, setCapture] = useState<{ sheetId: string; pin?: Pin } | null>(null);
   /** 「360 촬영」 화면 */
-  const [pano, setPano] = useState(false);
+  /** 「360 촬영」을 연 층 */
+  const [pano, setPano] = useState<string | null>(null);
   /** 나가기 전 확인 화면. item = 그 화면에서 「지금 찍기」로 찍으러 간 항목(찍고 오면 「찍었어요」) */
   const [leaving, setLeaving] = useState(false);
   const leaveItem = useRef<string | null>(null);
@@ -486,9 +488,9 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     return (
       <PanoShoot
         data={data}
-        startId={sheet.id}
+        startId={pano}
         onClose={(sheetId) => {
-          setPano(false);
+          setPano(null);
           if (sheetId !== sheet.id) go(`/p/${project.id}?sheet=${sheetId}`, true);
         }}
       />
@@ -636,7 +638,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
               <button class="btn btn-secondary" type="button" onClick={() => (noPlan ? void placePin(0.5, 0.5) : setMode({ kind: 'place' }))}>
                 {noPlan ? '기록 더하고 찍기' : '핀 놓고 사진 찍기'}
               </button>
-              <button class="btn btn-secondary" type="button" data-testid="pano-start" onClick={() => setPano(true)}>
+              <button class="btn btn-secondary" type="button" data-testid="pano-start" onClick={() => setPano(sheet.id)}>
                 360 촬영
               </button>
             </div>

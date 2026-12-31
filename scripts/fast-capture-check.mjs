@@ -10,6 +10,7 @@
 //   ⑩ 「목록」을 누르면 나가기 전 확인: 사진 없는 층, 열 가지, 「지금 찍기」, 다 확인하면 다시 안 뜸
 //   ⑪ 찍다가 화면이 꺼졌다(다른 앱에 갔다) 돌아오면 찍던 층·덮은 화면 그대로 카메라가 다시 켜짐, 잇달아 눌러도 다 저장
 //   ⑫ 찍다가 휴대폰이 앱을 꺼 버려도 다시 열면 찍던 층
+//   ⑬ 휴대폰을 눕혀도 카메라 화면·도면이 크게 보이고 누를 것이 모두 화면 안에
 //   ⑨ 저장이 실패한 사진을 층을 바꾼 뒤 다시 저장해도 찍은 층으로
 // 사용: npm run dev (다른 창, 5180) → node scripts/fast-capture-check.mjs [주소] [그림 폴더]
 // 휴대폰 실제 기기 확인(카메라 화질·방향·아이폰에서 말로 적은 뒤 카메라)은 이 스크립트로 대신할 수 없다.
@@ -240,7 +241,13 @@ await page.waitForTimeout(400);
 d = await load();
 ok('⑦ 핀을 지워도 사진 수 그대로', d.photos.length === before && !d.pins.some((p) => p.id === p1.id), JSON.stringify(d));
 
+await btn('도면 전체 보기').click();
+await page.waitForTimeout(200);
+const planAt = () => page.evaluate(() => JSON.stringify(document.querySelector('.plan img.sheet').getBoundingClientRect()));
+const planWas = await planAt();
 await btn('핀 놓고 사진 찍기').click();
+await page.waitForTimeout(300);
+ok('⑧ 「핀 놓고 사진 찍기」를 눌러도 도면이 움직이지 않음', (await planAt()) === planWas, `${planWas} → ${await planAt()}`);
 await tapPlan(0.8, 0.3);
 await page.locator('.cam-top.pin-mode').waitFor();
 await ready();
@@ -483,7 +490,7 @@ await page.getByTestId('capture-start').click();
 await ready();
 await btn('다 찍었어요').click();
 await page.getByTestId('capture-start').waitFor();
-ok('⑫ 제대로 닫으면 적어 둔 층이 남지 않음', (await page.evaluate(() => sessionStorage.getItem('inspect-shooting'))) === null);
+ok('⑫ 제대로 닫으면 적어 둔 층이 남지 않음', (await page.evaluate(() => localStorage.getItem('inspect-shooting'))) === null);
 // 핀에 넣다가 꺼지면 그 핀의 기록 창으로
 await page.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
 await page.waitForTimeout(200);
@@ -518,6 +525,127 @@ ok('⑫ 저장이 20초 넘게 멈추면 닫지 않아도 바로 알림', /아�
 await page.reload();
 await page.getByText('마지막 사진 1장이 저장되지 않았을 수 있어요').waitFor();
 ok('⑫ 저장 못 하고 꺼졌으면 다시 열 때 몇 장인지 알림', true);
+
+// 눕혔을 때: 보는 것(도면·카메라·사진)의 높이와, 화면 밖으로 나간 단추
+const lying = (box) =>
+  page.evaluate((sel) => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    const top = document.querySelector('.cam-cover, .cam, .viewer, .field-screen');
+    const out = [...top.querySelectorAll('button')].filter((b) => {
+      const q = b.getBoundingClientRect();
+      return q.width && !b.closest('.tabs, .strip-row') && (q.left < 0 || q.top < 0 || q.right > innerWidth + 1 || q.bottom > innerHeight + 1);
+    });
+    return { h: Math.round(r.height), share: +(r.height / innerHeight).toFixed(2), out: out.map((b) => b.textContent.trim() || b.ariaLabel) };
+  }, box);
+for (const [w, h] of [[740, 360], [568, 320]]) {
+  await page.setViewportSize({ width: w, height: h });
+  await page.waitForTimeout(300);
+  let m = await lying('.plan-wrap');
+  await pic(`13-lying-floor-${w}`);
+  ok(`⑬ ${w}×${h} 층 화면: 도면이 반 넘게, 단추 모두 화면 안`, m.share >= 0.5 && !m.out.length, JSON.stringify(m));
+  await page.locator('.strip-row .thumb').first().click();
+  await page.locator('.viewer .vimg img').waitFor();
+  m = await lying('.viewer .vimg');
+  await pic(`13-lying-photo-${w}`);
+  ok(`⑬ ${w}×${h} 사진 크게 보기도 화면 가득`, m.share >= 0.9 && !m.out.length, JSON.stringify(m));
+  await page.locator('.viewer').getByRole('button', { name: '닫기' }).click();
+  await page.getByTestId('pano-start').click();
+  await page.getByTestId('pano-shoot').waitFor();
+  await page.waitForTimeout(300);
+  m = await lying('[data-testid="pano-shoot"] .plan-wrap');
+  await pic(`13-lying-360-${w}`);
+  ok(`⑬ ${w}×${h} 360 촬영도 도면이 크게`, m.share >= 0.8 && !m.out.length, JSON.stringify(m));
+  await btn('끝내기').click();
+  await page.getByTestId('capture-start').click();
+  await ready();
+  m = await lying('.cam-view');
+  await pic(`13-lying-camera-${w}`);
+  ok(`⑬ ${w}×${h} 카메라 화면이 위아래로 가득`, m.share >= 0.9 && !m.out.length, JSON.stringify(m));
+  const had = onFloor(await load(), ids.s8);
+  await shutter.click();
+  await page.waitForFunction(() => /장 저장됨/.test(document.querySelector('.cam-title').textContent));
+  ok(`⑬ ${w}×${h} 누운 채로도 찍힘`, onFloor(await load(), ids.s8) === had + 1);
+  await btn('다 찍었어요').click();
+  await page.getByTestId('capture-start').waitFor();
+}
+await page.setViewportSize({ width: 375, height: 740 });
+await page.waitForTimeout(300);
+const planFits = () =>
+  page.evaluate(() => {
+    const a = document.querySelector('.plan-wrap').getBoundingClientRect();
+    const b = document.querySelector('.plan img.sheet').getBoundingClientRect();
+    return b.left >= a.left - 1 && b.right <= a.right + 1 && b.top >= a.top - 1 && b.bottom <= a.bottom + 1 && b.width > a.width * 0.4;
+  });
+await btn('도면 전체 보기').click();
+await page.setViewportSize({ width: 740, height: 360 });
+await page.waitForTimeout(300);
+const turned = await planFits();
+await page.setViewportSize({ width: 375, height: 740 });
+await page.waitForTimeout(300);
+ok('⑬ 휴대폰을 돌려도 도면 전체가 보임(눕혔다 다시 세워도)', turned && (await planFits()));
+
+// ⑭ 「360 촬영」 안에서 층을 바꾼 뒤 앱이 완전히 꺼짐 → 새로 열어도(sessionStorage 가 빈 새 창) 찍던 층의 360 화면
+await page.getByTestId('pano-start').click();
+await page.getByTestId('pano-shoot').getByRole('tab', { name: /^지하1층/ }).click();
+await page.waitForTimeout(200);
+const again = await ctx.newPage();
+await again.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}`);
+await again.getByTestId('pano-shoot').waitFor();
+await again.waitForTimeout(500);
+ok('⑭ 다시 열면 찍던 층의 「360 촬영」', /^지하1층/.test(await again.locator('[data-testid="pano-shoot"] .tab[aria-selected="true"]').textContent()));
+await again.getByRole('button', { name: '끝내기' }).click();
+await again.getByTestId('capture-start').waitFor();
+await again.waitForTimeout(400);
+ok('⑭ 끝내면 그 층 화면', /^지하1층/.test(await again.locator('.tab[aria-selected="true"]').textContent()) && again.url().includes(ids.b1), again.url());
+await again.close();
+await btn('끝내기').click();
+await page.getByTestId('capture-start').waitFor();
+
+// ⑮ 저장 공간이 꽉 차 사진도 메모도 저장 못 함 → 분류 화면에 갇히지 않고, 찍은 사진을 내려받을 수 있다
+await page.waitForTimeout(400);
+await btn('핀 놓고 사진 찍기').click();
+await tapPlan(0.7, 0.8);
+await page.locator('.cam-top.pin-mode').waitFor();
+await ready();
+await page.evaluate(() => {
+  window.__put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = () => {
+    throw new DOMException('full', 'QuotaExceededError');
+  };
+});
+await shutter.click();
+await page.locator('.cam-fail').waitFor();
+await btn('핀 끝내기').click();
+await btn('말이나 글로 남기기').click();
+await page.locator('.cam-cover textarea').first().fill('천장 누수 자국');
+await btn('저장하고 다음 곳 찍기').click();
+await page.getByTestId('cover-stuck').waitFor();
+await page.waitForTimeout(700); // 자동 저장(0.5초)이 또 실패해도 알림이 이 글을 덮지 않는다
+ok('⑮ 까닭 글을 다른 알림이 덮지 않음', (await page.locator('.toast').count()) === 0, await page.locator('.toast').allTextContents().then((t) => t.join(' / ')));
+await pic('15-stuck');
+ok('⑮ 메모를 저장 못 하면 적은 글을 두고 까닭을 알림', (await page.locator('.cam-cover textarea').first().inputValue()) === '천장 누수 자국');
+await btn('저장하지 않고 나가기').click();
+await page.locator('.cam-cover').waitFor({ state: 'detached' });
+ok('⑮ 나가면 저장 못 한 사진을 내려받을 수 있음', await btn('휴대폰에 내려받기').isEnabled());
+await page.evaluate(() => (IDBObjectStore.prototype.put = window.__put));
+await btn('다시 저장').click();
+await page.locator('.cam-fail').waitFor({ state: 'detached' });
+
+// ⑯ 「휴대폰 카메라 앱으로」 다녀온 뒤 층을 바꾸고 「뒤로」 → 앞 층이 아니라 목록
+await btn('다 찍었어요').click();
+await page.getByTestId('capture-start').waitFor();
+await page.goto(`${url}#/`);
+await page.getByTestId('project-row').first().waitFor();
+await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}`);
+await page.getByTestId('capture-start').click();
+await ready();
+await Promise.all([page.waitForEvent('filechooser'), btn('휴대폰 카메라 앱으로').click()]);
+await page.getByRole('tab', { name: /^7층/ }).click();
+await page.waitForFunction((id) => location.hash.includes(id), ids.s7);
+await page.waitForTimeout(400);
+await page.goBack();
+await page.waitForTimeout(400);
+ok('⑯ 「뒤로」 한 번에 점검 목록으로', !page.url().includes('/p/'), page.url());
 
 d = await load();
 const thumbs = await page.evaluate(async (pid) => (await (await import('/src/lib/db.ts')).loadProjectData(pid)).photos.map((p) => [p.size, p.thumb.size]), ids.pid);

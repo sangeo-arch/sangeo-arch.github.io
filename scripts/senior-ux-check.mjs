@@ -7,6 +7,7 @@
 //   결과: test-output/senior-ux/ 에 화면 그림(375 는 처음 보이는 칸·전체 둘 다)과 report.json · report.txt
 // 사용: npm run fake-server · npx vite --host 127.0.0.1 --port 5180 --mode fake --strictPort 를 켠 뒤
 //       node scripts/senior-ux-check.mjs [앱 주소]   (5190 을 다른 세션이 쓰면 세 곳 모두 FAKE_PORT=5191)
+//       화면을 크게 해 쓰는 휴대폰처럼 좁은 폭으로 재기: W=320 H=568 · 한쪽만: ONLY=field 또는 ONLY=office (그림은 test-output/senior-ux-320-field/ 처럼)
 // 숫자는 「고칠 후보」를 찾는 것이고 통과·실패 시험이 아니다 — 그림을 사람이 같이 본다.
 import { chromium } from 'playwright-core';
 import { createHash, randomUUID } from 'node:crypto';
@@ -19,7 +20,10 @@ const cfg = fakeProfile();
 const FAKE = new URL(cfg.apiUrl).origin;
 const USER = process.env.FAKE_USER ?? 'tester';
 const PASS = process.env.FAKE_PASS ?? 'fake-password-1234';
-const out = resolve('test-output/senior-ux');
+const PW = +(process.env.W ?? 375);
+const PH = +(process.env.H ?? 740);
+const ONLY = process.env.ONLY ?? '';
+const out = resolve(`test-output/senior-ux${PW === 375 ? '' : `-${PW}`}${ONLY && `-${ONLY}`}`);
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
@@ -221,8 +225,8 @@ async function login(pg) {
 }
 
 // ── 현장 앱(휴대폰) ──
-{
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true, permissions: ['camera'] });
+if (ONLY !== 'office') {
+  const ctx = await browser.newContext({ viewport: { width: PW, height: PH }, hasTouch: true, isMobile: true, permissions: ['camera'] });
   const pg = await ctx.newPage();
   pg.setDefaultTimeout(10000);
   await pg.goto(APP);
@@ -373,8 +377,8 @@ async function login(pg) {
 }
 
 // ── 사무실 화면(휴대폰 375 · PC 1366) ──
-for (const [W, H, touch] of [
-  [375, 740, true],
+for (const [W, H, touch] of ONLY === 'field' ? [] : [
+  [PW, PH, true],
   [1366, 860, false],
 ]) {
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, hasTouch: touch, isMobile: touch });

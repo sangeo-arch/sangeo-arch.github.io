@@ -66,6 +66,8 @@ export function PlanViewer(props: Props) {
   const view = useRef<View>({ s: 1, tx: 0, ty: 0 });
   const size = useRef({ w: 0, h: 0 });
   const fitted = useRef<string | null>(null);
+  /** 「전체 보기」 그대로인가(확대하거나 끌지 않음) */
+  const whole = useRef(true);
   const [, setTick] = useState(0);
   const raf = useRef(0);
   const propsRef = useRef(props);
@@ -93,6 +95,7 @@ export function PlanViewer(props: Props) {
     const { w, h } = size.current;
     const s = fitScale();
     view.current = { s, tx: (w - W * s) / 2, ty: (h - H * s) / 2 };
+    whole.current = true;
     render();
   }, [W, H, render]);
 
@@ -103,6 +106,7 @@ export function PlanViewer(props: Props) {
       const ns = Math.min(max, Math.max(min, v.s * factor));
       const k = ns / v.s;
       view.current = { s: ns, tx: px - (px - v.tx) * k, ty: py - (py - v.ty) * k };
+      whole.current = false;
       render();
     },
     [render, W, H],
@@ -113,12 +117,22 @@ export function PlanViewer(props: Props) {
     const el = boxRef.current!;
     const measure = () => {
       const r = el.getBoundingClientRect();
-      const changed = r.width !== size.current.w || r.height !== size.current.h;
+      const was = size.current;
+      const changed = r.width !== was.w || r.height !== was.h;
       size.current = { w: r.width, h: r.height };
       if (r.width && r.height && fitted.current !== (props.resetKey ?? '')) {
         fitted.current = props.resetKey ?? '';
         fit();
-      } else if (changed) render();
+      } else if (changed && r.width && r.height) {
+        // 휴대폰을 돌리면 칸 모양이 바뀐다 → 전체를 보고 있었으면 다시 전체로, 확대해 보던 중이면 보던 가운데 그대로.
+        // 높이만 바뀔 때는 그대로 둔다 — 「핀 놓고 사진 찍기」를 누르는 순간 도면이 움직이면 엉뚱한 곳을 누른다
+        if (r.width !== was.w) {
+          if (whole.current) return fit();
+          const v = view.current;
+          view.current = { ...v, tx: v.tx + (r.width - was.w) / 2, ty: v.ty + (r.height - was.h) / 2 };
+        }
+        render();
+      }
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -142,6 +156,7 @@ export function PlanViewer(props: Props) {
     }
     const s = f.keep ? view.current.s : Math.min(max, Math.max(view.current.s, fitScale() * 2.5));
     view.current = { s, tx: w / 2 - pin.x * W * s, ty: h / 2 - pin.y * H * s };
+    whole.current = false;
     render();
   }, [props.focus?.nonce]);
 
@@ -176,6 +191,7 @@ export function PlanViewer(props: Props) {
         if (gesture && !gesture.moved && Math.hypot(p.x - gesture.x0, p.y - gesture.y0) > TAP_SLOP) gesture.moved = true;
         const v = view.current;
         view.current = { ...v, tx: v.tx + (p.x - prev.x), ty: v.ty + (p.y - prev.y) };
+        if (gesture?.moved) whole.current = false;
         pts.set(e.pointerId, p);
         render();
         return;

@@ -31,7 +31,7 @@ import {
   type Stage,
   type WirePin,
 } from '../shared/sync-model';
-import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, isTouchOnly, runBusy, toast } from './ui';
+import { BottomSheet, Logo, SwitchButton, TopNav, UpdateBar, confirmDialog, isTouchOnly, runBusy, toast } from './ui';
 import { BuildingPanel } from './DashBuilding';
 import { ListTrash, ProjectTrash, trashPhoto, trashPhotos, trashPin } from './DashTrash';
 import { DocUploadButton, DocsSection } from './DashDocs';
@@ -54,7 +54,11 @@ function loadError(e: unknown): string {
 
 function useLoggedIn(): boolean {
   const [v, setV] = useState(isLoggedIn);
-  useEffect(() => onAuthChange(setV), []);
+  useEffect(() => {
+    // 화면을 그린 뒤 듣기 시작하기 전에 로그인이 끝났을 수 있다 → 한 번 더 본다(놓치면 들어갔는데도 「들어가기」가 남는다)
+    setV(isLoggedIn());
+    return onAuthChange(setV);
+  }, []);
   return v;
 }
 
@@ -113,7 +117,7 @@ function withRecentStage(p: ProjectListItem): ProjectListItem {
 const photoCountText = (c: { photos: number; photosUp: number }) => (!c.photos ? '사진 없음' : c.photosUp >= c.photos ? `사진 ${c.photos}장` : `사진 ${c.photos}장 중 ${c.photosUp}장 올라옴`);
 
 // ── P1 점검 목록 ─────────────────────────────────────────
-export function DashList(props: { query: string }) {
+export function DashList(props: { query: string; updateReady: boolean; onUpdate(): void }) {
   const loggedIn = useLoggedIn();
   const [load, setLoad] = useState<Load<ProjectListItem[]>>({ state: 'loading' });
   const [f, setF] = useState<DashFilter>(() => parseFilter(new URLSearchParams(props.query)));
@@ -181,6 +185,7 @@ export function DashList(props: { query: string }) {
           <SwitchButton to="field" onClick={() => go('/')} />
         </TopNav>
       </header>
+      {props.updateReady && <UpdateBar onUpdate={props.onUpdate} />}
       <div class="dash-title">
         <h1>점검 목록</h1>
         {/* 집 등록은 PC 에서만(2026-12-31 사장님 「휴대폰에서는 집 등록 못함 대시보드에서만 하도록」) */}
@@ -376,6 +381,9 @@ export function DashProject(props: { pid: string }) {
 
   if (!SYNC || !loggedIn) return <Gate back={`/d/${encodeURIComponent(pid)}`} />;
   const view = load.state === 'ok' ? load.data : null;
+  /** 점검 목록과 같은 수로 — 목록은 서버가 세어 360 원본도 들어 있다 */
+  const n360 = view?.panos?.photos.length ?? 0;
+  const sum = { photos: (view?.counts.photos ?? 0) + n360, photosUp: (view?.counts.photosUp ?? 0) + (view?.panos?.photos ?? []).filter((p) => p.uploaded).length };
   return (
     <div class="page wide dash">
       <div class="topbar topbar-nav">
@@ -395,9 +403,9 @@ export function DashProject(props: { pid: string }) {
             <div>
               <h1>{view.project.name || '(이름 없음)'}</h1>
               <p class="dash-sub num">
-                {formatDate(view.project.date)} · {photoCountText(view.counts)}
-                {view.counts.photos > 0 && view.counts.photosUp >= view.counts.photos && ' 모두 올라옴'}
-                {!!view.panos?.photos.length && ` · 360 사진 ${view.panos.photos.length}장`}
+                {formatDate(view.project.date)} · {photoCountText(sum)}
+                {sum.photos > 0 && sum.photosUp >= sum.photos && ' 모두 올라옴'}
+                {n360 > 0 && ` (360 사진 ${n360}장 포함)`}
               </p>
             </div>
             <StagePicker

@@ -415,7 +415,7 @@ label.field > span, .group-label { font-size: 16px; }
 .cam-top.pin-mode .cam-title { font-size: 19px; }
 .cam-sub { display: block; font-size: 16px; font-weight: 400; }
 .cam-pin-end { background: #fff; color: var(--danger); border: 0; }
-.cam-bottom { align-items: start; padding: 12px 16px 4px; }
+.cam-bottom { align-items: start; column-gap: 8px; padding: 12px 16px 4px; }
 .cam-shutter { margin-top: 8px; }
 .cam-left, .cam-side { display: flex; flex-direction: column; gap: 8px; align-items: stretch; width: 100%; max-width: 116px; min-height: 112px; }
 .cam-left { justify-self: start; align-items: center; }
@@ -437,6 +437,8 @@ label.field > span, .group-label { font-size: 16px; }
 .cam-cover { position: fixed; inset: 0; z-index: 66; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); }
 .cam-cover .topbar { flex: none; }
 .cover-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 16px; }
+.cover-stuck { flex: none; margin: 0 20px 12px; }
+.cover-stuck .link { min-height: 44px; }
 .cover-foot { flex: none; display: flex; flex-direction: column; gap: 8px; align-items: center; padding: 12px 20px calc(8px + var(--safe-b)); border-top: 1px solid var(--line); }
 .leave-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 17px; }
 .leave-row .miss { color: var(--danger); font-weight: 600; text-align: right; }
@@ -520,3 +522,31 @@ label.field > span, .group-label { font-size: 16px; }
 /* 「아직 안 본 것 N개 보기」가 데려간 줄을 잠깐 짚어 준다(이미 보이던 줄이어도 눌린 줄 알게) */
 .leave-here { animation: leave-here 1.6s ease-out; }
 @keyframes leave-here { from { background: #cfe6ee; } to { background: transparent; } }
+
+/* ── 휴대폰을 눕혔을 때(2026-12-31 열 번 재검토) ──
+   세로로만 쌓으면 카메라 화면이 손톱만 해지고 도면이 사라진다 → 보는 것은 왼쪽에 크게, 단추는 오른쪽에.
+   폭을 같이 보는 까닭: 세로로 들고 글자판을 띄우면 높이만 줄어 「누웠다」고 답하는 브라우저가 있다 */
+@media (orientation: landscape) and (min-width: 540px) and (max-height: 540px) {
+  .cam, .field-screen, .viewer, .cam-cover { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+  .cam { display: grid; grid-template: 'v t' auto 'v z' auto 'v b' auto 'v f' 1fr / minmax(0, 1fr) 320px; }
+  .cam-view { grid-area: v; }
+  .cam-top { grid-area: t; padding-top: 4px; padding-bottom: 4px; }
+  .cam-zoom { grid-area: z; padding-top: 4px; }
+  .cam-bottom { grid-area: b; padding-top: 8px; padding-bottom: 0; }
+  .cam-foot { grid-area: f; align-self: end; padding-bottom: var(--safe-b); }
+  .field-screen { display: grid; grid-template: auto auto auto auto 1fr auto / minmax(0, 1fr) 308px; overflow-y: auto; }
+  .field-screen > * { grid-column: 2; min-width: 0; }
+  .field-screen > .plan-wrap, .field-screen > .noplan-list { grid-column: 1; grid-row: 1 / span 5; margin: 8px 0 8px 8px; }
+  .field-screen > .photo-strip { grid-column: 1; grid-row: 6; margin: 0 0 8px 8px; }
+  .field-screen > .field-bottom { grid-row: 5 / span 2; align-self: end; padding: 8px 12px calc(8px + var(--safe-b)); }
+  .viewer { display: grid; grid-template-columns: minmax(0, 1fr) 288px; }
+  .viewer > * { grid-column: 2; min-width: 0; }
+  .viewer > .vimg { grid-column: 1; grid-row: 1 / span 5; }
+  .viewer > .vdel { align-self: end; }
+  .cover-foot { flex-direction: row; padding-top: 8px; }
+  .cover-foot > .btn { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; }
+  .cover-foot > .link { flex: none; }
+  .class-pick.big .class-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .class-pick.big .class-grid .chip { min-height: 60px; font-size: 17px; }
+  .toast { left: 32%; bottom: 24px; max-width: 48vw; }
+}

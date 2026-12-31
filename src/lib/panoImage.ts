@@ -11,7 +11,10 @@ const canvasOf = (width: number, height: number): [HTMLCanvasElement, CanvasRend
 };
 const free = (c: HTMLCanvasElement) => void (c.width = c.height = 0);
 
-/** 돌려 볼 그림(가로 8192 까지). 원본 그대로 화면에 올리면 그래픽 메모리가 모자란 PC 가 있다 */
+/**
+ * 돌려 볼 그림(가로 8192 까지). 원본 그대로 화면에 올리면 그래픽 메모리가 모자란 PC 가 있다.
+ * 휴대폰은 4096 으로 부른다 — 아이폰은 캔버스 하나가 약 1,670만 칸을 넘으면 말없이 빈 그림이 된다
+ */
 export async function panoCanvas(blob: Blob, size: { width: number; height: number }, maxWidth = 8192): Promise<HTMLCanvasElement> {
   const width = Math.min(maxWidth, size.width);
   const height = Math.round(width / 2);
@@ -37,7 +40,10 @@ export async function cutPano(blob: Blob, look: Look, aspect: number): Promise<{
     if (left < box.width && left + pano.width > 0) ctx.drawImage(bmp, left, -box.y);
   }
   bmp.close();
-  const data = flatten({ data: ctx.getImageData(0, 0, box.width, box.height).data, width: box.width, height: box.height }, box, look, out, pano);
+  const px = ctx.getImageData(0, 0, box.width, box.height).data;
+  // 메모리가 모자라면 오류 없이 빈 그림이 되는 기기가 있다 → 까만 사진을 보고서에 넣지 않는다(JPG 는 늘 꽉 찬 색)
+  if (!px[4 * (Math.floor(box.height / 2) * box.width + Math.floor(box.width / 2)) + 3]) throw new Error('이 기기에서는 사진을 자르지 못했어요. 사무실 PC에서 잘라 주세요.');
+  const data = flatten({ data: px, width: box.width, height: box.height }, box, look, out, pano);
   free(part);
   const [c, cx] = canvasOf(out.width, out.height);
   cx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, out.width, out.height), 0, 0);

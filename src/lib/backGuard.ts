@@ -9,6 +9,8 @@
  */
 const stack: { close(): void }[] = [];
 const SHEET_MARK = { bottomSheet: true };
+/** 「휴대폰 카메라 앱으로」 나가며 앱 안 카메라가 남긴 기록(카메라가 떠 있는 동안에는 주소를 바꾸지 않는다) */
+const onCameraMark = (): boolean => !!(history.state as { liveCamera?: unknown } | null)?.liveCamera;
 export const onSheetMark = (): boolean => !!(history.state as { bottomSheet?: unknown } | null)?.bottomSheet;
 
 /** 우리가 부른 「뒤로」가 아직 끝나지 않음 — 끝나면(popstate) 기다리던 이동을 한다 */
@@ -39,7 +41,7 @@ export function afterOurBack(fn: () => void): void {
  * 바꾼 뒤에도 덮인 것이 남아 있으면(나가기 전 확인) 기록을 다시 맨 위에 둔다.
  */
 export function swapUnderMark(fn: () => void): void {
-  if (!onSheetMark()) return afterOurBack(fn);
+  if (!onSheetMark() && !onCameraMark()) return afterOurBack(fn);
   waiting.push(() => {
     fn();
     setTimeout(() => {

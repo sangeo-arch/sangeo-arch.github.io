@@ -270,6 +270,9 @@ export function PlaceCover(props: {
   );
 }
 
+/** 메모 저장을 기다리는 시간 */
+const SAVE_LIMIT_MS = 3000;
+
 /** 핀 하나의 분류와 메모. 누르는 즉시 저장되고, 아무것도 안 골라도 된다 */
 export function ClassCover(props: {
   pin: Pin;
@@ -283,18 +286,25 @@ export function ClassCover(props: {
   onMore?(): void;
 }) {
   const { pin } = props;
-  const onSaveError = (e: unknown) => toast(`메모를 저장하지 못했어요 — ${errorText(e)}`, true);
-  const memo = useMemoBox(pin, () => {}, onSaveError);
+  /** 저장을 못 한 까닭(없으면 빈 글). 떴다 사라지는 알림으로도 띄우면 이 글과 나가는 단추를 덮는다 */
+  const [stuck, setStuck] = useState('');
+  const onSaveError = (e: unknown) => setStuck(errorText(e));
+  const memo = useMemoBox(pin, () => setStuck(''), onSaveError);
   const [memoOpen, setMemoOpen] = useState(() => !!pin.memo.trim());
   const [leaving, setLeaving] = useState(false);
   const memoRef = useRef<HTMLDivElement>(null);
-  /** 마지막 말과 글까지 저장하고 나간다. 저장을 못 하면 나가지 않는다(적은 글이 화면에 남게) */
+  /**
+   * 마지막 말과 글까지 저장하고 나간다. 저장을 못 하면 나가지 않는다(적은 글이 화면에 남게).
+   * 다만 저장 공간이 찼으면 몇 번을 눌러도 안 된다 → 「저장하지 않고 나가기」를 보인다. 저장 못 한 사진을 내려받는 단추가 이 화면 아래에 있다(2026-12-31 재검토)
+   */
   const leave = async (out: () => void) => {
     if (leaving) return;
     setLeaving(true);
     try {
       await memo.stopAndWait();
-      await memo.flush();
+      const saved = memo.flush();
+      saved.catch(() => {});
+      if (await Promise.race([saved.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), SAVE_LIMIT_MS))])) throw new Error('저장이 늦어지고 있어요.');
       out();
     } catch (e) {
       onSaveError(e);
@@ -335,6 +345,14 @@ export function ClassCover(props: {
           </div>
         )}
       </div>
+      {stuck && (
+        <p class="notice cover-stuck" data-testid="cover-stuck">
+          적은 내용을 저장하지 못했어요. {stuck}{' '}
+          <button class="link" type="button" onClick={props.onDone} disabled={leaving}>
+            저장하지 않고 나가기
+          </button>
+        </p>
+      )}
       <div class="cover-foot">
         {!memoOpen && (
           <button

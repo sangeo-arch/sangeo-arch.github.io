@@ -113,6 +113,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
 
   const move = async (to: AnyFloor) => {
     setPicking(false);
+    if (floor) setFloorId(floor.sheet.id);
     const ids = new Set(selected);
     const from = floors.map((f) => ({ name: f.sheet.name, id: f.sheet.id, n: f.photos.filter((p) => ids.has(p.id)).length })).filter((x) => x.n > 0 && x.id !== to.id);
     const n = from.reduce((s, x) => s + x.n, 0);
@@ -322,6 +323,8 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
           onTrash={async (x) => {
             const photo = view.photos.find((p) => p.id === x.id);
             if (!photo || !(await trashPhoto(pid, photo, '이'))) return;
+            // 층을 고르지 않고 보던 중이면 그 층에 머문다(마지막 사진을 지우면 사진 있는 다음 층으로 넘어가 버린다)
+            if (floor) setFloorId(floor.sheet.id);
             setViewing(afterTrash(strip, x.id));
             void props.onChanged();
           }}

@@ -68,6 +68,14 @@ describe('사무실이 받는 점검', () => {
     const v = withLost(splitPanoView(view({ pins: [pin('pano-x', 1, { sheetId: 'gone' })], photos: [] })));
     expect(panoSpots(v)[0].title).toBe('층 정보 없는 사진 360 자리 1');
   });
+  it('옛 화면에서 보통 핀으로 옮긴 360 원본도 보고서 사진이 되지 않는다', () => {
+    const v = splitPanoView(view({ photos: [photo('photo-1', 'crack-001'), photo('p360-1', 'crack-001'), photo('cut-1', 'crack-001')], counts: { photos: 3, photosUp: 3 } } as Partial<ProjectView>));
+    expect(v.photos.map((p) => p.id)).toEqual(['photo-1', 'cut-1']);
+    expect(v.panos!.photos.map((p) => p.id)).toEqual(['p360-1']);
+    expect(v.counts).toMatchObject({ photos: 2, photosUp: 2 });
+    // 자리를 모르니 「이미 들어 있어요」로 막지 않는다 → 같은 사진을 다시 골라 넣을 수 있다
+    expect(panoSpots(v).flatMap((s) => s.photos)).toEqual([]);
+  });
   it('360 이 없는 점검은 그대로', () => {
     const v = view({ pins: [pin('crack-001', 1)], photos: [photo('photo-1', 'crack-001')] });
     expect(splitPanoView(v)).toMatchObject({ pins: v.pins, photos: v.photos, counts: v.counts, panos: { pins: [], photos: [] } });
@@ -121,6 +129,21 @@ describe('찍은 시각으로 자리 찾기', () => {
     expect(where(pairPanos(list, spots))).not.toEqual(spots.map((p) => p.id));
     expect(looksOff(pairPanos(list, spots), spots)).toBe(true);
     expect(where(pairPanos(list, spots, offsetFromOne(list[3], spots[3], list, spots)!))).toEqual(spots.map((p) => p.id));
+  });
+  // 2026-12-31 재검토: 1분까지만 보던 때는 75초 걸린 사진으로 맞추면 거의 모두 한 자리씩 밀렸다
+  const wide = [0, 80, 210, 330, 430, 560, 650, 790, 880, 1000].map((g, i) => pin(`pano-${i}`, i + 1, { createdAt: T + g * S }));
+  const slowShots = (n: number, lag: number, shift: number): Shot[] => wide.map((p, i) => ({ key: `k${i}`, takenAt: p.createdAt + (i === n ? lag : lags[i]) * S + shift }));
+  it.each([70, 75, 95, 110])('누르고 %d초 지나 찍은 사진으로 맞춰도 모두 맞는다', (lag) => {
+    const list = slowShots(4, lag, 9 * 3600_000);
+    expect(where(pairPanos(list, wide, offsetFromOne(list[4], wide[4], list, wide)!))).toEqual(wide.map((p) => p.id));
+  });
+  it('한 칸 옆자리로 잘못 알려 주면 맞춘 뒤에도 어긋난 것을 안다', () => {
+    const list = slowShots(4, 12, 9 * 3600_000);
+    for (const [shot, spot] of [[4, 5], [4, 3], [8, 7]]) {
+      const r = pairPanos(list, wide, offsetFromOne(list[shot], wide[spot], list, wide)!);
+      expect(where(r)).not.toEqual(wide.map((p) => p.id));
+      expect(looksOff(r, wide)).toBe(true);
+    }
   });
   // 간격이 고르면 1분 빠른 시계에서 거의 모든 사진이 한 자리씩 밀리면서도 그럴듯하게 맞는다(2026-12-30 검토에서 찾음)
   it.each([-45_000, 45_000, 60_000, 150_000])('자리 간격이 고를 때 시계가 %d ms 달라도 알아본다', (shift) => {
@@ -260,6 +283,16 @@ describe('저장소와 파일로 보내기', () => {
     const back = (await db.loadProjectData(p.id))!.pins[0];
     expect(back).toMatchObject({ id: spot.id, number: 1, x: 0.3, y: 0.4 });
     expect(pressTimes(back)).toEqual([T, T + 5000]);
+  });
+  it('이 기기에 없는 점검은 열지 않을 수 있고, 그때는 아무것도 저장하지 않는다', async () => {
+    const p = await db.createProject('한빛빌딩', '2026-12-31');
+    const { blob } = await exportProjectPackage(p.id);
+    await expect(importProjectPackage(blob, undefined, () => '안 됨')).resolves.toMatchObject({ merged: true });
+    db.resetDbConnection();
+    (globalThis as unknown as { indexedDB: IDBFactory }).indexedDB = new IDBFactory();
+    await expect(importProjectPackage(blob, undefined, (id) => (id === p.id ? '안 됨' : null))).rejects.toThrow('안 됨');
+    expect(await db.listProjects()).toEqual([]);
+    await expect(importProjectPackage(blob, undefined, () => null)).resolves.toMatchObject({ merged: false });
   });
   it('360 자리를 지우면 지운 기록이 남아 서버에서도 지워진다', async () => {
     const p = await db.createProject('한빛빌딩', '2026-12-30');

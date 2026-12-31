@@ -25,7 +25,7 @@ export function App(props: { updateReady: boolean; onUpdate(): void }) {
       ) : route.name === 'login' ? (
         <Login back={route.params.get('back') ?? undefined} />
       ) : route.name === 'dash' ? (
-        <DashList query={route.params.toString()} />
+        <DashList query={route.params.toString()} updateReady={props.updateReady} onUpdate={props.onUpdate} />
       ) : route.name === 'dashProject' ? (
         <DashProject pid={route.projectId!} />
       ) : route.name === 'dashSetup' ? (

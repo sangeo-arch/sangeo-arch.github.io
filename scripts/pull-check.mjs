@@ -272,7 +272,7 @@ await b.context().setOffline(true);
 await b.evaluate((h) => (location.hash = h), `#/p/${pid}`);
 await b.getByRole('button', { name: '핀 놓고 사진 찍기' }).waitFor();
 await home(b);
-check('B 끊김: 마지막으로 본 목록이 그대로 + 안내', (await seen(b.getByText('마지막으로 본 목록이에요'), 8000)) && (await rowOf(b, '푸른상가').count()) === 1);
+check('B 끊김: 마지막으로 본 목록이 그대로 + 안내', (await seen(b.getByText('마지막으로 본 목록이에요'), 8000)) && (await seen(rowOf(b, '푸른상가'), 5000)) && (await rowOf(b, '푸른상가').count()) === 1);
 await b.screenshot({ path: resolve(out, 'b-offline.png') });
 await rowOf(b, '푸른상가').getByRole('button').click();
 check('B 끊김: 안 받은 집을 누르면 인터넷이 필요하다고 알려 주고 목록에 그대로', (await seen(b.getByText('처음 여는 집은 도면을 받아야 해서 인터넷이 필요해요'), 20000)) && !/#\/p\//.test(b.url()));
@@ -423,6 +423,34 @@ await home(b);
 await openRow(b, '푸른상가');
 check('B: 「사무실에서 아직 도면을 넣지 않은 집」 안내 + 직접 넣는 길', (await seen(b.getByText('사무실에서 아직 도면을 넣지 않은 집이에요'), 10000)) && (await b.getByRole('button', { name: '도면 넣기' }).isVisible()));
 await b.screenshot({ path: resolve(out, 'b-no-plan.png') });
+
+console.log('11 휴대폰에서 점검 파일(zip)로 없는 집이 새로 생기지 않는다');
+const zipOf = (p, id) =>
+  p.evaluate(async (id) => {
+    const db = await import('/src/lib/db.ts');
+    const { exportProjectPackage } = await import('/src/lib/pkg.ts');
+    const pid = id ?? (await db.createProject('등록 안 한 집', '2026-12-31')).id;
+    return [...new Uint8Array(await (await exportProjectPackage(pid)).blob.arrayBuffer())];
+  }, id);
+const asFile = (bytes) => ({ name: '점검.zip', mimeType: 'application/zip', buffer: Buffer.from(bytes) });
+const lone = await (await browser.newContext()).newPage();
+await lone.goto(APP);
+const strange = asFile(await zipOf(lone));
+const known = asFile(await zipOf(b, pid));
+await lone.close();
+const listed = async () => (await api('/p')).projects.map((p) => p.name).sort().join();
+const wasList = await listed();
+await home(b);
+await b.getByTestId('import-input').setInputFiles(strange);
+check('B: 사무실에 없는 집의 점검 파일은 열지 않고 까닭을 알림', await seen(b.getByText('사무실에 등록되지 않은 집이에요. 이 파일은 사무실 PC에서 열어 주세요.'), 10000));
+// 막은 까닭은 콘솔에도 남는다 — 일부러 낸 것이라 세지 않는다
+const meant = consoleErrors.findIndex((e) => /사무실에 등록되지 않은 집이에요/.test(e));
+if (meant >= 0) consoleErrors.splice(meant, 1);
+await b.waitForTimeout(1500);
+check('B: 휴대폰 목록에도 서버에도 새 집이 없음', (await b.getByText('등록 안 한 집').count()) === 0 && (await listed()) === wasList, await listed());
+await home(b);
+await b.getByTestId('import-input').setInputFiles(known);
+check('B: 등록된 집의 점검 파일은 그대로 합쳐짐', await seen(b.getByText(/점검에 합쳤어요/), 10000));
 
 check('콘솔 오류 없음', consoleErrors.length === 0, consoleErrors.slice(0, 5).join(' / '));
 await browser.close();

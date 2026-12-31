@@ -17,7 +17,7 @@ const cfg = fakeProfile();
 const FAKE = new URL(cfg.apiUrl).origin;
 const USER = process.env.FAKE_USER ?? 'tester';
 const PASS = process.env.FAKE_PASS ?? 'fake-password-1234';
-const out = resolve('test-output/dash-mobile-check');
+const out = resolve(process.env.OUT ?? 'test-output/dash-mobile-check');
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
@@ -367,11 +367,17 @@ await run('좁은 휴대폰 320px', { viewport: { width: 320, height: 640 }, isM
 {
   const ctx = await browser.newContext({ viewport: { width: 412, height: 860 }, userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S928N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' });
   const pg = await ctx.newPage();
+  watch(pg);
   await pg.goto(`${APP}#/d`);
   await pg.getByRole('button', { name: '들어가기' }).first().click();
   await login(pg);
   await pg.goto(`${APP}#/d`);
-  await pg.getByTestId('dash-row').first().waitFor({ timeout: 15000 });
+  // 안 뜨면 그때 화면을 남긴다(까닭을 짐작하지 않게)
+  await pg.getByTestId('dash-row').first().waitFor({ timeout: 15000 }).catch(async (e) => {
+    console.log('  목록이 안 뜸:', (await pg.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 300), '|', errors.slice(-3).join(' / '));
+    await pg.screenshot({ path: resolve(out, 'galaxy-stuck.png') });
+    throw e;
+  });
   const hover = await pg.evaluate(() => matchMedia('(hover: hover)').matches);
   check('마우스가 있다고 답하는 휴대폰에도 「집 등록하기」·로그아웃 없음', hover && (await pg.getByRole('button', { name: /집 등록하기|로그아웃/ }).count()) === 0);
   await ctx.close();
