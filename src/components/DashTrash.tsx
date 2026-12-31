@@ -7,6 +7,7 @@ import { go } from '../hooks';
 import { listPath } from '../lib/classify';
 import { isPhoneFloorPin } from '../lib/floorPin';
 import { formatDate, formatDateTime } from '../lib/naming';
+import { isPano, panoName } from '../lib/panoPin';
 import { isUnplaced } from '../lib/officePhotos';
 import { locationLabel } from '../lib/record';
 import { officeClient, sendHides } from '../lib/officeUpload';
@@ -14,8 +15,8 @@ import { api } from '../lib/sync/api';
 import { DOC_METHODS, type ProjectListItem, type ProjectView, type ViewDoc, type ViewPhoto, type WirePin } from '../shared/sync-model';
 import { confirmDialog, runBusy, toast } from './ui';
 
-/** 「3. 방화문」 · 자리 없는 기록은 「층 사진」 */
-const recordName = (p: WirePin) => (isUnplaced(p) ? locationLabel(p) || '층 사진' : `${p.number}. ${locationLabel(p) || '(위치 이름 없음)'}`);
+/** 「3. 방화문」 · 자리 없는 기록은 「층 사진」 · 「360 자리 4」 */
+const recordName = (p: WirePin) => (isPano(p) ? panoName(p.number) : isUnplaced(p) ? locationLabel(p) || '층 사진' : `${p.number}. ${locationLabel(p) || '(위치 이름 없음)'}`);
 
 const KEEP = '휴지통에서 언제든 되살릴 수 있어요. 휴대폰에 있는 기록은 그대로예요.';
 
@@ -120,7 +121,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
   const pins = view.trash?.pins ?? [];
   const photos = view.trash?.photos ?? [];
   const docs = view.trash?.docs ?? [];
-  const pinOf = new Map(view.pins.map((p) => [p.id, p]));
+  const pinOf = new Map([...view.pins, ...(view.panos?.pins ?? [])].map((p) => [p.id, p]));
 
   const restore = async (kind: 'pin' | 'photo' | 'doc', ...ids: string[]) => {
     const done = await runBusy('되살리는 중', async () => (await sendHides(pid, ids.map((id) => ({ kind, id, hidden: false })), officeClient), true));

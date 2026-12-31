@@ -50,6 +50,9 @@ export function LeaveCheck(props: {
   }, [pid]);
 
   const { emptyFloors, emptyPrior } = leaveGaps(data.sheets, props.prior?.items ?? [], view ? [data, view] : [data]);
+  /** 360 자리만 있는 층은 그렇게 적는다 — 360 사진은 나중에 사무실에서 넣으므로 휴대폰 사진이 있는지는 따로 봐야 한다 */
+  const panoIds = new Map([...(data.panos ?? []), ...(view?.panos?.pins ?? [])].map((p) => [p.id, p.sheetId]));
+  const panoOn = (id: string) => [...panoIds.values()].filter((s) => s === id).length;
   const total = props.prior?.items.length ?? 0;
   const answer = (id: string, a: LeaveAnswer) => {
     const answers = { ...state.answers };
@@ -77,7 +80,7 @@ export function LeaveCheck(props: {
         </p>
         <div class="leave-row" data-testid="leave-floors">
           <strong>사진 없는 층</strong>
-          <span class={emptyFloors.length ? 'miss' : ''}>{emptyFloors.length ? emptyFloors.map((s) => s.name).join(', ') : '없어요'}</span>
+          <span class={emptyFloors.length ? 'miss' : ''}>{emptyFloors.length ? emptyFloors.map((s) => `${s.name}${panoOn(s.id) ? `(360 자리만 ${panoOn(s.id)}곳)` : ''}`).join(', ') : '없어요'}</span>
         </div>
         {total > 0 && (
           <div class="leave-row" data-testid="leave-prior">

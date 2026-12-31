@@ -13,7 +13,7 @@ import { api, fetchFile } from '../lib/sync/api';
 import { AuthError, NetError } from '../lib/sync/http';
 import type { ViewAudio, ViewSheet, WireSheet } from '../shared/sync-model';
 import { saveBlob } from './dashUtil';
-import { BottomSheet, confirmDialog, runBusy, toast } from './ui';
+import { BottomSheet, confirmDialog, runBusy, toast, useBackToClose } from './ui';
 
 /** 서버 오류를 쉬운 말로 바꿔 다시 던진다(runBusy 가 알림으로 보여 준다) */
 export async function friendly<T>(fn: () => Promise<T>): Promise<T> {
@@ -49,6 +49,7 @@ export function BigPhoto(props: { pid: string; kind: 'photo' | 'page'; id: strin
   const [blob, setBlob] = useState<Blob | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
+  useBackToClose(true, props.onClose);
   useEffect(() => {
     let alive = true;
     let made: string | null = null;

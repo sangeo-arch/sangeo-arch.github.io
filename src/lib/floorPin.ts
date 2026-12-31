@@ -8,6 +8,7 @@
  * **이 기록에는 지운 기록(tombstone)을 절대 남기지 않는다** — id 가 모든 기기에서 같아서, 한 기기의 지운 기록이 다른 기기가 찍은 사진까지 숨긴다.
  */
 import { FLOOR_PIN, isFloorPinId } from '../shared/sync-model';
+import { isPano } from './panoPin';
 import { defaultPlace } from './record';
 import type { Pin } from './types';
 
@@ -23,9 +24,9 @@ export const floorPinId = (sheetId: string, n = 1): string => `${FLOOR_PIN}${n >
  */
 export const isPhoneFloorPin = (pin: Pick<Pin, 'id' | 'sheetId'>): boolean => pin.id === floorPinId(pin.sheetId);
 
-/** 이 층에서 가장 큰 핀 번호(층 사진 묶음은 번호가 없는 것으로 본다) */
+/** 이 층에서 가장 큰 핀 번호(층 사진 묶음은 번호가 없는 것으로, 360 자리는 번호를 따로 세는 것으로 본다) */
 export const maxPinNumber = (pins: readonly Pick<Pin, 'id' | 'sheetId' | 'number'>[], sheetId: string): number =>
-  pins.reduce((m, p) => (p.sheetId === sheetId && !isUnplaced(p) && p.number > m ? p.number : m), 0);
+  pins.reduce((m, p) => (p.sheetId === sheetId && !isUnplaced(p) && !isPano(p) && p.number > m ? p.number : m), 0);
 
 /** 휴대폰에서 만드는 층 사진 기록 */
 export function newFloorPin(sheet: { id: string; projectId: string; name: string }, pins: readonly Pin[], now: number): Pin {

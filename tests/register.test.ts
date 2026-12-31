@@ -222,6 +222,8 @@ describe('사무실 「집 등록하기」', () => {
     expect(v.pins.map((x) => x.id)).toEqual([`floor-${f1.id}`]);
     expect([f1, f2, f3].map((f) => canRemoveFloor(v, f.id))).toEqual([false, false, true]);
     expect(canRemoveFloor(v, 'phone-floor-1')).toBe(false);
+    // 360 자리만 있는 층도 빼면 안 된다(그 자리와 360 사진이 함께 안 보이게 된다)
+    expect(canRemoveFloor({ ...v, panos: { pins: [pin('pano-0001', f3.id)], photos: [] } }, f3.id)).toBe(false);
   });
   it('이미 있는 층 이름과 겹치면 「1층 (2)」로 — 층 순서로 늘어놓는다', () => {
     const it0 = (name: string, floor?: string): PlanItem => ({ id: name, name, floor, blob: new Blob([]), mime: 'image/png', width: 1, height: 1 });

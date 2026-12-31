@@ -480,3 +480,15 @@ label.field > span, .group-label { font-size: 16px; }
 .home-search input { min-height: 56px; }
 .home-offline { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; margin: 0 0 8px; }
 .home-more { margin-top: 24px; min-height: 48px; }
+
+/* ── 360 촬영(2026-12-30) ── 360 자리는 짙은 네모, 하자 핀은 바다색 동그라미 */
+.pin.pano { border-radius: var(--r-btn); background: var(--ink); color: #fff; border-color: #fff; }
+.pin.pano.nophoto { background: #fff; color: var(--ink); border-color: var(--ink); }
+.pin.pano.selected { box-shadow: 0 0 0 3px var(--brand-bright), 0 0 0 14px rgba(0, 140, 192, 0.2); }
+.pin-fan { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; pointer-events: none; }
+.pin-fan path { fill: rgba(0, 140, 192, 0.32); }
+.field-two { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.field-two .btn { padding-left: 12px; padding-right: 12px; }
+.pano-bottom .pano-say { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 600; color: var(--brand); }
+.pano-bottom.stack .pano-say { text-align: center; }
+.pano-acts { display: flex; flex-direction: column; gap: 8px; }

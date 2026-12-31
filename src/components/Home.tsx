@@ -137,7 +137,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
     await requestPersistentStorage();
     const res = await runBusy('점검 파일 여는 중', (progress) => importProjectPackage(file, (d, t) => progress('점검 파일 여는 중', d, t)));
     if (!res) return;
-    const parts = [`핀 ${res.added.pins}개`, `사진 ${res.added.photos}장`, `녹음 ${res.added.audios}개`];
+    const parts = [`핀 ${res.added.pins}개`, ...(res.added.panos ? [`360 자리 ${res.added.panos}곳`] : []), `사진 ${res.added.photos}장`, `녹음 ${res.added.audios}개`];
     const head = res.merged ? `「${res.projectName}」 점검에 합쳤어요 — 새 ${parts.join(', ')}` : `「${res.projectName}」 점검을 열었어요 — ${parts.join(', ')}`;
     const renum = res.renumbered ? `. 다른 기기와 번호가 겹친 핀 ${res.renumbered}개는 그 층 맨 뒤 번호로 옮겼어요` : '';
     const miss = res.missingInPackage ? `. 보낸 휴대폰에서 읽지 못해 빠진 파일이 ${res.missingInPackage}개 있어요` : '';
@@ -148,7 +148,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const ios = isIos() && !isStandalone();
   const inApp = inAppBrowserName();
   // 서버에 들어가 있으면 「PC로 보낼 파일」 대신 올라간 수가 알려 준다
-  const pending = syncOn ? [] : (rows?.filter((r) => r.summary.pins + r.summary.photos > 0 && r.project.updatedAt > (r.project.lastExportedAt ?? 0)) ?? []);
+  const pending = syncOn ? [] : (rows?.filter((r) => r.summary.pins + r.summary.panos + r.summary.photos > 0 && r.project.updatedAt > (r.project.lastExportedAt ?? 0)) ?? []);
 
   return (
     <div class="page">
@@ -223,7 +223,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         <ul class="list">
           {shown.map(({ id, name, date, address, local }) => {
             const { project, summary, sync } = local ?? {};
-            const has = summary ? summary.pins + summary.photos > 0 : false;
+            const has = summary ? summary.pins + summary.panos + summary.photos > 0 : false;
             const unsent = !syncOn && has && project!.updatedAt > (project!.lastExportedAt ?? 0);
             return (
               <li key={id} data-testid="project-row">
@@ -233,7 +233,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                     <span class="sub num">{[formatDate(date), address].filter(Boolean).join(' · ')}</span>
                     {has && (
                       <span class="sub num">
-                        핀 {summary!.pins} · 사진 {summary!.photos}장
+                        핀 {summary!.pins}{summary!.panos ? ` · 360 자리 ${summary!.panos}` : ''} · 사진 {summary!.photos}장
                       </span>
                     )}
                     {syncOn && sync ? (
@@ -382,7 +382,7 @@ function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; 
                   const lastFile = project.lastExportedAt ? `마지막으로 파일을 만든 때: ${formatDateTime(project.lastExportedAt)}.` : '아직 PC로 보낼 파일을 만든 적이 없어요.';
                   const ok = await confirmDialog({
                     title: `「${project.name}」 점검을 이 기기에서 지울까요?`,
-                    message: `${changed && summary.pins + summary.photos > 0 ? '파일로 만든 뒤 바뀐 기록이 있어요! ' : ''}${lastFile} 사진 ${summary.photos}장·녹음 ${summary.audios}개를 포함한 기록이 모두 지워지고 되돌릴 수 없어요.`,
+                    message: `${changed && summary.pins + summary.panos + summary.photos > 0 ? '파일로 만든 뒤 바뀐 기록이 있어요! ' : ''}${lastFile} 사진 ${summary.photos}장·녹음 ${summary.audios}개를 포함한 기록이 모두 지워지고 되돌릴 수 없어요.`,
                     requireCheck: `PC에서 이 점검 파일을 열어 사진 ${summary.photos}장이 모두 있는 것을 확인했어요.`,
                     confirmLabel: '이 기기에서 지우기',
                     danger: true,

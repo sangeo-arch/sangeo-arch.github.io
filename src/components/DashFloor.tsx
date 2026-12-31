@@ -6,13 +6,16 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { go } from '../hooks';
 import { isOfficeFloor } from '../lib/officeRegister';
-import { hasContent, hasText, notMoved, officeFloors, photoPlaces, pinWord, planMove, planMoveBack, wireProjectOf, type MovePlan, type OfficeFloor, type PinGroup } from '../lib/officePhotos';
+import { hasContent, hasText, notMoved, officeFloors, photoPlaces, pinWord, planMove, planMoveBack, wireProjectOf, withLost, type MovePlan, type OfficeFloor, type PinGroup } from '../lib/officePhotos';
 import { officeClient, sendItems } from '../lib/officeUpload';
 import { recordText } from '../lib/record';
 import { api } from '../lib/sync/api';
 import { tagCode, type ProjectView } from '../shared/sync-model';
 import { AudioPlay, BigPhoto, FloorPicker, friendly, receivePhotos, toPlace, usePlanImages, type AnyFloor, type PlanImage } from './DashParts';
 import { ImportPanel } from './DashImport';
+import { PanoImport } from './PanoImport';
+import { Legend, PanoView } from './PanoView';
+import { panoSpots, type PanoSpot } from '../lib/panoPin';
 import { MergePanel } from './DashMerge';
 import { dropEmptyFloor } from './DashTrash';
 import { setupPath } from './DashRegister';
@@ -31,7 +34,8 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
   const floors = useMemo(() => officeFloors(view), [view]);
   const names = useMemo(() => photoPlaces(view, floors), [view, floors]);
   // 도면 없는 곳은 무엇이라도 들어 있을 때만(사무실에서 잘못 만든 빈 층이 목록에 남지 않게)
-  const listed = floors.filter((f) => f.sheet.kind === 'plan' || f.groups.some((g) => g.placed || hasContent(g)));
+  const spots = useMemo(() => panoSpots(withLost(view)), [view]);
+  const listed = floors.filter((f) => f.sheet.kind === 'plan' || f.groups.some((g) => g.placed || hasContent(g)) || spots.some((s) => s.pin.sheetId === f.sheet.id));
   const [floorId, setFloorId] = useState<string>('');
   const floor = listed.find((f) => f.sheet.id === floorId) ?? listed.find((f) => f.photos.length > 0) ?? listed[0];
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -43,7 +47,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
   const [viewing, setViewing] = useState<{ id: string; name: string } | null>(null);
   const [picking, setPicking] = useState(false);
   const [moved, setMoved] = useState<Moved | null>(null);
-  const [panel, setPanel] = useState<'import' | 'merge' | null>(null);
+  const [panel, setPanel] = useState<'import' | 'merge' | 'gather' | { spot: string } | null>(null);
   const photosRef = useRef<HTMLElement>(null);
   const { plans, load } = usePlanImages(pid);
 
@@ -59,6 +63,25 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
 
   if (panel === 'import') return <ImportPanel pid={pid} view={view} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
   if (panel === 'merge') return <MergePanel pid={pid} view={view} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
+
+  if (panel === 'gather') return <PanoImport pid={pid} view={view} urls={urls} plans={{ plans, load }} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
+  if (panel && spots.some((s) => s.pin.id === panel.spot))
+    return (
+      <PanoView
+        pid={pid}
+        view={view}
+        urls={urls}
+        plans={{ plans, load }}
+        spotId={panel.spot}
+        onSpot={(id) => setPanel({ spot: id })}
+        onGather={() => setPanel('gather')}
+        onChanged={props.onChanged}
+        onClose={() => {
+          setFloorId(spots.find((s) => s.pin.id === panel.spot)?.pin.sheetId ?? floorId);
+          setPanel(null);
+        }}
+      />
+    );
 
   const openFloor = (id: string) => {
     setFloorId(id);
@@ -149,6 +172,9 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
         <button class={`btn ${floor ? 'btn-primary' : 'btn-secondary'}`} type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
           전체 받기 <span class="num">(사진 {total}장)</span>
         </button>
+        <button class="btn btn-secondary" type="button" data-testid="gather" onClick={() => setPanel('gather')}>
+          사진 모으기
+        </button>
         <button class="btn btn-secondary" type="button" onClick={() => setPanel('import')}>
           휴대폰 사진 넣기
         </button>
@@ -196,7 +222,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
               </button>
             ))}
           </nav>
-          <FloorPlan pid={pid} onChanged={props.onChanged} floor={floor} plan={plans.get(floor.sheet.id)} hotPin={hotPin} focus={focus} onTap={tapPin} onRetry={() => load(floor.sheet.id, true)} onReceive={() => receivePhotos(pid, { kind: 'floor', sheetId: floor.sheet.id })} />
+          <FloorPlan pid={pid} onChanged={props.onChanged} floor={floor} spots={spots.filter((s) => s.pin.sheetId === floor.sheet.id)} onSpot={(id) => setPanel({ spot: id })} plan={plans.get(floor.sheet.id)} hotPin={hotPin} focus={focus} onTap={tapPin} onRetry={() => load(floor.sheet.id, true)} onReceive={() => receivePhotos(pid, { kind: 'floor', sheetId: floor.sheet.id })} />
           <section class="dash-floor-photos" ref={photosRef} data-testid="floor-photos">
             <div class="dash-item-head">
               <h2>
@@ -232,7 +258,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
             ))}
             {floor.photos.length === 0 && <p class="empty">이 층에는 사진이 없어요.</p>}
             {/* 휴대폰에서 지운 층인데 빈 「층 사진」 묶음 때문에 남아 있을 수 있는 것. 사무실에서 넣은 층은 휴대폰에서 지우지 못하므로 권하지 않는다 */}
-            {!isOfficeFloor(floor.sheet.id) && floor.groups.length > 0 && floor.groups.every((g) => !g.placed && !hasContent(g)) && (
+            {!isOfficeFloor(floor.sheet.id) && !spots.some((s) => s.pin.sheetId === floor.sheet.id) && floor.groups.length > 0 && floor.groups.every((g) => !g.placed && !hasContent(g)) && (
               <button class="link" type="button" data-testid="drop-floor" onClick={async () => (await dropEmptyFloor(pid, floor.sheet, view)) && props.onChanged()}>
                 휴대폰에서 지운 층이면 목록에서 빼기
               </button>
@@ -291,6 +317,9 @@ function FloorPlan(props: {
   pid: string;
   onChanged(): void | Promise<void>;
   floor: OfficeFloor;
+  /** 이 층의 360 자리 */
+  spots: PanoSpot[];
+  onSpot(id: string): void;
   plan: PlanImage | 'error' | undefined;
   hotPin: string | null;
   focus: { id: string; nonce: number; keep: boolean } | null;
@@ -337,17 +366,32 @@ function FloorPlan(props: {
               width={plan.width}
               height={plan.height}
               label={`${sheet.name} 도면`}
-              pins={placed.map((g) => ({ id: g.pin.id, number: g.pin.number, label: g.label, x: g.pin.x, y: g.pin.y, hasPhoto: g.photos.length > 0 }))}
+              pins={[
+                ...props.spots.map((s) => ({ id: s.pin.id, number: s.pin.number, label: s.label, x: s.pin.x, y: s.pin.y, hasPhoto: s.photos.some((p) => p.uploaded), kind: 'pano' as const })),
+                ...placed.map((g) => ({ id: g.pin.id, number: g.pin.number, label: g.label, x: g.pin.x, y: g.pin.y, hasPhoto: g.photos.length > 0 })),
+              ]}
               selectedId={props.hotPin}
               focus={props.focus}
               resetKey={sheet.id}
-              onPinTap={props.onTap}
+              onPinTap={(id) => (props.spots.some((s) => s.pin.id === id) ? props.onSpot(id) : props.onTap(id))}
             />
           ) : (
             <p class="empty">도면 불러오는 중…</p>
           )}
         </div>
       )}
+      {props.spots.length > 0 &&
+        (sheet.kind === 'plan' ? (
+          <Legend blank={props.spots.some((s) => !s.photos.some((p) => p.uploaded))} />
+        ) : (
+          <div class="pano-chips" role="group" aria-label="이 층의 360 자리">
+            {props.spots.map((s) => (
+              <button key={s.pin.id} type="button" class="chip" onClick={() => props.onSpot(s.pin.id)}>
+                360 자리 {s.label}
+              </button>
+            ))}
+          </div>
+        ))}
       {hot ? (
         <div class="dash-pin-card" data-testid="pin-card" aria-live="polite">
           <p class="t">{hot.title}</p>
@@ -360,8 +404,10 @@ function FloorPlan(props: {
       ) : sheet.kind === 'plan' ? (
         <p class="small muted" style="margin:12px 0 0">
           {placed.length
-            ? '도면의 핀을 누르면 그 자리에서 찍은 사진이 맨 앞에 나와요. 사진을 누르면 찍은 자리가 빨간 핀으로 보여요. 흰 핀은 사진이 없는 곳이에요.'
-            : '이 층에는 도면에 찍은 핀이 없어요.'}
+            ? '도면의 핀을 누르면 그 자리에서 찍은 사진이 맨 앞에 나와요. 사진을 누르면 찍은 자리가 빨간 핀으로 보여요. 흰 핀은 사진이 없는 곳이에요.' + (props.spots.length ? ' 네모를 누르면 360 사진을 돌려 볼 수 있어요.' : '')
+            : props.spots.length
+              ? '도면의 네모를 누르면 360 사진을 돌려 보고 잘라 넣을 수 있어요.'
+              : '이 층에는 도면에 찍은 핀이 없어요.'}
         </p>
       ) : null}
     </section>

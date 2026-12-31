@@ -5,6 +5,9 @@ import { officeClient, sendTags, type TagOp } from '../lib/officeUpload';
 import { api } from '../lib/sync/api';
 import { URLS_MAX, type FileKind, type ViewDocPage, type ViewPhoto } from '../shared/sync-model';
 
+/** 「오전 10:14」 */
+export const clock = (ms: number) => new Date(ms).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+
 export type UrlMap = Map<string, string | null>;
 export const ukey = (kind: FileKind, id: string) => `${kind}|${id}`;
 

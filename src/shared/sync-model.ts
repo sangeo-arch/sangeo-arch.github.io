@@ -949,6 +949,8 @@ export interface ProjectView {
   prior?: PriorList | null;
   /** 받을 서류 확인표(저장한 적 없으면 null). 예전 서버는 없음 */
   check?: CheckList | null;
+  /** 360 자리와 360 원본 — 서버가 주는 칸이 아니다. 앱이 받자마자 pins·photos 에서 갈라낸 것(lib/panoPin.ts splitPanoView) */
+  panos?: { pins: WirePin[]; photos: ViewPhoto[] };
 }
 export interface ViewDocPage extends DocPage {
   uploaded: boolean;

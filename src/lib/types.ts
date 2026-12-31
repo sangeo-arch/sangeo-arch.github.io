@@ -149,6 +149,8 @@ export interface Tombstone {
 }
 
 export interface ProjectData {
+  /** 360 자리(lib/panoPin.ts) — 화면이 쓰는 자료(useProjectData)에서만 pins 와 갈라져 여기 있다. 저장소를 바로 읽으면(loadProjectData) pins 안에 함께 있다 */
+  panos?: Pin[];
   project: Project;
   sheets: Sheet[];
   pins: Pin[];

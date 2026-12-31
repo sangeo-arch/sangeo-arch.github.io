@@ -22,6 +22,7 @@ import type { PriorItem, PriorList } from '../shared/sync-model';
 import { go } from '../hooks';
 import { ClassCover, FastCapture, PlaceCover, pinWord } from './FastCapture';
 import { LeaveCheck } from './LeaveCheck';
+import { PanoShoot } from './PanoShoot';
 import { PhotoViewer } from './PhotoViewer';
 import { CAMERA_MARK, PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
@@ -126,6 +127,8 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
 
   /** 바로 찍기(카메라가 화면 전체) — 처음 찍을 층과, 핀부터 찍었으면 그 핀 */
   const [capture, setCapture] = useState<{ sheetId: string; pin?: Pin } | null>(null);
+  /** 「360 촬영」 화면 */
+  const [pano, setPano] = useState(false);
   /** 나가기 전 확인 화면. item = 그 화면에서 「지금 찍기」로 찍으러 간 항목(찍고 오면 「찍었어요」) */
   const [leaving, setLeaving] = useState(false);
   const leaveItem = useRef<string | null>(null);
@@ -435,6 +438,18 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       </>
     );
 
+  if (pano)
+    return (
+      <PanoShoot
+        data={data}
+        startId={sheet.id}
+        onClose={(sheetId) => {
+          setPano(false);
+          if (sheetId !== sheet.id) go(`/p/${project.id}?sheet=${sheetId}`);
+        }}
+      />
+    );
+
   const shown = showPhoto ? strip.findIndex((x) => x.photo.id === showPhoto) : -1;
   return (
     <>
@@ -566,9 +581,14 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             <button class="btn btn-primary btn-big" type="button" data-testid="capture-start" onClick={() => startCapture()}>
               사진 찍기
             </button>
-            <button class="btn btn-secondary" type="button" onClick={() => (noPlan ? void placePin(0.5, 0.5) : setMode({ kind: 'place' }))}>
-              {noPlan ? '기록 더하고 찍기' : '핀 놓고 사진 찍기'}
-            </button>
+            <div class="field-two">
+              <button class="btn btn-secondary" type="button" onClick={() => (noPlan ? void placePin(0.5, 0.5) : setMode({ kind: 'place' }))}>
+                {noPlan ? '기록 더하고 찍기' : '핀 놓고 사진 찍기'}
+              </button>
+              <button class="btn btn-secondary" type="button" data-testid="pano-start" onClick={() => setPano(true)}>
+                360 촬영
+              </button>
+            </div>
           </>
         )}
       </div>

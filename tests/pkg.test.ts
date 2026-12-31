@@ -57,7 +57,7 @@ describe('PC로 보낼 파일', () => {
     await freshDb();
     const res = await importProjectPackage(blob);
     expect(res.merged).toBe(false);
-    expect(res.added).toEqual({ pins: 1, photos: 1, audios: 1, sheets: 1 });
+    expect(res.added).toEqual({ pins: 1, panos: 0, photos: 1, audios: 1, sheets: 1 });
     const data = (await db.loadProjectData(p.id))!;
     expect(data.project.name).toBe('한빛빌딩 본관');
     expect(data.pins[0]).toMatchObject({ id: pin.id, number: 1, x: 0.25, y: 0.75, location: '남자 화장실 천장', memo: '얼룩\n누수 의심' });
@@ -74,7 +74,7 @@ describe('PC로 보낼 파일', () => {
     await importProjectPackage(blob);
     const again = await importProjectPackage(blob);
     expect(again.merged).toBe(true);
-    expect(again.added).toEqual({ pins: 0, photos: 0, audios: 0, sheets: 0 });
+    expect(again.added).toEqual({ pins: 0, panos: 0, photos: 0, audios: 0, sheets: 0 });
     const data = (await db.loadProjectData(p.id))!;
     expect(data.pins.length).toBe(1);
     expect(data.photos.length).toBe(1);

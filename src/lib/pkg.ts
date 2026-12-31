@@ -29,6 +29,8 @@ function usesV2(sheets: Sheet[], pins: Pin[]): boolean {
 
 /** 쓴 칸에 맞는 가장 낮은 형식 — 아직 업데이트 안 한 휴대폰도 열 수 있게. 「지난번 지적」을 쓴 파일은 3(옛 앱이 그 칸을 조용히 버리지 않고 「새로 고치세요」로 멈추게) */
 function packageVersion(sheets: Sheet[], pins: Pin[]): number {
+  // 360 자리가 있으면 5: 옛 앱이 하자 핀으로 읽어 번호와 보고서에 섞지 않고 「새로 고치세요」로 멈추게
+  if (pins.some(isPano)) return 5;
   // 「층 사진」 묶음이 있으면 4: 옛 앱이 이것을 번호 있는 핀으로 읽거나, 핀으로 옮긴 사진을 옛 자리에 두지 않고 「새로 고치세요」로 멈추게
   if (pins.some(isUnplaced)) return 4;
   if (pins.some((p) => !!p.prior)) return 3;
@@ -36,10 +38,11 @@ function packageVersion(sheets: Sheet[], pins: Pin[]): number {
 }
 import { buildStoredZip, crc32OfBlob, readZip, type ZipEntryRef, type ZipInput } from './zip';
 import { AUDIO_MIMES, IMAGE_MIMES, SHEET_MIMES, parsePinPrior } from '../shared/sync-model';
+import { isPano } from './panoPin';
 
 export const PACKAGE_FORMAT = 'theboda-inspection-package';
-/** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 3 = 기록의 「지난번 지적」(2026-12-11). 4 = 「층 사진」 묶음(2026-12-16). 예전 것도 그대로 읽는다. */
-export const PACKAGE_VERSION = 4;
+/** 2 = 위치 낱말·확인 방법·사유·잰 값, 도면 없는 곳(2026-12-09). 3 = 기록의 「지난번 지적」(2026-12-11). 4 = 「층 사진」 묶음(2026-12-16). 5 = 360 자리(2026-12-30). 예전 것도 그대로 읽는다. */
+export const PACKAGE_VERSION = 5;
 
 type Meta<T> = Omit<T, 'blob' | 'thumb'> & { file: string; thumbFile?: string };
 
@@ -73,7 +76,7 @@ export interface ExportResult {
   fileName: string;
   /** 기기에서 읽지 못해 빠진 사진·녹음·도면 수 */
   skipped: number;
-  counts: { sheets: number; pins: number; photos: number; audios: number };
+  counts: { sheets: number; pins: number; panos: number; photos: number; audios: number };
   /** 파일에 담은 점검의 updatedAt — 「보냄」 표시를 할 때 그 뒤에 고친 것을 「보냄」으로 덮지 않게(db.markExported) */
   snapshotAt: number;
 }
@@ -184,7 +187,7 @@ export async function exportProjectPackage(
     blob,
     fileName: packageFileName(project),
     skipped: missing.length,
-    counts: { sheets: sheetMeta.length, pins: pins.length, photos: photoMeta.length, audios: audioMeta.length },
+    counts: { sheets: sheetMeta.length, pins: pins.filter((p) => !isPano(p)).length, panos: pins.filter(isPano).length, photos: photoMeta.length, audios: audioMeta.length },
     snapshotAt: project.updatedAt,
   };
 }
@@ -195,7 +198,7 @@ export interface ImportResult {
   projectId: string;
   projectName: string;
   merged: boolean;
-  added: { pins: number; photos: number; audios: number; sheets: number };
+  added: { pins: number; panos: number; photos: number; audios: number; sheets: number };
   renumbered: number;
   deleted: number;
   /** 보낸 기기에서 읽지 못해 빠져 있던 파일 수 */
@@ -441,7 +444,7 @@ export async function importProjectPackage(
   const isDeleted = (id: string) => localTombs.has(id) || applied.has(id);
 
   // 3) 층
-  const added = { pins: 0, photos: 0, audios: 0, sheets: 0 };
+  const added = { pins: 0, panos: 0, photos: 0, audios: 0, sheets: 0 };
   for (const s of manifest.sheets) {
     step();
     if (isDeleted(s.id)) continue;
@@ -470,7 +473,7 @@ export async function importProjectPackage(
   }
   const { pins: resolved, changed: renumbered } = resolveNumberConflicts(existingPins, toWrite);
   for (const p of resolved) {
-    if (!existingById.has(p.id) && !isUnplaced(p)) added.pins += 1;
+    if (!existingById.has(p.id) && !isUnplaced(p)) added[isPano(p) ? 'panos' : 'pins'] += 1;
     await db.put('pins', p);
   }
 

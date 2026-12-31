@@ -359,6 +359,7 @@ function DoneView(props: { name: string; done: Done; onAgain(): void; onFloors()
             아직 옛 점검에만 있는 것: {rest}. {why.join(' ')}
           </p>
         )}
+        {left.panos > 0 && <p style="color:var(--danger)">옛 점검의 360 자리 {left.panos}곳과 거기 넣은 360 사진은 가져오지 않아요. 옛 점검을 지우지 말고 그대로 두세요.</p>}
         {left.unseen > 0 && (
           <p style="color:var(--danger)">
             옛 점검에서 지운 기록 {left.unseen}개에, 지운 뒤 휴대폰이 새로 올린 것이 있어요. 옛 점검을 열어 화면 맨 아래 「휴지통」에서 되살려 보고, 필요하면 다시 가져오고 필요 없으면 다시 지워 주세요.

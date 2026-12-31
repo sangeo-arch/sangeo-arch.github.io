@@ -12,6 +12,10 @@ export interface PlanPin {
   x: number;
   y: number;
   hasPhoto: boolean;
+  /** 360 자리는 네모로 그린다(하자 핀은 동그라미) */
+  kind?: 'pano';
+  /** 보는 쪽 부채꼴: 도면 위쪽 0°, 시계 방향. wide = 보이는 각도 */
+  look?: { deg: number; wide: number } | null;
 }
 
 interface Props {
@@ -38,6 +42,19 @@ interface View {
   s: number;
   tx: number;
   ty: number;
+}
+
+/** 보는 쪽 부채꼴(핀보다 먼저 그려 핀 뒤에) */
+function Fan(props: { deg: number; wide: number; left: number; top: number }) {
+  const half = (Math.min(props.wide, 150) / 2) * (Math.PI / 180);
+  const R = 58;
+  const x = Math.sin(half) * R;
+  const y = -Math.cos(half) * R;
+  return (
+    <svg class="pin-fan" viewBox="-60 -60 120 120" aria-hidden="true" style={{ left: `${props.left}px`, top: `${props.top}px`, transform: `rotate(${props.deg}deg)` }}>
+      <path d={`M0 0 L${-x} ${y} A${R} ${R} 0 0 1 ${x} ${y} Z`} />
+    </svg>
+  );
 }
 
 const TAP_SLOP = 10;
@@ -262,12 +279,13 @@ export function PlanViewer(props: Props) {
           draggable={false}
           style={{ width: `${W}px`, height: `${H}px`, transform: `translate(${v.tx}px, ${v.ty}px) scale(${v.s})` }}
         />
+        {props.pins.map((p) => p.look && <Fan key={`fan-${p.id}`} {...p.look} left={v.tx + p.x * W * v.s} top={v.ty + p.y * H * v.s} />)}
         {props.pins.map((p) => (
           <span
             key={p.id}
-            class={`pin${p.hasPhoto ? '' : ' nophoto'}${p.id === props.selectedId ? ' selected' : ''}${p.id === props.movingId ? ' moving' : ''}`}
+            class={`pin${p.kind === 'pano' ? ' pano' : ''}${p.hasPhoto ? '' : ' nophoto'}${p.id === props.selectedId ? ' selected' : ''}${p.id === props.movingId ? ' moving' : ''}`}
             style={{ left: `${v.tx + p.x * W * v.s}px`, top: `${v.ty + p.y * H * v.s}px` }}
-            aria-label={`핀 ${p.label ?? p.number}`}
+            aria-label={`${p.kind === 'pano' ? '360 자리' : '핀'} ${p.label ?? p.number}`}
           >
             {p.label ?? p.number}
           </span>

@@ -2,6 +2,7 @@
 import type { BuildingInfo, CheckItem, DocInput, FieldRequest, FieldResponse, FileKind, HideKind, PriorItem, ProjectListItem, ProjectView, Stage } from '../../shared/sync-model';
 import { accessToken } from './auth';
 import { SYNC } from './config';
+import { splitPanoView } from '../panoPin';
 import { API_TIMEOUT_MS, AuthError, FILE_TIMEOUT_MS, FileStoreError, NetError, StatusError, fetchBody, fileTimeoutMs, parseJson } from './http';
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -41,7 +42,8 @@ export const api = {
   uploadUrl: (pid: string, f: { kind: FileKind; id: string; sha256: string; size: number; mime: string }) => call<UploadTicket>('POST', `${p(pid)}/files/upload-url`, f),
   done: (pid: string, f: { kind: FileKind; id: string; sha256: string; size: number }) => call<{ verified: boolean }>('POST', `${p(pid)}/files/done`, f),
   list: () => call<{ projects: ProjectListItem[] }>('GET', '/p'),
-  get: (pid: string) => call<{ view: ProjectView }>('GET', p(pid)),
+  /** 360 자리와 360 원본은 여기서 갈라 view.panos 에만 둔다(하자 핀·보고서 사진과 섞이지 않게) */
+  get: async (pid: string): Promise<{ view: ProjectView }> => ({ view: splitPanoView((await call<{ view: ProjectView }>('GET', p(pid))).view) }),
   urls: (pid: string, files: { kind: FileKind; id: string }[]) => call<{ urls: { kind: FileKind; id: string; url: string | null }[] }>('POST', `${p(pid)}/files/urls`, { files }),
   tags: (pid: string, body: { add?: { photoId: string; tag: string }[]; remove?: { photoId: string; tag: string }[] }) => call<{ ok: boolean }>('PATCH', `${p(pid)}/tags`, body),
   building: (pid: string, body: { building: BuildingInfo; ledger?: { id: string; name: string; mime: string; size: number; sha256: string } }) =>

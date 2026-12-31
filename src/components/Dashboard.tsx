@@ -340,7 +340,7 @@ export function DashProject(props: { pid: string }) {
         const view = (await api.get(pid)).view;
         setLoad({ state: 'ok', data: view });
         // 받기 주소는 15분이라 10분이 지났으면 모두, 아니면 새로 생긴 사진 것만 새로 받는다
-        const need = [...view.photos.map(thumbFile), ...(view.docs ?? []).flatMap((d) => d.pages.map(pageThumbFile))].filter((f): f is { kind: FileKind; id: string } => !!f);
+        const need = [...view.photos.map(thumbFile), ...(view.panos?.photos ?? []).map((p) => (p.thumb ? thumbFile(p) : null)), ...(view.docs ?? []).flatMap((d) => d.pages.map(pageThumbFile))].filter((f): f is { kind: FileKind; id: string } => !!f);
         const full = opts.urls || Date.now() - urlsAt.current > 10 * 60_000;
         const cur = urlsRef.current;
         const want = full ? need : need.filter((f) => !cur.has(ukey(f.kind, f.id)));
@@ -386,6 +386,7 @@ export function DashProject(props: { pid: string }) {
               <h1>{view.project.name || '(이름 없음)'}</h1>
               <p class="dash-sub num">
                 {formatDate(view.project.date)} · 사진 {view.counts.photosUp}/{view.counts.photos}
+                {!!view.panos?.photos.length && ` · 360 사진 ${view.panos.photos.length}`}
               </p>
             </div>
             <StagePicker

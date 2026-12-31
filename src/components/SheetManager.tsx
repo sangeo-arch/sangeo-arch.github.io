@@ -6,6 +6,7 @@ import { isUnplaced } from '../lib/floorPin';
 import { imageSize, pdfToImages } from '../lib/images';
 import { needsFloorName } from '../lib/floorTitle';
 import { floorOrder, isInOrder, nameItems, readFloorNames, readPlanFiles } from '../lib/planFiles';
+import { panosOnServer } from '../lib/panoServer';
 import { isNoPlan, type ProjectData, type Sheet } from '../lib/types';
 import { go } from '../hooks';
 import { confirmDialog, runBusy, toast } from './ui';
@@ -150,14 +151,18 @@ export function SheetManager({ data }: { data: ProjectData }) {
     const nPin = on.filter((p) => !isUnplaced(p)).length;
     const nPhoto = data.photos.filter((p) => ids.has(p.pinId)).length;
     const nAudio = data.audios.filter((a) => ids.has(a.pinId)).length;
-    const text = [nPhoto && `사진 ${nPhoto}장`, nPin && `${isNoPlan(s) ? '기록' : '핀'} ${nPin}개`, nAudio && `녹음 ${nAudio}개`].filter(Boolean).join(' · ');
-    return { pins: nPin, photos: nPhoto, text };
+    const nPano = (data.panos ?? []).filter((p) => p.sheetId === s.id).length;
+    const text = [nPhoto && `사진 ${nPhoto}장`, nPano && `360 자리 ${nPano}곳`, nPin && `${isNoPlan(s) ? '기록' : '핀'} ${nPin}개`, nAudio && `녹음 ${nAudio}개`].filter(Boolean).join(' · ');
+    return { pins: nPin + nPano, photos: nPhoto, text };
   };
   const remove = async (s: Sheet) => {
     const has = contents(s);
+    const spots = (data.panos ?? []).filter((p) => p.sheetId === s.id).map((p) => p.id);
+    const n = spots.length ? await runBusy('확인하는 중', () => panosOnServer(project.id, spots)) : 0;
+    if (n) return toast(`사무실에서 이 층에 360 사진 ${n}장을 넣었어요. 사진을 잃지 않게 지우지 않았어요.`, true);
     const ok = await confirmDialog({
       title: `「${s.name}」 도면을 지울까요?`,
-      message: has.text ? `이 층의 ${has.text}도 함께 지워지고 되돌릴 수 없어요.` : '되돌릴 수 없어요.',
+      message: has.text ? `이 층의 ${has.text}도 함께 지워지고 되돌릴 수 없어요.${spots.length ? ' 사무실에서 넣은 360 사진이 있으면 함께 안 보이게 돼요.' : ''}` : '되돌릴 수 없어요.',
       confirmLabel: '도면 지우기',
       danger: true,
     });

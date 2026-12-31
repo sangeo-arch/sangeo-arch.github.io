@@ -336,10 +336,12 @@ export interface LeftBehind {
   trashed: number;
   /** 옛 점검에서 지운 기록 가운데, 지운 뒤 휴대폰이 새로 올린 것이 있는 기록(되살려 봐야 안다) */
   unseen: number;
+  /** 360 자리와 360 원본(가져오지 않는다) — 있으면 옛 점검을 휴지통으로 보내자고 여쭙지 않는다 */
+  panos: number;
   /** 알리기만: 옛 점검에만 붙은 항목이 있는 사진(가져온 뒤 어느 쪽에서든 항목을 고침) */
   tags: number;
 }
-export const isClean = (l: LeftBehind): boolean => !l.photos && !l.audios && !l.records && !l.unseen;
+export const isClean = (l: LeftBehind): boolean => !l.photos && !l.audios && !l.records && !l.unseen && !l.panos;
 /**
  * 옛 점검에는 있는데 남길 점검에는 (다 올라온 채로) 없는 것. 깨끗해야(isClean) 옛 점검을 휴지통으로 보내도 된다.
  * 남길 점검의 휴지통에 있는 것도 「없음」으로 센다(사람이 먼저 보게).
@@ -373,6 +375,7 @@ export function leftBehind(rawFrom: ProjectView, into: ProjectView): LeftBehind 
     audios: from.audios.filter((a) => !audios.has(a.id)).length,
     records: records.length,
     trashed: known + Math.min(loose, Math.max(0, missing.length - waiting - known)) + records.filter((p) => inTrash(p.id)).length,
+    panos: rawFrom.panos?.pins.length ?? 0,
     unseen: (from.trash?.pins ?? []).filter((p) => p.newPhotos > 0 || p.changedAfter).length,
     tags: from.photos.filter((p) => photos.has(p.id) && p.tags.some((t) => isCurrentTag(t) && !photos.get(p.id)!.tags.includes(t))).length,
   };

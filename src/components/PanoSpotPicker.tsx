@@ -1,0 +1,113 @@
+/** 360 사진 한 장의 자리를 도면에서 고르기(2026-12-30) — 「사진 모으기」와 360 화면의 「다른 자리로 옮기기」가 같이 쓴다 */
+import { useEffect, useState } from 'preact/hooks';
+import type { PanoSpot } from '../lib/panoPin';
+import type { PlanImage } from './DashParts';
+import { PlanViewer } from './PlanViewer';
+import { useBackToClose } from './ui';
+import { clock } from './dashUtil';
+
+export interface Plans {
+  plans: Map<string, PlanImage | 'error'>;
+  load(id: string): Promise<void>;
+}
+/** 층마다 360 자리(목록 순서 그대로) */
+export function spotFloors(spots: readonly PanoSpot[]): { id: string; name: string; spots: PanoSpot[] }[] {
+  const m = new Map<string, { id: string; name: string; spots: PanoSpot[] }>();
+  for (const s of spots) {
+    const f = m.get(s.pin.sheetId) ?? { id: s.pin.sheetId, name: s.sheet?.name || '층 이름 모름', spots: [] };
+    f.spots.push(s);
+    m.set(s.pin.sheetId, f);
+  }
+  return [...m.values()];
+}
+
+export function PanoSpotPicker(props: {
+  title: string;
+  spots: PanoSpot[];
+  planFloors: ReadonlySet<string>;
+  plans: Plans;
+  image: string | null;
+  note?: string;
+  /** 먼저 골라 둘 자리 */
+  near: string | null;
+  extra?: { label: string; run(): void };
+  onPick(pinId: string): void;
+  onClose(): void;
+}) {
+  const { spots, plans } = props;
+  const floors = spotFloors(spots);
+  const [picked, setPicked] = useState(props.near);
+  const [floorId, setFloorId] = useState(spots.find((s) => s.pin.id === props.near)?.pin.sheetId ?? floors[0]?.id);
+  const floor = floors.find((f) => f.id === floorId) ?? floors[0];
+  const spot = spots.find((s) => s.pin.id === picked);
+  const plan = floor && props.planFloors.has(floor.id) ? plans.plans.get(floor.id) : undefined;
+  useBackToClose(true, props.onClose);
+  useEffect(() => {
+    if (floor && props.planFloors.has(floor.id)) void plans.load(floor.id);
+  }, [floor?.id]);
+  return (
+    <div class="cam-cover pano-picker" role="dialog" aria-modal="true" aria-label={props.title} data-testid="spot-picker">
+      <div class="topbar">
+        <button class="back" type="button" onClick={props.onClose}>
+          ‹ 뒤로
+        </button>
+        <span class="title">{props.title}</span>
+      </div>
+      <div class="cover-lead">
+        {/* 작은 그림이 늦게 떠도 칸을 미리 잡아 둔다 — 도면은 처음 크기에 한 번만 맞추므로, 칸이 줄면 아래 네모가 가려진다 */}
+        {props.image ? <img src={props.image} alt="자리를 고를 360 사진" /> : <span class="pano-pick-wait" />}
+        <span>
+          <strong>이 사진을 찍은 자리를 누르세요</strong>
+          {props.note && <span class="cap pano-note">{props.note}</span>}
+        </span>
+      </div>
+      <div class="tabs" role="tablist" aria-label="층">
+        {floors.map((f) => (
+          <button key={f.id} class="tab" role="tab" type="button" aria-selected={f.id === floor?.id} onClick={() => setFloorId(f.id)}>
+            {f.name}
+          </button>
+        ))}
+      </div>
+      {plan && plan !== 'error' ? (
+        <div class="plan-wrap">
+          <PlanViewer
+            key={floor.id}
+            label={`${floor.name} 도면`}
+            src={plan.src}
+            width={plan.width}
+            height={plan.height}
+            resetKey={floor.id}
+            pins={floor.spots.map((s) => ({ id: s.pin.id, number: s.pin.number, label: s.label, x: s.pin.x, y: s.pin.y, hasPhoto: true, kind: 'pano' as const }))}
+            selectedId={picked}
+            onPinTap={setPicked}
+          />
+        </div>
+      ) : (
+        <div class="cover-body">
+          {floor && props.planFloors.has(floor.id) && !plan ? (
+            <p class="empty">도면 불러오는 중…</p>
+          ) : (
+            <div class="dash-floor-pick">
+              {floor?.spots.map((s) => (
+                <button key={s.pin.id} class="btn btn-secondary" type="button" aria-pressed={s.pin.id === picked} onClick={() => setPicked(s.pin.id)}>
+                  <span>360 자리 {s.label}</span>
+                  <span class="cap num">{clock(s.pin.createdAt)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <div class="field-bottom pano-pick-foot">
+        {props.extra && (
+          <button class="btn btn-secondary" type="button" onClick={props.extra.run}>
+            {props.extra.label}
+          </button>
+        )}
+        <button class="btn btn-primary" type="button" disabled={!spot} onClick={() => spot && props.onPick(spot.pin.id)}>
+          {spot ? `「${spot.title}」로 하기` : '도면의 네모를 누르세요'}
+        </button>
+      </div>
+    </div>
+  );
+}

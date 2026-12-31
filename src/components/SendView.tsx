@@ -69,7 +69,7 @@ export function SendView({ data }: { data: ProjectData }) {
       <h1>PC로 보내기</h1>
       {summary && (
         <p class="lead num">
-          층 {summary.sheets} · 핀 {summary.pins}개 · 사진 {summary.photos}장 · 녹음 {summary.audios}개 · 약 {formatBytes(summary.bytes)}
+          층 {summary.sheets} · 핀 {summary.pins}개{summary.panos ? ` · 360 자리 ${summary.panos}곳` : ''} · 사진 {summary.photos}장 · 녹음 {summary.audios}개 · 약 {formatBytes(summary.bytes)}
         </p>
       )}
       <p style="margin:0 0 16px">
@@ -101,7 +101,7 @@ export function SendView({ data }: { data: ProjectData }) {
           <p class="small num" style="word-break:break-all">
             {made.fileName} · {formatBytes(made.blob.size)}
             <br />
-            핀 {made.counts.pins}개 · 사진 {made.counts.photos}장 · 녹음 {made.counts.audios}개
+            핀 {made.counts.pins}개{made.counts.panos ? ` · 360 자리 ${made.counts.panos}곳` : ''} · 사진 {made.counts.photos}장 · 녹음 {made.counts.audios}개
           </p>
           <div class="btn-row">
             {shareable && (

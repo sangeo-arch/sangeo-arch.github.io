@@ -191,3 +191,81 @@
 @media (max-width: 640px) {
   .dash-register, .dash-setup-link .btn { width: 100%; }
 }
+
+/* 360 사진: 사진 모으기 · 돌려 보고 자르기 (2026-12-30) */
+.dash-plan .pin.pano.selected { width: 40px; height: 40px; margin: -20px 0 0 -20px; background: var(--ink); font-size: 17px; box-shadow: 0 0 0 4px var(--brand-bright); }
+.pano-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 0; font-size: 16px; }
+.pano-legend span { display: inline-flex; align-items: center; gap: 8px; }
+.pano-legend i { width: 16px; height: 16px; background: var(--ink); border-radius: 4px; }
+.pano-legend i.dot { background: var(--brand); border-radius: 50%; }
+.pano-legend i.blank { box-sizing: border-box; background: #fff; border: 2px solid var(--ink); }
+.pano-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.pano-gather { max-width: 720px; }
+.pano-part { padding: 20px 0; border-top: 1px solid var(--line); }
+.pano-part h3 { font-size: 18px; margin: 0; }
+.pano-part > .cap { margin: 4px 0 12px; }
+.pano-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pano-strip.many { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); margin: 0 0 8px; }
+.pano-strip.many .thumb { aspect-ratio: 2 / 1; }
+.pano-rows { list-style: none; margin: 0; padding: 0; }
+.pano-rows li { border-bottom: 1px solid var(--line); }
+.pano-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 96px; padding: 12px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 17px; text-align: left; cursor: pointer; }
+.pano-row .thumb { flex: none; width: 144px; aspect-ratio: 2 / 1; cursor: inherit; }
+.pano-row .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; word-break: keep-all; }
+.pano-row .main strong { font-weight: 600; }
+.pano-row .go { flex: none; color: var(--brand); font-size: 16px; font-weight: 600; }
+.pano-row .thumb .cap, .pano-strip .thumb .cap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.pano-more { display: block; min-height: 48px; font-size: 17px; }
+.pano-more.pano-red { color: var(--danger); }
+/* 아직 누를 수 없는 단추는 눌리는 것처럼 보이지 않게 */
+.pano-gather .btn:disabled, .pano-view .btn:disabled, .pano-picker .btn:disabled { background: var(--paper-2); border-color: var(--line); color: var(--ink-2); }
+.pano-fix .btn { margin-top: 12px; }
+.pano-main { width: 100%; margin-top: 16px; }
+.pano-fix { margin: 0 0 12px; }
+.dash .pano-picker .topbar { padding-left: 20px; padding-right: 20px; }
+.pano-picker .cover-lead img, .pano-pick-wait { flex: none; width: 200px; height: 100px; border-radius: var(--r-btn); background: var(--paper-2); }
+.pano-note { display: block; margin-top: 4px; }
+.pano-pick-foot { max-width: 720px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.pano-picker .dash-floor-pick .btn[aria-pressed="true"] { border: 2px solid var(--brand); background: var(--paper-2); }
+.pano-two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.pano-main-side { min-width: 0; order: -1; }
+.pano-plan { min-width: 0; }
+.dash .pano-plan .dash-plan { min-height: 0; }
+.pano-plan .plan-hint { font-size: 16px; font-weight: 600; color: var(--brand); right: 8px; }
+.pano-stage { position: relative; aspect-ratio: 3 / 2; max-height: 72vh; width: 100%; background: #102d3a; border-radius: var(--r-btn); overflow: hidden; }
+.pano-pnlm { position: absolute; inset: 0; }
+.pano-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; color: #f8f7f2; }
+.empty-stage { display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; text-align: center; color: #f8f7f2; }
+.empty-stage p { margin: 0 0 12px; }
+.pano-frame { position: absolute; box-sizing: border-box; border: 3px solid #fff; box-shadow: 0 0 0 2000px rgba(16, 45, 58, 0.5); pointer-events: none; }
+.pano-frame i { position: absolute; width: 28px; height: 28px; border: 0 solid var(--brand-bright); }
+.pano-frame .tl { left: -6px; top: -6px; border-width: 8px 0 0 8px; }
+.pano-frame .tr { right: -6px; top: -6px; border-width: 8px 8px 0 0; }
+.pano-frame .bl { left: -6px; bottom: -6px; border-width: 0 0 8px 8px; }
+.pano-frame .br { right: -6px; bottom: -6px; border-width: 0 8px 8px 0; }
+.pano-do { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.pano-do p { margin: 0; flex: 1 1 220px; color: var(--ink-2); }
+.pano-used { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.pano-used h3 { font-size: 18px; margin: 0 0 12px; }
+.pano-used-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; }
+.pano-used-one { display: flex; flex-direction: column; gap: 2px; min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }
+.pano-used-one strong { margin-top: 6px; font-weight: 600; font-size: 16px; }
+.pano-used-one .link { align-self: flex-start; min-height: 44px; }
+.pano-used-one.hot .thumb { outline: 4px solid var(--brand-bright); outline-offset: -4px; }
+.pano-etc { display: flex; flex-wrap: wrap; gap: 0 24px; margin-top: 24px; padding-top: 8px; border-top: 1px solid var(--line); }
+.pano-etc .link { min-height: 48px; }
+@media (max-width: 600px) {
+  .pano-stage { aspect-ratio: 1 / 1; }
+  /* 자르는 칸 모서리를 가리지 않게 칸 아래에 옆으로 */
+  .pano-stage .zoom-ctl { flex-direction: row; bottom: 5px; }
+  .pano-do .btn { width: 100%; }
+  .pano-row .thumb { width: 104px; }
+  .pano-picker .cover-lead img, .pano-pick-wait { width: 128px; height: 64px; }
+  .pano-pick-foot { flex-direction: column-reverse; align-items: stretch; }
+  .pano-pick-foot .btn { flex: none; width: 100%; }
+}
+@media (min-width: 1000px) {
+  .pano-two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; align-items: start; }
+  .pano-two.noplan { grid-template-columns: minmax(0, 1fr); }
+  .pano-main-side { order: 0; }
+}

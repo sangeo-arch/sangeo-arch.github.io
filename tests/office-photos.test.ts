@@ -413,7 +413,7 @@ describe('점검 합치기', () => {
     const into = await getView(MAIN.id);
     expect(mergeSources(from)).toMatchObject([{ photos: 3, audios: 1, notUploaded: 0, sheet: { name: '옥탑층' } }]);
     expect(guessFloor(from.sheets[1], into)?.name).toBe('8층');
-    expect(leftBehind(from, into)).toEqual({ photos: 3, audios: 1, records: 1, trashed: 0, unseen: 0, tags: 0 });
+    expect(leftBehind(from, into)).toEqual({ photos: 3, audios: 1, records: 1, trashed: 0, unseen: 0, tags: 0, panos: 0 });
 
     const plan = planMerge(from, into, choose(into, true), Date.now());
     expect(plan).toMatchObject({ already: 0, inTrash: 0, notUploaded: 0, skipped: 0 });

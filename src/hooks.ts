@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { afterOurBack, onSheetMark } from './lib/backGuard';
 import { loadProjectData, onDbChange } from './lib/db';
+import { splitPanos } from './lib/panoPin';
 import type { ProjectData } from './lib/types';
 
 export interface Route {
@@ -63,7 +64,8 @@ export function useProjectData(projectId: string | undefined): { data: ProjectDa
       job.again = false;
       return loadProjectData(projectId).then((d) => {
         if (job.seq !== seq.current) return;
-        setData(d);
+        // 360 자리는 하자 핀과 섞이지 않게 여기서 가른다(lib/panoPin.ts)
+        setData(d && splitPanos(d));
         if (job.again) return run();
       });
     };

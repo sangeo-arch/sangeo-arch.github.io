@@ -13,6 +13,7 @@ import { api } from '../lib/sync/api';
 import { sha256Hex } from '../lib/sync/files';
 import { MAX_BYTES, type ProjectView } from '../shared/sync-model';
 import { FloorPicker, friendly, useLeaveGuard, type AnyFloor } from './DashParts';
+import { clock } from './dashUtil';
 import { BottomSheet, confirmDialog, runBusy, toast } from './ui';
 
 interface Preview {
@@ -20,7 +21,6 @@ interface Preview {
   url: string | null;
 }
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
 const day = (ms: number) => new Date(ms).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
 function bundleTitle(b: PhotoBundle, showDay: boolean): string {
   const a = b.photos[0].takenAt;

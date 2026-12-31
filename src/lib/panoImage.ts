@@ -1,0 +1,55 @@
+/** 브라우저에서 360 원본 다루기: 돌려 볼 그림 만들기, 보는 쪽 잘라 내기. 계산은 lib/panoView.ts */
+import { cutSize, flatten, needed, type Look } from './panoView';
+
+const canvasOf = (width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] => {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('그림을 펼칠 메모리가 모자라요. 다른 창을 닫고 다시 해 주세요.');
+  return [c, ctx];
+};
+const free = (c: HTMLCanvasElement) => void (c.width = c.height = 0);
+
+/** 돌려 볼 그림(가로 8192 까지). 원본 그대로 화면에 올리면 그래픽 메모리가 모자란 PC 가 있다 */
+export async function panoCanvas(blob: Blob, size: { width: number; height: number }, maxWidth = 8192): Promise<HTMLCanvasElement> {
+  const width = Math.min(maxWidth, size.width);
+  const height = Math.round(width / 2);
+  const bmp = await createImageBitmap(blob, { resizeWidth: width, resizeHeight: height, resizeQuality: 'high' });
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  c.getContext('2d')!.drawImage(bmp, 0, 0);
+  bmp.close();
+  return c;
+}
+
+/** 보는 쪽을 원본에서 잘라 보통 사진으로. aspect = 가로 ÷ 세로 */
+export async function cutPano(blob: Blob, look: Look, aspect: number): Promise<{ jpeg: Blob; thumb: Blob; width: number; height: number }> {
+  const bmp = await createImageBitmap(blob);
+  const pano = { width: bmp.width, height: bmp.height };
+  const out = cutSize(pano.width, look.hfov, aspect);
+  const box = needed(look, out, pano);
+  const [part, ctx] = canvasOf(box.width, box.height);
+  // 그림의 왼쪽 끝과 오른쪽 끝은 이어져 있다 → 끝을 넘는 칸은 두 번 나눠 그린다
+  for (const shift of [-pano.width, 0, pano.width]) {
+    const left = shift - box.x;
+    if (left < box.width && left + pano.width > 0) ctx.drawImage(bmp, left, -box.y);
+  }
+  bmp.close();
+  const data = flatten({ data: ctx.getImageData(0, 0, box.width, box.height).data, width: box.width, height: box.height }, box, look, out, pano);
+  free(part);
+  const [c, cx] = canvasOf(out.width, out.height);
+  cx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, out.width, out.height), 0, 0);
+  const jpeg = await toJpeg(c, 0.92);
+  const tw = Math.min(480, out.width);
+  const [t, tx] = canvasOf(tw, Math.round(tw / aspect));
+  tx.imageSmoothingQuality = 'high';
+  tx.drawImage(c, 0, 0, t.width, t.height);
+  const thumb = await toJpeg(t, 0.8);
+  free(c);
+  free(t);
+  return { jpeg, thumb, ...out };
+}
+
+const toJpeg = (c: HTMLCanvasElement, q: number) => new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('사진을 만들지 못했어요. 다시 눌러 주세요.'))), 'image/jpeg', q));

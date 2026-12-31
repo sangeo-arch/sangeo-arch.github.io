@@ -4,6 +4,7 @@
  */
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { isUnplaced, newFloorPin } from './floorPin';
+import { isPano } from './panoPin';
 import { nextPinNumber } from './numbering';
 import { defaultPlace } from './record';
 import type { AudioNote, ItemKind, Photo, Pin, PinPrior, Project, ProjectData, Sheet, Tombstone } from './types';
@@ -192,6 +193,7 @@ export async function deleteProject(id: string, opts: { ifUpdatedAt?: number } =
   return true;
 }
 
+/** 저장소에 있는 그대로. **360 자리도 pins 안에 있다** — 화면은 이것을 바로 쓰지 말고 useProjectData(hooks.ts)를 쓴다 */
 export async function loadProjectData(id: string): Promise<ProjectData | null> {
   const db = await getDb();
   const project = await db.get('projects', id);
@@ -212,6 +214,8 @@ export async function loadProjectData(id: string): Promise<ProjectData | null> {
 export interface ProjectSummary {
   sheets: number;
   pins: number;
+  /** 360 자리(하자 핀과 따로) */
+  panos: number;
   photos: number;
   audios: number;
   bytes: number;
@@ -229,8 +233,8 @@ export async function summarizeProject(id: string): Promise<ProjectSummary> {
     sheets.reduce((s, x) => s + x.blob.size, 0) +
     photos.reduce((s, x) => s + x.blob.size + x.thumb.size, 0) +
     audios.reduce((s, x) => s + x.blob.size, 0);
-  // 「층 사진」 묶음은 핀 수에 넣지 않는다
-  return { sheets: sheets.length, pins: pins.filter((k) => !isUnplaced({ id: k })).length, photos: photos.length, audios: audios.length, bytes };
+  // 「층 사진」 묶음과 360 자리는 핀 수에 넣지 않는다
+  return { sheets: sheets.length, pins: pins.filter((k) => !isUnplaced({ id: k }) && !isPano({ id: k })).length, panos: pins.filter((k) => isPano({ id: k })).length, photos: photos.length, audios: audios.length, bytes };
 }
 
 // ── 도면 ──────────────────────────────────────────────

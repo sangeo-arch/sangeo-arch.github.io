@@ -133,7 +133,7 @@ export async function renameFloor(project: WireProject, floors: readonly FloorRo
  * 사진을 옮기거나 지워 비었어도 「층 사진」 묶음이 남아 있으면 휴대폰이 앞으로도 그 묶음에 찍는다 → 빼면 안 된다.
  * 휴대폰에서 만든 층은 휴대폰에서 지운다(여기서 지운 기록을 남기면 빈 묶음 정리(dropEmptyFloor)가 살아 있는 층을 지워진 층으로 본다).
  */
-export const canRemoveFloor = (view: Pick<ProjectView, 'pins' | 'trash'>, id: string): boolean => isOfficeFloor(id) && ![...view.pins, ...(view.trash?.pins ?? [])].some((p) => p.sheetId === id);
+export const canRemoveFloor = (view: Pick<ProjectView, 'pins' | 'trash' | 'panos'>, id: string): boolean => isOfficeFloor(id) && ![...view.pins, ...(view.panos?.pins ?? []), ...(view.trash?.pins ?? [])].some((p) => p.sheetId === id);
 
 /**
  * 잘못 넣은 층 빼기(canRemoveFloor 인 층만).

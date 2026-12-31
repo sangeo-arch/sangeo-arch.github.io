@@ -39,9 +39,11 @@ export const hasContent = (g: PinGroup): boolean => g.photos.length > 0 || g.aud
 export const LOST_SHEET = 'lost-sheet';
 export function withLost(view: ProjectView): ProjectView {
   const known = new Set(view.sheets.map((s) => s.id));
-  if (view.pins.every((p) => known.has(p.sheetId))) return view;
+  const pano = view.panos?.pins ?? [];
+  if (view.pins.every((p) => known.has(p.sheetId)) && pano.every((p) => known.has(p.sheetId))) return view;
   const lost: ViewSheet = { id: LOST_SHEET, name: '층 정보 없는 사진', order: Math.max(-1, ...view.sheets.map((s) => s.order)) + 1, kind: 'noplan', uploaded: true };
-  return { ...view, sheets: [...view.sheets, lost], pins: view.pins.map((p) => (known.has(p.sheetId) ? p : { ...p, sheetId: LOST_SHEET })) };
+  const put = (p: WirePin) => (known.has(p.sheetId) ? p : { ...p, sheetId: LOST_SHEET });
+  return { ...view, sheets: [...view.sheets, lost], pins: view.pins.map(put), ...(view.panos ? { panos: { ...view.panos, pins: pano.map(put) } } : {}) };
 }
 
 // ── 층마다 핀·사진 묶기 ────────────────────────────────────
