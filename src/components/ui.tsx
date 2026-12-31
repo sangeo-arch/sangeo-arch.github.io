@@ -197,6 +197,66 @@ export function useBackToClose(active: boolean, close: () => void): void {
     return pushBackClose(() => closeRef.current());
   }, [active]);
 }
+/** 기기의 「움직임 줄이기」를 켰는가 */
+export const lessMotion = (): boolean => {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+};
+/** 지금 보이는 사진을 같은 크기의 멈춘 그림으로(sinkSheet 용) */
+function stillOf(img: HTMLImageElement): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.className = img.className;
+  const now = getComputedStyle(img);
+  for (const k of ['display', 'position', 'left', 'top', 'transform', 'transform-origin', 'flex', 'margin', 'border', 'border-radius', 'background-color', 'object-fit', 'opacity']) c.style.setProperty(k, now.getPropertyValue(k));
+  c.style.width = `${img.offsetWidth}px`;
+  c.style.height = `${img.offsetHeight}px`;
+  // 화면 밖의 사진은 자리만 남긴다(사진이 많은 창도 바로 닫히게)
+  const at = img.getBoundingClientRect();
+  if (!img.complete || !img.naturalWidth || at.bottom < 0 || at.top > innerHeight) return c;
+  const k = Math.min(1, Math.max(img.offsetWidth / img.naturalWidth, img.offsetHeight / img.naturalHeight));
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+/**
+ * 아래에서 올라온 창이 닫히면 겉모습만 아래로 내려보낸다(2026-12-31). 창은 그 순간 이미 닫혔다 —
+ * 저장·「뒤로」·다음 누름은 이 움직임을 기다리지 않는다. 겉모습에서는 이름표(id)·소리·입력 묶음을 떼어 진짜 창과 섞이지 않게 한다.
+ */
+function sinkSheet(panel: HTMLElement): void {
+  if (lessMotion()) return;
+  const ghost = panel.cloneNode(true) as HTMLElement;
+  ghost.className = 'sheet-ghost';
+  ghost.inert = true;
+  for (const a of ['role', 'aria-modal']) ghost.removeAttribute(a);
+  ghost.setAttribute('aria-hidden', 'true');
+  for (const el of ghost.querySelectorAll('audio, video')) {
+    el.removeAttribute('autoplay');
+    el.removeAttribute('src');
+    el.remove();
+  }
+  // 사진 주소는 창이 닫힐 때 이미 치워졌을 수 있다 → 다시 부르지 않고 보이던 그림을 그대로 옮겨 그린다
+  const shown = panel.querySelectorAll('img');
+  ghost.querySelectorAll('img').forEach((copy, i) => {
+    copy.removeAttribute('src');
+    copy.replaceWith(stillOf(shown[i]));
+  });
+  // 고르기 칸은 복사하면 처음 값으로 돌아간다
+  const picks = panel.querySelectorAll('select');
+  ghost.querySelectorAll('select').forEach((copy, i) => (copy.selectedIndex = picks[i].selectedIndex));
+  for (const el of [ghost, ...ghost.querySelectorAll('*')]) for (const a of ['id', 'name', 'for', 'data-testid']) el.removeAttribute(a);
+  // 사무실 창은 `.dash` 안에서만 걸리는 모양이 있다 → 같은 이름의 껍데기에 담는다(껍데기는 자리를 차지하지 않는다)
+  const box = document.createElement('div');
+  box.className = panel.closest('.dash') ? 'sheet-ghost-box dash' : 'sheet-ghost-box';
+  box.style.display = 'contents';
+  box.append(ghost);
+  document.body.append(box);
+  ghost.scrollTop = panel.scrollTop;
+  setTimeout(() => box.remove(), 220);
+}
 /** foot = 내용이 길어도 아래에 늘 보이는 단추 자리 */
 export function BottomSheet(props: { title: ComponentChildren; onClose(): void; children: ComponentChildren; closeLabel?: string; foot?: ComponentChildren }) {
   useEffect(() => {
@@ -207,10 +267,23 @@ export function BottomSheet(props: { title: ComponentChildren; onClose(): void; 
     return () => window.removeEventListener('keydown', onKey);
   }, [props.onClose]);
   useBackToClose(true, props.onClose);
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = panel.current;
+    // 닫자마자 다른 창을 열면 내려가던 겉모습은 바로 비킨다(같은 칸이 둘로 보이지 않게)
+    for (const g of document.querySelectorAll('.sheet-ghost-box')) g.remove();
+    return () => {
+      try {
+        if (el) sinkSheet(el);
+      } catch {
+        /* 겉모습일 뿐이다 — 안 되면 그냥 닫힌다 */
+      }
+    };
+  }, []);
   return (
     <>
       <div class="scrim" onClick={props.onClose} />
-      <section class="sheet-panel" role="dialog" aria-modal="true">
+      <section ref={panel} class="sheet-panel" role="dialog" aria-modal="true">
         <div class="inner">
           <div class="sheet-head">
             <h2>{props.title}</h2>

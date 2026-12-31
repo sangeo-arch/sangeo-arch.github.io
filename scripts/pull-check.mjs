@@ -167,7 +167,7 @@ await a.getByRole('button', { name: '그만두기' }).click();
 await registerHouse(a, { name: '받기 확인 빌딩', date: '2026-12-15', address: '서울특별시 중구 시험로 12' });
 const pid = await setupPid(a);
 await a.locator('h1', { hasText: '받기 확인 빌딩' }).waitFor();
-check('A: 아직 층이 없으면 「도면 파일 고르기」가 주 단추', (await a.locator('.btn-primary').allTextContents()).join() === '도면 파일 고르기', (await a.locator('.btn-primary').allTextContents()).join());
+check('A: 아직 층이 없으면 「도면 파일 고르기」가 주 단추', (await a.locator('#app .btn-primary').allTextContents()).join() === '도면 파일 고르기', (await a.locator('#app .btn-primary').allTextContents()).join());
 const planHashes = await putFiles(a, '[data-testid="office-sheet-input"]', [
   { name: '1층.png', type: 'image/png', w: 1400, h: 980, label: 'PLAN 1F' },
   { name: '2층.jpg', type: 'image/jpeg', w: 1200, h: 840, label: 'PLAN 2F' },

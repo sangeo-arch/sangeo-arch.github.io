@@ -15,6 +15,7 @@
   --r-btn: 8px;
   --r-card: 12px;
   --float: 0 4px 16px rgba(23, 53, 65, 0.10);
+  --press: rgba(0, 111, 149, 0.14); /* 누르는 순간 덧입히는 색(맨 아래 「만졌을 때」) */
   --font: "Noto Sans KR Variable", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
@@ -73,9 +74,7 @@ h3 { font-size: 17px; font-weight: 600; margin: 0; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 48px; padding: 0 20px; border-radius: var(--r-btn);
   font-size: 16px; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap;
-  transition: opacity 0.1s;
 }
-.btn:active { opacity: 0.85; }
 .btn-primary { background: var(--brand); color: var(--paper); border: 0; }
 .btn-secondary { background: transparent; color: var(--brand); border: 1px solid var(--brand); }
 .btn-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
@@ -176,12 +175,12 @@ label.field > span { display: block; font-size: 14px; font-weight: 600; margin-b
 
 /* ── 아래에서 올라오는 칸 ─────────── */
 .scrim { position: fixed; inset: 0; background: rgba(23, 53, 65, 0.32); z-index: 40; animation: fade 0.18s ease-out; }
-.sheet-panel {
+.sheet-panel, .sheet-ghost {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 41; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--paper); border-radius: var(--r-card) var(--r-card) 0 0; box-shadow: var(--float);
   padding: 8px 20px calc(24px + var(--safe-b)); animation: rise 0.18s ease-out;
 }
-.sheet-panel .inner { max-width: 680px; margin: 0 auto; }
+.sheet-panel .inner, .sheet-ghost .inner { max-width: 680px; margin: 0 auto; }
 .sheet-head { position: sticky; top: -8px; z-index: 1; display: flex; align-items: center; gap: 8px; background: var(--paper); padding: 8px 0; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .sheet-head h2 { margin: 0; flex: 1; font-size: 20px; color: var(--brand); }
 .dialog {
@@ -299,7 +298,7 @@ label.field > span, .group-label { font-size: 16px; }
 .cap { font-size: 16px; }
 .field-note { font-size: 16px; }
 /* 2026-12-19 60대 재검토: 보조 글·안내 글·날짜 줄도 16px 아래로 내리지 않는다(노안). 사진 위 번호표처럼 그림을 가리는 것만 15px. */
-.lead, .small, .field-error, .check-name-note, .row-btn .sub, .status, .box p, .notice, .update-bar, .interim, .pin-card .files, .kv, .check, .record-more summary, .sheet-ph { font-size: 16px; }
+.lead, .small, .field-error, .check-name-note, .row-btn .sub, .status, .box p, .notice, .update-bar, .interim, .pin-card .files, .kv, .check, .record-more summary, .sheet-ph, .plan-hint { font-size: 16px; }
 .tab { font-size: 16px; }
 .tab .count { font-size: 15px; }
 .zoom-ctl button.fit { font-size: 16px; }
@@ -549,4 +548,37 @@ label.field > span, .group-label { font-size: 16px; }
   .class-pick.big .class-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .class-pick.big .class-grid .chip { min-height: 60px; font-size: 17px; }
   .toast { left: 32%; bottom: 24px; max-width: 48vw; }
+}
+
+/* ── 만졌을 때(2026-12-31) — docs/디자인-규칙.md 4절 ──
+   누르는 순간(뗄 때가 아님) 색이 덧입혀진다. 바탕이 무엇이든 되도록 배경색 대신 안쪽 그늘로 칠한다(그림자 장식이 아니다).
+   단추를 새로 만들면 따로 적지 않아도 이 줄이 걸린다.
+   `:where` 는 아래 줄(집 줄·글자 단추·셔터)이 이기게 하려는 것 — `:is` 로 바꾸면 그 줄들이 안 먹는다 */
+:where(button, a[href], summary):active:not(:disabled) { box-shadow: inset 0 0 0 100vmax var(--press); }
+:where(label:has(input[type="checkbox"], input[type="radio"])):active { box-shadow: inset 0 0 0 100vmax var(--press); }
+/* 글자가 가장자리에 붙은 줄·글자 단추는 좌우로 조금 더 */
+.row-btn:active:not(:disabled) { box-shadow: inset 0 0 0 100vmax var(--press), -12px 0 0 var(--press), 12px 0 0 var(--press); }
+.link:active:not(:disabled), .cam-link:active:not(:disabled) { box-shadow: inset 0 0 0 100vmax var(--press), -8px 0 0 var(--press), 8px 0 0 var(--press); }
+/* 채운 것은 더 짙게, 어두운 화면(카메라·사진 크게 보기)은 밝게, 붉은 것은 붉게 */
+.btn-primary, .tab[aria-selected="true"], .chip[aria-pressed="true"], .dash-seg button[aria-pressed="true"], .dash-floors button[aria-pressed="true"], .pin-card .badge { --press: rgba(23, 53, 65, 0.35); }
+.cam, .viewer { --press: rgba(248, 247, 242, 0.28); }
+.cam-cover, .cam-fail { --press: rgba(0, 111, 149, 0.14); }
+.cam-chip[aria-pressed="true"], .cam-torch[aria-pressed="true"], .cam-pin-end { --press: rgba(23, 53, 65, 0.35); }
+.btn-danger, .link.danger { --press: rgba(154, 58, 46, 0.14); }
+/* 사진·도면 그림은 덧입힌 색을 가리므로 그림을 흐리게 */
+:is(.thumb, .setup-plan, .cam-last):active img { opacity: 0.6; }
+/* 셔터는 가운데 동그라미가 작아지는 것이 표시다 */
+.cam-shutter:active:not(:disabled) { box-shadow: none; }
+
+/* 아래에서 올라온 창이 닫히면 겉모습만 아래로 내려간다(`ui.tsx` sinkSheet). 창은 이미 닫혔으니 아무것도 막지 않는다.
+   바로 이어 뜬 다른 창(40·41)보다 뒤에 */
+.sheet-ghost { z-index: 39; pointer-events: none; animation: sink 0.2s ease-in forwards; }
+/* 흐리게 하지 않는다 — 비치면 뒤 글자와 겹쳐 보인다 */
+@keyframes sink { to { transform: translateY(100%); } }
+
+/* 기기에서 「움직임 줄이기」를 켠 분: 밀려 나오지 않고 조용히 나타난다 */
+@media (prefers-reduced-motion: reduce) {
+  .sheet-panel { animation-name: fade; }
+  .sheet-ghost { display: none; }
+  .cam-shutter span, .progress > div { transition: none; }
 }

@@ -17,7 +17,7 @@ import { PartChips } from './PartChips';
 import { go, useDebouncedSave } from '../hooks';
 import { PhotoViewer, type ViewerItem } from './PhotoViewer';
 import { PlanViewer } from './PlanViewer';
-import { Logo, confirmDialog, errorText, runBusy, toast } from './ui';
+import { Logo, confirmDialog, errorText, lessMotion, runBusy, toast } from './ui';
 
 export function OfficeView(props: { data: ProjectData; sheetParam: string | null }) {
   const { data } = props;
@@ -41,7 +41,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
 
   useEffect(() => {
     if (!selected) return;
-    document.getElementById(`pin-${selected}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    document.getElementById(`pin-${selected}`)?.scrollIntoView({ behavior: lessMotion() ? 'auto' : 'smooth', block: 'nearest' });
   }, [selected]);
 
   const download = async (kind: 'all' | 'photos' | 'plans' | 'hwpx' | 'docx' | 'csv') => {

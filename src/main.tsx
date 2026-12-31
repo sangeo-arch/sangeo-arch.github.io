@@ -66,4 +66,7 @@ async function keepUsedFonts() {
   }
 }
 
+// 아이폰은 손가락 누름을 듣는 곳이 하나라도 있어야 누르는 순간 표시(:active)를 보여 준다
+document.addEventListener('touchstart', () => {}, { passive: true });
+
 render(<Root />, document.getElementById('app')!);

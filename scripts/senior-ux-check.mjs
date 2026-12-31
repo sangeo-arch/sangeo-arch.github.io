@@ -291,6 +291,11 @@ if (ONLY !== 'office') {
     await pg.getByTestId('capture-start').waitFor();
     await measure(pg, '현장-층화면');
   });
+  await safe('핀 놓을 자리 누르기', async () => {
+    await pg.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
+    await pg.waitForTimeout(300);
+    await measure(pg, '현장-핀놓을자리');
+  });
   await safe('지난번 지적(받은 점검)', async () => {
     await open(pg, '#/');
     await pg.getByTestId('project-row').filter({ hasText: '한빛빌딩 정기점검' }).click();
