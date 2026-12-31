@@ -197,7 +197,8 @@ export function useBackToClose(active: boolean, close: () => void): void {
     return pushBackClose(() => closeRef.current());
   }, [active]);
 }
-export function BottomSheet(props: { title: ComponentChildren; onClose(): void; children: ComponentChildren; closeLabel?: string }) {
+/** foot = 내용이 길어도 아래에 늘 보이는 단추 자리 */
+export function BottomSheet(props: { title: ComponentChildren; onClose(): void; children: ComponentChildren; closeLabel?: string; foot?: ComponentChildren }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') props.onClose();
@@ -218,6 +219,7 @@ export function BottomSheet(props: { title: ComponentChildren; onClose(): void; 
             </button>
           </div>
           {props.children}
+          {props.foot && <div class="sheet-foot">{props.foot}</div>}
         </div>
       </section>
     </>

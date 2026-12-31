@@ -179,7 +179,7 @@ async function office(who, pid, width = 1360, height = 900) {
   await pg.goto(`${APP}#/d/${pid}`);
   await login(pg);
   await pg.goto(`${APP}#/d/${pid}`);
-  await pg.getByTestId('floor-list').waitFor();
+  await pg.getByTestId('floor-list').waitFor({ state: 'attached' });
   return pg;
 }
 
@@ -300,7 +300,7 @@ async function phoneThenGather() {
   await o.getByTestId('floor-list').getByRole('button', { name: /4층/ }).click();
   await o.locator('.dash-plan .pin.pano').first().waitFor();
   check('도면에 네모 넷·동그라미 둘', (await o.locator('.dash-plan .pin.pano').count()) === 4 && (await o.locator('.dash-plan .pin:not(.pano)').count()) === 2);
-  check('사진 수에 360 자리가 안 섞임', /사진 2\/2/.test(await o.locator('.dash-sub').first().textContent()));
+  check('사진 수에 360 자리가 안 섞임', /사진 2장 모두 올라옴/.test(await o.locator('.dash-sub').first().textContent()));
   await sleep(300);
   await o.screenshot({ path: resolve(out, '4-사무실-층별로.png') });
 
@@ -309,6 +309,7 @@ async function phoneThenGather() {
   const at = [...pressed.map((t) => t + lag), pressed.at(-1) + 9000];
   const pics = ['base_1.jpg', 'base_2.jpg', 'base_5.jpg', 'big.jpg', 'base_3.jpg', 'base_6.jpg', 'base_4.jpg'];
   const files = pics.map((n, i) => ({ name: camName(at[i], i + 1), mimeType: 'image/jpeg', buffer: mark(fx(n), i + 1) }));
+  await o.getByTestId('add-photos').click();
   await o.getByTestId('gather').click();
   await o.getByTestId('pano-import').waitFor();
   await o.screenshot({ path: resolve(out, '5-사진모으기-처음.png') });
@@ -364,7 +365,7 @@ async function phoneThenGather() {
   // 남은 것이 있으면 그만둘지 여쭌다
   if (await o.getByText('사진 모으기를 그만둘까요?').isVisible().catch(() => false)) await o.getByRole('button', { name: '그만두기' }).last().click();
   await o.getByTestId('floor-list').waitFor();
-  check('보고서 사진 수는 그대로 2장, 360 은 따로', /사진 2\/2 · 360 사진 6$/.test((await o.locator('.dash-sub').first().textContent()).trim()), await o.locator('.dash-sub').first().textContent());
+  check('보고서 사진 수는 그대로 2장, 360 은 따로', /사진 2장 모두 올라옴 · 360 사진 6장$/.test((await o.locator('.dash-sub').first().textContent()).trim()), await o.locator('.dash-sub').first().textContent());
 
   // 사무실이 사진을 넣은 자리는 휴대폰에서 지울 수 없다(휴대폰에는 그 사진이 없어 모르고 지운다)
   await p.getByTestId('project-row').filter({ hasText: '한빛빌딩' }).getByRole('button').first().click();
@@ -549,6 +550,7 @@ async function clockOff() {
   await o.goto(`${APP}#/d/${PID2}`);
   await login(o);
   await o.goto(`${APP}#/d/${PID2}`);
+  await o.getByTestId('add-photos').click();
   await o.getByTestId('gather').click();
   await o.getByTestId('pano-input').setInputFiles(late);
   check('시계가 다른 것 같다고 알리고, 그때는 그 단추 하나만', (await seen(o.getByTestId('clock-fix'))) && (await o.locator('.pano-gather .btn-primary').count()) === 1 && (await o.getByTestId('pano-run').count()) === 0);
@@ -593,6 +595,7 @@ async function clockOff() {
 async function narrow() {
   const { PID, spots } = await filled('한빛빌딩 신관', [[1, 'base_2.jpg']]);
   const n = await office('375', PID, 375, 740);
+  await n.getByTestId('add-photos').click();
   await n.getByTestId('gather').click();
   await n.getByTestId('pano-input').setInputFiles([[spots[4].createdAt + 60_000, 'base_4.jpg'], [spots[0].createdAt + 5000, 'base_1.jpg']].map(([t, f], i) => ({ name: camName(t, i + 1), mimeType: 'image/jpeg', buffer: mark(fx(f), 55 + i) })));
   await n.getByTestId('pano-count').waitFor();
@@ -601,7 +604,7 @@ async function narrow() {
   await n.screenshot({ path: resolve(out, '12-사진모으기-375.png'), fullPage: true });
   await n.getByRole('button', { name: '‹ 층별로 보기' }).click();
   if (await seen(n.getByText('사진 모으기를 그만둘까요?'), 1500)) await n.getByRole('button', { name: '그만두기' }).last().click();
-  await n.getByTestId('floor-list').getByRole('button', { name: /4층/ }).click();
+  await n.getByTestId('floor-list-select').selectOption({ index: await n.getByTestId('floor-list-select').locator('option').evaluateAll((x) => x.findIndex((e) => /4층/.test(e.textContent))) });
   await tapSquare(n.getByTestId('floor-plan'), '2');
   await n.locator('[data-testid="pano-stage"][data-ready="true"]').waitFor({ timeout: 30000 });
   await sleep(500);

@@ -38,6 +38,8 @@ export function ClassPicker(props: { pin: Pin; big?: boolean }) {
 
   const c = classOf(val);
   const [choosing, setChoosing] = useState(false);
+  // 기록 창에서는 고른 것만 한 줄로 보이고 「고치기」로 편다(칸 10여 개가 위치 이름·메모를 밀어내지 않게, 2026-12-31). 막 고른 분류는 편 채로
+  const [open, setOpen] = useState(!!props.big);
   if (!c || choosing)
     return (
       <div class={`class-pick${props.big ? ' big' : ''}`} role="group" aria-label="분류">
@@ -51,6 +53,7 @@ export function ClassPicker(props: { pin: Pin; big?: boolean }) {
               aria-pressed={c?.name === f.name}
               onClick={() => {
                 setChoosing(false);
+                setOpen(true);
                 if (c?.name !== f.name) change((p) => (classOf(p)?.name === f.name ? p : pickClass(p, f.name)));
               }}
             >
@@ -74,12 +77,32 @@ export function ClassPicker(props: { pin: Pin; big?: boolean }) {
     );
 
   const count = Number(measureValue(val, COUNT)) || 0;
+  if (!open) {
+    const picked = [
+      ...(val.parts ?? []).filter((w) => c.details.includes(w)),
+      ...(c.choices ?? []).map((ch) => measureValue(val, ch.name)),
+      c.count && count ? `${count}개` : '',
+    ].filter(Boolean);
+    return (
+      <div class="class-pick" role="group" aria-label="분류">
+        <div class="class-head">
+          <span>
+            <strong>{c.name}</strong>
+            {picked.length > 0 && <span class="class-picked">{picked.join(' · ')}</span>}
+          </span>
+          <button class="btn btn-secondary btn-sm" type="button" data-testid="class-edit" onClick={() => setOpen(true)}>
+            고치기
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div class={`class-pick${props.big ? ' big' : ''}`} role="group" aria-label="분류">
       <div class="class-head">
         <strong>{c.name}</strong>
         <button class="btn btn-secondary btn-sm" type="button" onClick={() => setChoosing(true)}>
-          바꾸기
+          다른 분류로
         </button>
       </div>
       {c.details.length > 0 && (

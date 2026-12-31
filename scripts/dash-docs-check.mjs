@@ -263,7 +263,7 @@ check('새로 고쳐도 11개 중 2개 받음(서버 저장)', (await pc.getByTe
 console.log('① PC — 서류·사진 올리기');
 const pdf = makePdf(['SEPTIC RECEIPT 1', 'SEPTIC RECEIPT 2', 'SEPTIC RECEIPT 3']);
 const jpg = await drawJpeg(pc, 'WATER TANK');
-await pc.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
+await pc.getByRole('tab', { name: '건물 정보·서류' }).click();
 let chooser = pc.waitForEvent('filechooser');
 await pc.getByTestId('doc-upload').click();
 await (await chooser).setFiles([
@@ -296,6 +296,7 @@ check('실패한 뒤 「올리는 중」 창이 다시 뜨거나 남지 않음',
 await pc.unroute(`${FAKE}/files/**`);
 await pc.getByRole('button', { name: '다시 올리기' }).click();
 await pc.getByText(/자료 2개를 올렸어요/).waitFor({ timeout: 30000 });
+check('올리면 「사진에 항목 붙이기」로 옮겨 감', (await pc.getByRole('tab', { name: '사진에 항목 붙이기' }).getAttribute('aria-selected')) === 'true');
 check('올린 뒤 새 쪽 3장이 골라져 「항목 붙이기」 줄이 뜸', await seen(pc.locator('.bottombar .hint', { hasText: '3장 골랐어요' }), 5000));
 const docs = pc.getByTestId('dash-doc');
 check('「사무실에서 올린 자료」에 2개', (await docs.count()) === 2);
@@ -323,6 +324,7 @@ const pdfSaved = resolve(out, 'downloads', d1.suggestedFilename());
 await d1.saveAs(pdfSaved);
 check('원본 PDF 받기: 이름·바이트 같음', d1.suggestedFilename() === '정화조_청소_영수증.pdf' && readFileSync(pdfSaved).equals(pdf), d1.suggestedFilename());
 // 같은 파일을 또 고르면 알림
+await pc.getByRole('tab', { name: '건물 정보·서류' }).click();
 chooser = pc.waitForEvent('filechooser');
 await pc.getByTestId('doc-upload').click();
 await (await chooser).setFiles([{ name: '정화조_청소_영수증.pdf', mimeType: 'application/pdf', buffer: pdf }]);
@@ -428,6 +430,10 @@ await pc.getByTestId('trash-doc').getByRole('button', { name: '되살리기' }).
 await pc.getByText('되살렸어요.').waitFor();
 check('되살리면 다시 2개', await until(async () => (await pc.getByTestId('dash-doc').count()) === 2, 8000));
 
+await pc.getByRole('tab', { name: '건물 정보·서류' }).click();
+await pc.getByTestId('docs-open').click();
+check('「건물 정보·서류」 탭의 「올린 자료 2개 보기」 → 그 자료로', (await seen(pc.getByTestId('dash-doc').first(), 5000)) && (await pc.getByRole('tab', { name: '사진에 항목 붙이기' }).getAttribute('aria-selected')) === 'true');
+
 console.log('사무실 화면 375px(휴대폰)');
 await pc.setViewportSize({ width: 375, height: 812 });
 await settle(pc);
@@ -440,7 +446,7 @@ let lp = await layoutProblems(pc, '.dash');
 check('375px: 점검 화면이 옆으로 안 넘침', lp.over <= 0 && lp.wide.length === 0, JSON.stringify(lp));
 check('375px: 13px 미만 글자 없음', lp.small.length === 0, JSON.stringify(lp.small));
 await pc.screenshot({ path: resolve(out, '7-mobile.png'), fullPage: true });
-await pc.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
+await pc.getByRole('tab', { name: '건물 정보·서류' }).click();
 chooser = pc.waitForEvent('filechooser');
 await pc.getByTestId('doc-upload').click();
 await (await chooser).setFiles([{ name: '승강기_합격증.pdf', mimeType: 'application/pdf', buffer: makePdf(['ELEVATOR OK']) }]);
@@ -449,8 +455,6 @@ lp = await layoutProblems(pc, '.sheet-panel');
 check('375px: 올리기 창이 옆으로 안 넘침·13px 미만 없음', lp.over <= 0 && lp.wide.length === 0 && lp.small.length === 0, JSON.stringify(lp));
 await pc.screenshot({ path: resolve(out, '8-mobile-upload.png') });
 await pc.getByRole('dialog').getByRole('button', { name: '그만두기' }).click();
-await pc.getByRole('tab', { name: '건물 정보·서류' }).click();
-await pc.getByTestId('prior-panel').locator('summary').click();
 await pc.getByTestId('prior-edit').click();
 lp = await layoutProblems(pc, '.sheet-panel');
 check('375px: 지난번 지적 고치기 창이 옆으로 안 넘침·13px 미만 없음', lp.over <= 0 && lp.wide.length === 0 && lp.small.length === 0, JSON.stringify(lp));

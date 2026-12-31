@@ -198,7 +198,7 @@ await a.locator('[data-testid="dash-row"]').first().waitFor();
 const names = await a.locator('[data-testid="dash-row"] .name').allTextContents();
 check('휴대폰에서 올린 점검이 목록에 보임(점검일 최근 순)', names.join('|') === '푸른마을 아파트|한빛빌딩|한빛빌딩 별관', names.join(' | '));
 const row1 = await a.locator('[data-testid="dash-row"]', { hasText: '한빛빌딩' }).first().textContent();
-check('줄마다 건물 이름·점검일·「사진 6/6」', /2026\.12\.01/.test(row1) && /사진 6\/6/.test(row1), row1);
+check('줄마다 건물 이름·점검일·「사진 6장」(모두 올라왔으면 「중」 없이)', /2026\.12\.01/.test(row1) && /사진 6장 ·/.test(row1) && !/올라옴/.test(row1), row1);
 await a.getByLabel('건물 이름·주소로 찾기').fill('한빛');
 await sleep(200);
 check('「건물 이름·주소로 찾기」', (await a.locator('[data-testid="dash-row"]').count()) === 2);
@@ -234,6 +234,7 @@ check('사진 아래에 항목 이름이 보임', tagCount === 4, `${tagCount}�
 // 옥상 사진 → 3.1.2 옥상의조경, 기계실 벽 두 번째 사진 → 3.2.2
 await tiles.nth(5).click();
 await a.getByRole('button', { name: '항목 붙이기' }).click();
+check('방금 쓴 항목은 맨 위 「이 점검에서 쓴 항목」에', (await a.getByTestId('used-items').getByRole('button').allTextContents()).map((t) => t.trim()).join() === '3.2.2 배수성능');
 await a.getByRole('button', { name: '3.1.2 옥상의조경' }).click();
 await a.getByText('사진 1장에 「3.1.2 옥상의조경」을 붙였어요.').waitFor();
 // 항목 없는 사진만
@@ -251,11 +252,41 @@ check('항목 이름을 누르면 「이 항목 빼기」', (await a.locator('[d
 await a.locator('[data-testid="dash-photo"]').first().getByRole('button', { name: '크게 보기' }).click();
 await a.locator('.viewer img').waitFor();
 const bigOk = await a.locator('.viewer img').evaluate((e) => e.complete && e.naturalWidth === 1600);
+// 다음 사진이 뜨기 전에 「이전 사진」 → 앞 사진이 다시 떠야 한다(버린 그림 주소를 써서 「열 수 없는 사진」이 뜨던 것, 2026-12-31 검토)
+let slow = true;
+await a.route('**/*', async (route) => {
+  if (slow && route.request().resourceType() === 'fetch' && route.request().method() === 'GET') await new Promise((f) => setTimeout(f, 600));
+  await route.continue().catch(() => {});
+});
+for (let i = 0; i < 3; i += 1) {
+  await a.getByRole('button', { name: '다음 사진' }).click();
+  await sleep(120);
+  await a.getByRole('button', { name: '이전 사진' }).click();
+  await sleep(120);
+}
+slow = false;
+await a.unroute('**/*');
+await a.locator('.viewer img').waitFor();
+await sleep(900);
+check('「다음」→ 뜨기 전에 「이전」을 거듭 눌러도 앞 사진이 제대로 보임', await a.locator('.viewer').evaluate((e) => { const i = e.querySelector('img'); return !!i && i.complete && i.naturalWidth === 1600 && !/열 수 없는|받지 못했어요/.test(e.textContent); }), await a.locator('.viewer').textContent());
 const [d1] = await Promise.all([a.waitForEvent('download'), a.getByRole('button', { name: '이 사진 받기' }).click()]);
 const big = resolve(out, 'downloads', d1.suggestedFilename());
 await d1.saveAs(big);
 check('「크게 보기」 원본 + 이 사진 받기', bigOk && d1.suggestedFilename() === '지하1층_핀1_집수정_1.jpg' && sha(readFileSync(big)) === sha(imgs.photos[0]), d1.suggestedFilename());
 await a.getByRole('button', { name: '닫기' }).click();
+
+// 고른 뒤 다른 층만 보면 — 안 보이는 사진에도 붙거나 지워진다는 것을 알린다
+await a.locator('[data-testid="dash-photo"] .thumb').first().click();
+await a.getByTestId('tag-floors').getByRole('button', { name: /^옥상/ }).click();
+check('안 보이는 사진을 골라 둔 것이 있으면 아래 줄에 알림', await seen(a.getByText('사진 1장 골랐어요 (안 보이는 1장 포함)')));
+await a.getByRole('button', { name: '항목 붙이기' }).click();
+check('항목 고르기 창에도 알림', /1장은 지금 화면에 안 보여요/.test(await a.getByTestId('hidden-picked').textContent()));
+await a.getByRole('dialog').getByRole('button', { name: '그만두기' }).click();
+await a.getByTestId('trash-selected').click();
+check('지우기 확인 창에도 알림', /안 보이는 사진 1장도 함께 지워요/.test(await a.getByRole('alertdialog').textContent()));
+await a.getByRole('alertdialog').getByRole('button', { name: '그대로 두기' }).click();
+await a.getByRole('button', { name: '고르기 취소' }).last().click();
+await a.getByTestId('tag-floors').getByRole('button', { name: /^모든 층/ }).click();
 
 console.log('P4 녹음 듣기');
 await a.getByRole('button', { name: /녹음 1 듣기/ }).click();

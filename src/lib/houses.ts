@@ -35,3 +35,19 @@ export function searchHouses<H extends Pick<House, 'name' | 'address'>>(list: re
   const k = norm(q);
   return k ? list.filter((h) => norm(`${h.name} ${h.address}`).includes(k)) : [...list];
 }
+
+const SHORT: [RegExp, string][] = [
+  [/^서울특별시/, '서울'],
+  [/^(부산|대구|인천|광주|대전|울산)광역시/, '$1'],
+  [/^세종특별자치시/, '세종'],
+  [/^(경기|제주|강원)(특별자치)?도/, '$1'],
+];
+/** 휴대폰 한 줄에 들어가게 시·도 이름만 줄인다(「서울특별시 중구 …」 → 「서울 중구 …」) */
+export function shortAddress(address: string): string {
+  const a = address.trim();
+  for (const [re, to] of SHORT) if (re.test(a)) return a.replace(re, to);
+  return a;
+}
+
+/** 오늘 찍던 집을 맨 위로(나머지 차례는 그대로) */
+export const resumeFirst = <H>(list: readonly H[], working: (h: H) => boolean): H[] => [...list.filter(working), ...list.filter((h) => !working(h))];

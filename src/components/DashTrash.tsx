@@ -95,6 +95,15 @@ export async function trashPhoto(pid: string, photo: ViewPhoto, label: string): 
   return !!done;
 }
 
+/** 고른 사진 여러 장을 한 번에 휴지통으로. 많이 지우다 끊기면 앞부분만 갔을 수 있어, 지우기를 시작했으면 화면을 다시 읽게 true */
+export async function trashPhotos(pid: string, ids: readonly string[], more = ''): Promise<boolean> {
+  const ok = await confirmDialog({ title: `고른 사진 ${ids.length}장을 지울까요?`, message: `${more}${KEEP}`, confirmLabel: '휴지통으로', danger: true });
+  if (!ok) return false;
+  const done = await runBusy('지우는 중', async () => (await sendHides(pid, ids.map((id) => ({ kind: 'photo' as const, id, hidden: true })), officeClient), true));
+  if (done) toast(`사진 ${ids.length}장을 휴지통으로 옮겼어요. 화면 아래 「휴지통」에서 되살릴 수 있어요.`);
+  return true;
+}
+
 /** 사무실에서 올린 자료 하나를 휴지통으로 */
 export async function trashDoc(pid: string, doc: ViewDoc): Promise<boolean> {
   const ok = await confirmDialog({ title: `「${doc.title}」 자료를 지울까요?`, message: `쪽 ${doc.pages.length}개와 붙인 항목도 함께 휴지통으로 가요. 휴지통에서 언제든 되살릴 수 있어요.`, confirmLabel: '휴지통으로', danger: true });
@@ -104,19 +113,18 @@ export async function trashDoc(pid: string, doc: ViewDoc): Promise<boolean> {
   return !!done;
 }
 
-/** 층 사진을 한꺼번에 지운 것은 한 줄로(서버가 같은 시각을 적는다). 한 장씩 지운 사진은 한 줄씩 */
-function photoRows<T extends { id: string; pinId: string; hiddenAt: number }>(photos: readonly T[], pinOf: ReadonlyMap<string, WirePin>): T[][] {
+/** 한꺼번에 지운 사진은 한 줄로(서버가 같은 시각을 적는다) — 한 번에 지웠으면 한 번에 되살린다. 한 장씩 지운 사진은 한 줄씩 */
+function photoRows<T extends { id: string; hiddenAt: number }>(photos: readonly T[]): T[][] {
   const rows = new Map<string, T[]>();
   for (const p of photos) {
-    const pin = pinOf.get(p.pinId);
-    const key = pin && isUnplaced(pin) ? `${p.pinId}@${p.hiddenAt}` : p.id;
+    const key = String(p.hiddenAt);
     rows.set(key, [...(rows.get(key) ?? []), p]);
   }
   return [...rows.values()];
 }
 
-/** 점검 화면 맨 아래: 휴지통(이 점검 안) + 이 점검 지우기 */
-export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName: Map<string, string>; onChanged(): void }) {
+/** 점검 화면 맨 아래: 휴지통(이 점검 안) + 이 점검 지우기(whole = 「건물 정보·서류」 탭에서만. 사진을 보다 잘못 누르지 않게) */
+export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName: Map<string, string>; whole: boolean; onChanged(): void }) {
   const { pid, view } = props;
   const pins = view.trash?.pins ?? [];
   const photos = view.trash?.photos ?? [];
@@ -145,11 +153,13 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
     go(listPath());
   };
 
+  const any = pins.length > 0 || photos.length > 0 || docs.length > 0;
+  if (!any && !props.whole) return null;
   return (
-    <section class="dash-trash" aria-labelledby="trash-h">
-      {(pins.length > 0 || photos.length > 0 || docs.length > 0) && (
+    <section class="dash-trash" aria-label="휴지통">
+      {any && (
         <>
-          <h2 id="trash-h">휴지통</h2>
+          <h2>휴지통</h2>
           <p class="small muted">지운 기록·사진·자료예요. 언제든 되살릴 수 있어요.</p>
           <ul class="list">
             {pins.map((p) => (
@@ -169,13 +179,14 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
                 </button>
               </li>
             ))}
-            {photoRows(photos, pinOf).map((list) => {
+            {photoRows(photos).map((list) => {
               const p = list[0];
               const pin = pinOf.get(p.pinId);
+              const more = new Set(list.map((x) => x.pinId)).size - 1;
               return (
                 <li key={p.id} class="dash-trash-row" data-testid="trash-photos">
                   <span>
-                    사진{list.length > 1 ? ` ${list.length}장` : ''} · {pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${recordName(pin)}` : ''}
+                    사진{list.length > 1 ? ` ${list.length}장` : ''} · {pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${recordName(pin)}` : ''}{more > 0 && ` 외 ${more}곳`}
                     <span class="cap"> · {formatDateTime(p.hiddenAt)} 지움</span>
                   </span>
                   <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore('photo', ...list.map((x) => x.id))}>
@@ -198,9 +209,11 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
           </ul>
         </>
       )}
-      <button class="btn btn-danger" type="button" style="margin-top:32px" onClick={trashProject}>
-        이 점검 지우기
-      </button>
+      {props.whole && (
+        <button class="btn btn-danger" type="button" style="margin-top:32px" onClick={trashProject}>
+          이 점검 지우기
+        </button>
+      )}
     </section>
   );
 }

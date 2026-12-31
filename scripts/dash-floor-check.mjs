@@ -365,6 +365,19 @@ let v = await viewOf(MAIN);
 const sheetOf = (view, pid) => view.pins.find((p) => p.id === view.photos.find((x) => x.id === pid)?.pinId)?.sheetId;
 check('서버에도 옮겨짐, 사진 수는 그대로, 핀은 그대로', sheetOf(v, PH[5]) === S.b3 && sheetOf(v, PH[6]) === S.b3 && v.photos.length === 9 && v.pins.some((p) => p.id === P.f8b && p.sheetId === S.f8));
 check('층 목록의 장수도 바뀜', /지하3층2장/.test(await floorBtn('지하3층').textContent()), await floorBtn('지하3층').textContent());
+// 옮긴 사진을 지워도 「없어요. 다시 골라 옮겨 주세요」로 세지 않는다(2026-12-31 검토). 한 번에 지운 것은 한 줄로 되살린다
+await floorBtn('지하3층').click();
+await a.locator('[data-testid="dash-photo"], [data-testid="photo-group"]').first().waitFor();
+await a.getByRole('button', { name: '크게 보기' }).first().click();
+await a.locator('.viewer img').waitFor();
+await a.locator('.viewer').getByRole('button', { name: '이 사진 지우기' }).click();
+await a.getByRole('alertdialog').getByRole('button', { name: '휴지통으로' }).click();
+await a.getByTestId('trash-photos').first().waitFor();
+await a.locator('.viewer').getByRole('button', { name: '닫기' }).click();
+const movedText = await a.locator('[data-testid="moved"]').textContent();
+check('옮긴 사진 하나를 지우면 안내는 「1장」으로, 「없어요」는 안 뜸', /사진 1장을 「지하3층」/.test(movedText) && !/없어요/.test(movedText), movedText);
+await a.getByTestId('trash-photos').first().getByRole('button', { name: '되살리기' }).click();
+await a.locator('[data-testid="moved"]', { hasText: '사진 2장을' }).waitFor();
 await a.getByRole('button', { name: '「지하3층」 보기' }).click();
 check('옮긴 사진은 「층 사진」 묶음에(도면에 거짓 핀 없음)', (await seen(a.getByRole('heading', { name: /층 사진/ }))) && (await a.locator('[data-testid="floor-plan"] .pin').count()) === 0);
 await floorBtn('8층').click();
@@ -395,7 +408,8 @@ const phone = [
   { name: 'KakaoTalk_1.jpg', mimeType: 'image/jpeg', buffer: PIC[20].bytes },
   { name: '동영상.mp4', mimeType: 'video/mp4', buffer: Buffer.from('x') },
 ];
-await a.getByRole('button', { name: '휴대폰 사진 넣기' }).click();
+await a.getByTestId('add-photos').click();
+await a.getByRole('button', { name: /^휴대폰 사진 넣기/ }).click();
 await a.locator('[data-testid="import-input"]').setInputFiles(phone);
 await a.locator('[data-testid="bundle"]').first().waitFor();
 const bundles = await a.locator('[data-testid="bundle"] h3').allTextContents();
@@ -433,7 +447,8 @@ check('같은 사진을 또 넣어도 두 벌이 되지 않음', /새로 넣은 
 await a.getByRole('button', { name: '층별로 보기' }).last().click();
 
 console.log('다른 점검에서 사진 가져오기');
-await a.getByRole('button', { name: '다른 점검에서 사진 가져오기' }).click();
+await a.getByTestId('add-photos').click();
+await a.getByRole('button', { name: /^다른 점검에서 사진 가져오기/ }).click();
 await a.locator('[data-testid="merge-list"] button', { hasText: '한빛빌딩 2' }).click();
 await a.locator('[data-testid="merge-floor"]').first().waitFor();
 check('층을 고르기 전에는 가져올 수 없음', await a.getByRole('button', { name: '가져오기', exact: true }).isDisabled());
@@ -494,8 +509,10 @@ const narrow = await browser.newContext({ viewport: { width: 375, height: 812 },
 const n = await narrow.newPage();
 watch(n);
 await login(n, `/d/${MAIN}`);
-await n.locator('[data-testid="floor-list"]').waitFor();
-await n.locator('[data-testid="floor-list"] button', { hasText: '8층' }).click();
+const floorBox = n.getByTestId('floor-list-select');
+await floorBox.waitFor();
+check('375px: 층은 고르기 칸 하나로(옆으로 미는 줄 없음)', !(await n.getByTestId('floor-list').isVisible()) && (await floorBox.locator('option').count()) >= 4);
+await floorBox.selectOption(S.f8);
 await pinAt(n, '1').waitFor();
 await sleep(500);
 const over = () => n.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

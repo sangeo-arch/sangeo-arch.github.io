@@ -35,6 +35,7 @@ import {
   type ZoomRange,
 } from '../lib/camera';
 import { useOnHidden } from '../hooks';
+import { keepAwake } from '../lib/keepAwake';
 import { newId, type PhotoTarget } from '../lib/db';
 import { phoneSavePlace, saveFilesToPhone } from '../lib/phoneSave';
 import { errorText, toast } from './ui';
@@ -75,6 +76,9 @@ interface Props {
 
 /** 센서 부호 점수(lib/camera.ts signScore) — 카메라를 다시 열어도 이어서 쓴다 */
 let signScoreNow = 0;
+/** 불을 켠 채 카메라를 닫았다 다시 열면 이어서 켠다(지하·기계실에서 핀마다 다시 누르지 않게). 오래 지난 것은 잊는다 */
+let torchOnAt = 0;
+const TORCH_KEEP_MS = 20 * 60_000;
 /** 저장이 이만큼 넘게 안 끝나면 「저장 못 한 사진」처럼 내려받기를 보여 준다 */
 const SAVE_WAIT_MS = 20_000;
 
@@ -164,6 +168,20 @@ export function LiveCamera(props: Props) {
     }
     torchRef.current = false;
     setTorch(caps?.torch ? false : null);
+    if (caps?.torch && Date.now() - torchOnAt < TORCH_KEEP_MS) {
+      // 켜지는 사이에 확대해도 같이 켜지게 먼저 켠 것으로 적어 둔다(확대가 불을 끄지 않게)
+      torchRef.current = true;
+      track!.applyConstraints({ advanced: [{ torch: true } as MediaTrackConstraintSet] }).then(
+        () => {
+          if (streamRef.current !== stream) return;
+          torchOnAt = Date.now();
+          setTorch(true);
+        },
+        () => {
+          if (streamRef.current === stream) torchRef.current = false;
+        },
+      );
+    }
     zoomRef.current = 1;
     setZoom(1);
     hwWantRef.current = null;
@@ -395,6 +413,9 @@ export function LiveCamera(props: Props) {
     void finishRef.current();
   });
 
+  // 찍는 동안 화면이 저절로 꺼지지 않게(꺼지면 카메라가 닫힌다)
+  useEffect(() => keepAwake(), []);
+
   // 안드로이드 「뒤로」 = 「다 찍었어요」(저장 못 한 사진이 있으면 닫히지 않음). 주소가 같은 기록을 하나 넣어 두고 그것이 빠질 때 잡는다.
   useEffect(() => {
     const mark = { liveCamera: true };
@@ -603,6 +624,7 @@ export function LiveCamera(props: Props) {
       const set = { torch: !torch, ...(r.hw ? { zoom: hwZoomValue(zoomRef.current, r) } : {}) };
       await track.applyConstraints({ advanced: [set as MediaTrackConstraintSet] });
       torchRef.current = !torch;
+      torchOnAt = torch ? 0 : Date.now();
       setTorch(!torch);
     } catch {
       toast('불을 켜지 못했어요.', true);
@@ -751,6 +773,11 @@ export function LiveCamera(props: Props) {
               {lensName(lenses[lensIdx]?.label ?? '') ? ` ${lensName(lenses[lensIdx].label)}` : ''}
             </button>
           )}
+          {torch !== null && (
+            <button class="cam-torch" type="button" aria-pressed={torch} onClick={toggleTorch}>
+              {torch ? '불 끄기' : '불 켜기'}
+            </button>
+          )}
         </div>
       )}
       <div class="cam-bottom">
@@ -774,11 +801,6 @@ export function LiveCamera(props: Props) {
         <span class="cam-side">{props.side}</span>
       </div>
       <div class="cam-foot">
-        {torch !== null && (
-          <button class="cam-link cam-torch" type="button" aria-pressed={torch} onClick={toggleTorch}>
-            {torch ? '불 끄기' : '불 켜기'}
-          </button>
-        )}
         {!range.hw && zoom > 1 && <span class="cam-warn">화면 확대는 사진이 작아져요</span>}
         <button class="cam-link cam-app" type="button" onClick={openPhoneCamera} disabled={pending > 0 || failed > 0 || closing || state === 'opening'}>
           휴대폰 카메라 앱으로

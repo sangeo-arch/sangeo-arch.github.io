@@ -8,6 +8,7 @@ import { SYNC } from '../lib/sync/config';
 import type { ProjectView } from '../shared/sync-model';
 import type { ProjectData } from '../lib/types';
 import { FloorCover } from './FastCapture';
+import { useBackToClose } from './ui';
 
 const SERVER_MS = 8000;
 const canAskServer = () => !!SYNC && isLoggedIn() && navigator.onLine !== false;
@@ -16,8 +17,8 @@ export function LeaveCheck(props: {
   data: ProjectData;
   prior: PriorList | null;
   currentId: string;
-  /** 이 항목을 찍으러(그 층 카메라로) */
-  onShoot(itemId: string, sheetId: string): void;
+  /** 이 항목을(null = 사진 없는 층을) 찍으러 그 층 카메라로 */
+  onShoot(itemId: string | null, sheetId: string): void;
   onPrior(): void;
   onBack(): void;
   onLeave(): void;
@@ -54,6 +55,19 @@ export function LeaveCheck(props: {
   const panoIds = new Map([...(data.panos ?? []), ...(view?.panos?.pins ?? [])].map((p) => [p.id, p.sheetId]));
   const panoOn = (id: string) => [...panoIds.values()].filter((s) => s === id).length;
   const total = props.prior?.items.length ?? 0;
+  /** 아직 답하지 않은 것 — 남아 있으면 「다 확인했어요」 대신 그 줄로 데려간다(안 보고 넘기면 다시 안 뜨던 것, 2026-12-31) */
+  const left = LEAVE_ITEMS.filter((it) => !state.answers[it.id]);
+  // 층을 고르는 중이면 「뒤로」 = 확인 목록으로
+  useBackToClose(!!pickFor, () => setPickFor(null));
+  const toFirstLeft = () => {
+    const el = body.current?.querySelector<HTMLElement>(`[data-testid="leave-${left[0].id}"]`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.querySelector('button')?.focus({ preventScroll: true });
+    // 이미 보이던 줄이면 눌러도 그대로인 것처럼 보인다 → 그 줄을 잠깐 짚어 준다
+    el?.classList.remove('leave-here');
+    void el?.offsetWidth;
+    el?.classList.add('leave-here');
+  };
   const answer = (id: string, a: LeaveAnswer) => {
     const answers = { ...state.answers };
     if (answers[id] === a) delete answers[id];
@@ -80,7 +94,18 @@ export function LeaveCheck(props: {
         </p>
         <div class="leave-row" data-testid="leave-floors">
           <strong>사진 없는 층</strong>
-          <span class={emptyFloors.length ? 'miss' : ''}>{emptyFloors.length ? emptyFloors.map((s) => `${s.name}${panoOn(s.id) ? `(360 자리만 ${panoOn(s.id)}곳)` : ''}`).join(', ') : '없어요'}</span>
+          {emptyFloors.length === 0 ? (
+            <span>없어요</span>
+          ) : (
+            <div class="leave-floors">
+              {emptyFloors.map((s) => (
+                <button key={s.id} type="button" class="chip" onClick={() => props.onShoot(null, s.id)}>
+                  {s.name}
+                  {panoOn(s.id) ? `(360 자리만 ${panoOn(s.id)}곳)` : ''} 찍기
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         {total > 0 && (
           <div class="leave-row" data-testid="leave-prior">
@@ -94,7 +119,9 @@ export function LeaveCheck(props: {
             )}
           </div>
         )}
-        <h2>보고서에 꼭 필요한 열 가지</h2>
+        <h2>
+          보고서에 꼭 필요한 열 가지{left.length < LEAVE_ITEMS.length && left.length > 0 ? <span class="cap num"> {left.length}개 남음</span> : null}
+        </h2>
         {LEAVE_ITEMS.map((it) => (
           <div class="leave-item" key={it.id} role="group" aria-label={it.name} data-testid={`leave-${it.id}`}>
             <p>{it.name}</p>
@@ -116,12 +143,14 @@ export function LeaveCheck(props: {
         <button
           class="btn btn-primary btn-block btn-big"
           type="button"
+          data-testid="leave-done"
           onClick={() => {
+            if (left.length) return toFirstLeft();
             saveLeave(pid, { ...state, doneAt: Date.now() });
             props.onLeave();
           }}
         >
-          다 확인했어요
+          {left.length ? `아직 안 본 것 ${left.length}개 보기` : '다 확인했어요'}
         </button>
         <button class="link" type="button" onClick={props.onLeave}>
           나중에 보고 목록으로

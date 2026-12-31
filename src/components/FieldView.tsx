@@ -20,16 +20,19 @@ import { localPriorDocs, onPriorDocsChange, refreshPriorDocs, type PriorDoc } fr
 import { priorItemCodes } from '../lib/priorDocs';
 import type { PriorItem, PriorList } from '../shared/sync-model';
 import { go } from '../hooks';
-import { ClassCover, FastCapture, PlaceCover, pinWord } from './FastCapture';
+import { ClassCover, FastCapture, FloorCover, PlaceCover, pinWord } from './FastCapture';
 import { LeaveCheck } from './LeaveCheck';
 import { PanoShoot } from './PanoShoot';
 import { PhotoViewer } from './PhotoViewer';
 import { CAMERA_MARK, PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
 import { PriorDocViewer } from './PriorDocViewer';
-import { BottomSheet, confirmDialog, errorText, toast } from './ui';
+import { lastFloor } from '../lib/lastFloor';
+import { isLoggedIn } from '../lib/sync/auth';
+import { SYNC } from '../lib/sync/config';
+import { BottomSheet, confirmDialog, errorText, toast, useBackToClose } from './ui';
 
-type Mode = { kind: 'view' } | { kind: 'place' } | { kind: 'move'; pinId: string } | { kind: 'list' } | { kind: 'menu' } | { kind: 'prior' };
+type Mode = { kind: 'view' } | { kind: 'floors' } | { kind: 'place' } | { kind: 'move'; pinId: string } | { kind: 'list' } | { kind: 'menu' } | { kind: 'prior' };
 
 /** 「지난번 지적」 한 줄 글: 「3.2.2 · 정화조 청소 기록 없음」 */
 const priorLine = (it: { tags: string[]; text: string }) => [it.tags.map((t) => t.split(' ')[0]).join(', '), it.text].filter(Boolean).join(' · ');
@@ -71,6 +74,15 @@ function usePriorDocs(pid: string, hasPrior: boolean): PriorDoc[] {
   return docs;
 }
 
+/** 층이 이만큼 넘으면 탭이 화면 밖으로 밀린다 → 오른쪽에 「모든 층」을 붙박아 둔다 */
+const TABS_FIT = 3;
+
+/** 「모든 층」 — 카메라의 층 고르기 화면을 그대로 쓴다. 「뒤로」는 이 화면만 닫는다 */
+function FloorPick(props: { data: ProjectData; currentId: string; onPick(id: string): void; onBack(): void }) {
+  useBackToClose(true, props.onBack);
+  return <FloorCover {...props} title="어느 층으로 갈까요?" />;
+}
+
 /** 아래 줄에 보일 사진 수(나머지는 크게 보기에서 넘겨 본다) */
 const STRIP_MAX = 30;
 
@@ -79,7 +91,10 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   const { project, sheets, pins, photos, audios } = data;
   // 주소에 층이 없을 때 처음 보인 층을 기억해 그 층에 머문다 — 사무실이 더 넣은 층이 앞에 들어와도 보던 도면이 바뀌지 않게(핀이 다른 층에 찍히지 않게)
   const shownId = useRef<string | null>(null);
-  const sheet = sheets.find((s) => s.id === props.sheetParam) ?? sheets.find((s) => s.id === shownId.current) ?? sheets[0];
+  // 오늘 찍던 집이면 마지막에 사진을 찍은 층부터(「이어 찍기」). 화면을 연 때 한 번만 본다
+  const resumeId = useMemo(() => lastFloor(photos, pins, sheets, Date.now())?.id, [project.id]);
+  const byId = (id: string | null | undefined) => (id ? sheets.find((s) => s.id === id) : undefined);
+  const sheet = byId(props.sheetParam) ?? byId(shownId.current) ?? byId(resumeId) ?? sheets[0];
   if (!props.sheetParam) shownId.current = sheet?.id ?? null;
   // 이 집을 받은 뒤 사무실이 더 넣은 도면·고친 층 이름을 들여온다(현장 화면을 열 때, 1분에 한 번까지 — 층이 아직 없는 집은 열 때마다)
   useEffect(() => {
@@ -173,10 +188,23 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     [pins],
   );
 
+  // 「뒤로」 = 덮인 화면(자리 누르기·분류·나가기 전 확인)만 닫고 층 화면으로. 카메라로 넘어가도 이 기록은 남아 있다
+  useBackToClose(!!pinning || leaving, () => {
+    setPinning(null);
+    setLeaving(false);
+  });
+
   const selectSheet = (id: string) => {
     setMode(pendingPrior ? { kind: 'place' } : { kind: 'view' });
-    go(`/p/${project.id}?sheet=${id}`);
+    go(`/p/${project.id}?sheet=${id}`, true);
   };
+  // 고른 층 탭이 늘 보이게(층이 많은 건물)
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = tabsRef.current;
+    const tab = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (box && tab) box.scrollLeft = tab.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2;
+  }, [sheet?.id, sheets.length, !!capture, pano]);
   const priorPins = (id: string) => pins.filter((p) => p.prior?.id === id).length;
 
   if (!sheet) {
@@ -426,13 +454,13 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         onClose={(sheetId, n) => {
           setCapture(null);
           markLeaveItem(n);
-          if (sheetId !== sheet.id) go(`/p/${project.id}?sheet=${sheetId}`);
+          if (sheetId !== sheet.id) go(`/p/${project.id}?sheet=${sheetId}`, true);
           if (n) toast(`사진 ${n}장 저장됨`);
         }}
         onFallback={(to) => {
           openPicker(to, true, leaveItem.current);
           setCapture(null);
-          if (to.sheetId !== sheet.id) go(`/p/${project.id}?sheet=${to.sheetId}`);
+          if (to.sheetId !== sheet.id) go(`/p/${project.id}?sheet=${to.sheetId}`, true);
         }}
       />
       </>
@@ -445,7 +473,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         startId={sheet.id}
         onClose={(sheetId) => {
           setPano(false);
-          if (sheetId !== sheet.id) go(`/p/${project.id}?sheet=${sheetId}`);
+          if (sheetId !== sheet.id) go(`/p/${project.id}?sheet=${sheetId}`, true);
         }}
       />
     );
@@ -464,7 +492,8 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           메뉴
         </button>
       </div>
-      <div class="tabs" role="tablist" aria-label="층">
+      <div class="floor-bar">
+      <div class="tabs" role="tablist" aria-label="층" ref={tabsRef}>
         {sheets.map((s) => {
           const n = floorPhotos.get(s.id) ?? 0;
           return (
@@ -478,6 +507,12 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             </button>
           );
         })}
+      </div>
+      {sheets.length > TABS_FIT && (
+        <button class="tab floor-all" type="button" data-testid="all-floors" onClick={() => setMode({ kind: 'floors' })}>
+          모든 층
+        </button>
+      )}
       </div>
       {prior && prior.items.length > 0 && !pendingPrior && (
         <button class="prior-strip" type="button" data-testid="prior-strip" onClick={() => setMode({ kind: 'prior' })}>
@@ -641,14 +676,21 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         />
       )}
 
+      {mode.kind === 'floors' && (
+        <FloorPick
+          data={data}
+          currentId={sheet.id}
+          onPick={(id) => (id === sheet.id ? setMode(pendingPrior ? { kind: 'place' } : { kind: 'view' }) : selectSheet(id))}
+          onBack={() => setMode(pendingPrior ? { kind: 'place' } : { kind: 'view' })}
+        />
+      )}
+
       {leaving && (
         <LeaveCheck
           data={data}
           prior={prior}
           currentId={sheet.id}
-          onShoot={(item, sheetId) => {
-            startCapture(sheetId, item);
-          }}
+          onShoot={(item, sheetId) => startCapture(sheetId, item)}
           onPrior={() => {
             setLeaving(false);
             setMode({ kind: 'prior' });
@@ -663,6 +705,12 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           title={`${sheet.name} · ${word} ${openPin.number}`}
           onClose={closePin}
           closeLabel={recBusy ? '멈추고 닫기' : noPlan ? '목록으로' : '도면으로'}
+          foot={
+            // 「저장하고 닫기」 — 내려가지 않아도 늘 보이게 붙박아 둔다. 사진을 찍은 뒤에는 주 단추(사진 찍기는 보조로)
+            <button class={`btn ${(photoCount.get(openPin.id) ?? 0) > 0 ? 'btn-primary' : 'btn-secondary'} btn-block btn-big`} type="button" data-testid="pin-save" onClick={() => void closePin()}>
+              {recBusy ? '녹음 멈추고 저장하고 닫기' : '저장하고 닫기'}
+            </button>
+          }
         >
           <PinRecord
             key={openPin.id}
@@ -674,16 +722,6 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             registerStop={(fn) => (stopRef.current = fn)}
             onBusyChange={setRecBusy}
           />
-          {/* 「저장하고 닫기」 — 사진을 찍은 뒤에는 주 단추(사진 찍기는 보조로) */}
-          <button
-            class={`btn ${(photoCount.get(openPin.id) ?? 0) > 0 ? 'btn-primary' : 'btn-secondary'} btn-block`}
-            style="margin-top:12px"
-            type="button"
-            data-testid="pin-save"
-            onClick={() => void closePin()}
-          >
-            {recBusy ? '녹음 멈추고 저장하고 닫기' : '저장하고 닫기'}
-          </button>
           <div class="btn-row" style="margin-top:32px">
             {!noPlan && (
               <button
@@ -799,65 +837,60 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
       )}
 
       {mode.kind === 'menu' && (
-        <BottomSheet title="메뉴" onClose={() => setMode({ kind: 'view' })}>
-          <ul class="list">
-            <li>
-              <button
-                class="row-btn"
-                type="button"
-                onClick={() => {
-                  setMode({ kind: 'view' });
-                  setLeaving(true);
-                }}
-              >
-                <span class="main">
-                  <span class="name">나가기 전 확인</span>
-                  <span class="sub">사진 없는 층과 꼭 찍어야 할 열 가지를 봐요</span>
-                </span>
-                <span class="go">›</span>
-              </button>
-            </li>
-            <li>
-              <button class="row-btn" type="button" onClick={() => go(`/p/${project.id}/send`)}>
-                <span class="main">
-                  <span class="name">PC로 보내기</span>
-                  <span class="sub">기록 전체를 파일 하나로 만들어 PC로 옮겨요</span>
-                </span>
-                <span class="go">›</span>
-              </button>
-            </li>
-            <li>
-              <button class="row-btn" type="button" onClick={() => go(`/p/${project.id}/sheets`)}>
-                <span class="main">
-                  <span class="name">도면 넣기·고치기</span>
-                  <span class="sub">층 추가, 층 이름 고치기, 순서 바꾸기</span>
-                </span>
-                <span class="go">›</span>
-              </button>
-            </li>
-            <li>
-              <button class="row-btn" type="button" onClick={() => go(`/p/${project.id}/office`)}>
-                <span class="main">
-                  <span class="name">기록 전체 보기·내려받기</span>
-                  <span class="sub">사무실 화면 — 사진·표·핀 평면도 내려받기</span>
-                </span>
-                <span class="go">›</span>
-              </button>
-            </li>
-            <li>
-              <button class="row-btn" type="button" onClick={() => go(`/?del=${encodeURIComponent(project.id)}`)}>
-                <span class="main">
-                  <span class="name" style="color:var(--danger)">이 점검 지우기</span>
-                  <span class="sub">이 휴대폰에서 이 점검을 지워요(지우기 전에 한 번 더 물어요)</span>
-                </span>
-                <span class="go">›</span>
-              </button>
-            </li>
-          </ul>
-          <p class="field-note">핀(기록) 하나는 핀을 눌러 맨 아래 「핀 지우기」, 사진 한 장은 사진을 눌러 「사진 지우기」로 지워요. 핀을 지워도 사진은 남아요.</p>
-        </BottomSheet>
+        <FieldMenu
+          pid={project.id}
+          onLeaveCheck={() => {
+            setMode({ kind: 'view' });
+            setLeaving(true);
+          }}
+          onClose={() => setMode({ kind: 'view' })}
+        />
       )}
     </div>
     </>
+  );
+}
+
+function MenuRow(props: { name: string; sub: string; danger?: boolean; onClick(): void }) {
+  return (
+    <li>
+      <button class="row-btn" type="button" onClick={props.onClick}>
+        <span class="main">
+          <span class="name" style={props.danger ? 'color:var(--danger)' : undefined}>
+            {props.name}
+          </span>
+          <span class="sub">{props.sub}</span>
+        </span>
+        <span class="go">›</span>
+      </button>
+    </li>
+  );
+}
+
+/** 현장에서 쓰는 두 가지만 먼저. 로그인한 휴대폰은 사진이 저절로 올라가므로 「PC로 보내기」 같은 것은 접어 둔다 */
+function FieldMenu(props: { pid: string; onLeaveCheck(): void; onClose(): void }) {
+  const auto = !!SYNC && isLoggedIn();
+  const [more, setMore] = useState(!auto);
+  const to = (path: string) => () => go(path);
+  return (
+    <BottomSheet title="메뉴" onClose={props.onClose}>
+      <ul class="list">
+        <MenuRow name="나가기 전 확인" sub="사진 없는 층과 꼭 찍어야 할 열 가지를 봐요" onClick={props.onLeaveCheck} />
+        <MenuRow name="도면 넣기·고치기" sub="층 추가, 층 이름 고치기, 순서 바꾸기" onClick={to(`/p/${props.pid}/sheets`)} />
+        {more && (
+          <>
+            <MenuRow name="PC로 보내기" sub="기록 전체를 파일 하나로 만들어 PC로 옮겨요" onClick={to(`/p/${props.pid}/send`)} />
+            <MenuRow name="기록 전체 보기·내려받기" sub="사진·표·핀 평면도를 이 기기에 내려받아요" onClick={to(`/p/${props.pid}/office`)} />
+            <MenuRow name="이 점검 지우기" sub="이 휴대폰에서 이 점검을 지워요(지우기 전에 한 번 더 물어요)" danger onClick={to(`/?del=${encodeURIComponent(props.pid)}`)} />
+          </>
+        )}
+      </ul>
+      {!more && (
+        <button class="link" type="button" onClick={() => setMore(true)}>
+          그 밖의 기능 보기
+        </button>
+      )}
+      <p class="field-note">사진 한 장은 사진을 눌러 「사진 지우기」, 핀은 핀을 눌러 맨 아래 「핀 지우기」로 지워요. 핀을 지워도 사진은 남아요.</p>
+    </BottomSheet>
   );
 }

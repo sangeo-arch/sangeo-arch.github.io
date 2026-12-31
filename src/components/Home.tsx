@@ -19,7 +19,7 @@ import { go, useRoute } from '../hooks';
 import { findSimilar } from '../lib/similarProject';
 import { serverProjects } from '../lib/sync/pull';
 import { AuthError } from '../lib/sync/http';
-import { joinHouses, searchHouses } from '../lib/houses';
+import { joinHouses, resumeFirst, searchHouses, shortAddress } from '../lib/houses';
 import type { ProjectListItem } from '../shared/sync-model';
 import { pullAndOpen } from './ServerPull';
 import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, runBusy, toast } from './ui';
@@ -104,7 +104,8 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   useEffect(() => {
     if (delId) setMore(true);
   }, [delId]);
-  const houses = useMemo(() => joinHouses(rows ?? [], syncOn ? server.list : []), [rows, server.list, syncOn]);
+  // 오늘 찍던 집이 맨 위(「이어 찍기」)
+  const houses = useMemo(() => resumeFirst(joinHouses(rows ?? [], syncOn ? server.list : []), (h) => !!h.local?.summary.lastFloor), [rows, server.list, syncOn]);
   const shown = searchHouses(houses, q);
   const waiting = rows === null || (syncOn && server.state === 'wait');
   // 늦게 온 서버 답이 위에 줄을 끼워 넣는 순간 누르면 다른 집이 열려 사진이 엉뚱한 건물로 간다 → 줄이 바뀐 직후의 누름은 받지 않는다
@@ -190,10 +191,9 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         </div>
       )}
       {(syncOn || houses.length > 0) && (
-        <label class="field home-search">
-          <span>건물 이름·주소로 찾기</span>
-          <input class="input" type="search" value={q} placeholder="예: 한빛, 세종대로" onInput={(e) => setQ(e.currentTarget.value)} />
-        </label>
+        <div class="home-search">
+          <input class="input" type="search" aria-label="건물 이름·주소로 찾기" value={q} placeholder="건물 이름·주소로 찾기" onInput={(e) => setQ(e.currentTarget.value)} />
+        </div>
       )}
       {syncOn && server.state === 'offline' && (
         <div class="notice home-offline" role="status">
@@ -220,6 +220,8 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                 : '아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.'}
         </p>
       ) : (
+        <>
+        {syncOn && shown.some((h) => !h.local) && <p class="home-first">「받기」는 처음 한 번 도면을 받아요. 인터넷이 되는 곳에서 미리 눌러 두세요.</p>}
         <ul class="list">
           {shown.map(({ id, name, date, address, local }) => {
             const { project, summary, sync } = local ?? {};
@@ -230,29 +232,39 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                 <button class="row-btn" type="button" onClick={() => open(id, !!local)}>
                   <span class="main">
                     <span class="name">{name}</span>
-                    <span class="sub num">{[formatDate(date), address].filter(Boolean).join(' · ')}</span>
+                    <span class="sub num">{[!summary?.lastFloor && formatDate(date), shortAddress(address)].filter(Boolean).join(' · ') || formatDate(date)}</span>
                     {has && (
                       <span class="sub num">
                         핀 {summary!.pins}{summary!.panos ? ` · 360 자리 ${summary!.panos}` : ''} · 사진 {summary!.photos}장
+                        {syncOn && sync?.allUp && (
+                          <>
+                            {' · '}
+                            <span data-testid="sync-line">{summaryLine(sync)}</span>
+                          </>
+                        )}
                       </span>
                     )}
                     {syncOn && sync ? (
-                      <span class={sync.allUp ? 'sub' : 'status'} data-testid="sync-line">
-                        {summaryLine(sync)}
-                      </span>
+                      !(has && sync.allUp) && (
+                        <span class={sync.allUp ? 'sub' : 'status'} data-testid="sync-line">
+                          {summaryLine(sync)}
+                        </span>
+                      )
                     ) : unsent ? (
                       <span class="status">{SYNC ? '「들어가기」를 누르면 사진이 올라가요' : 'PC로 보낼 파일을 아직 안 만든 기록 있음'}</span>
                     ) : project?.lastExportedAt ? (
                       <span class="sub">PC로 보낼 파일 만든 때 {formatDateTime(project.lastExportedAt)}</span>
                     ) : null}
-                    {!local && <span class="sub home-first">처음 열 때 도면을 받아요(인터넷 필요)</span>}
                   </span>
-                  <span class="go">열기 ›</span>
+                  <span class="go">
+                    {!local ? '받기' : summary?.lastFloor ? '이어 찍기' : '열기'} ›{summary?.lastFloor && <span class="go-floor">{summary.lastFloor}부터</span>}
+                  </span>
                 </button>
               </li>
             );
           })}
         </ul>
+        </>
       )}
       <button class="link home-more" type="button" aria-expanded={more} onClick={() => setMore(!more)}>
         그 밖의 기능 {more ? '▴' : '▾'}

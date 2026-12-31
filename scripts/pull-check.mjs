@@ -223,7 +223,7 @@ check('B: 들어가면 바로 집 목록 — 등록한 집이 점검일·주소�
 check('B: 납품 완료한 집은 목록에 없음', (await rowOf(b, '납품 끝난 빌딩').count()) === 0);
 check('B: 점검일이 늦은 집이 위', /푸른상가/.test(await b.getByTestId('project-row').first().textContent()));
 check('B: 첫 화면에 「새 점검 만들기」·「서버에서 점검 받기」 없음', (await b.getByRole('button', { name: /새 점검|점검 받기/ }).count()) === 0);
-check('B: 아직 안 받은 집은 「처음 열 때 도면을 받아요」', /처음 열 때 도면을 받아요/.test(await row.textContent()));
+check('B: 아직 안 받은 집은 「받기 ›」, 무슨 뜻인지는 목록 위에 한 번만', /받기 ›/.test(await row.textContent()) && (await b.locator('.home-first').count()) === 1 && /도면을 받아요.*인터넷/.test(await b.locator('.home-first').textContent()), await row.textContent());
 await b.waitForTimeout(500);
 await b.screenshot({ path: resolve(out, 'b-list.png') });
 const overflow = await b.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
@@ -376,7 +376,12 @@ await b.screenshot({ path: resolve(out, 'b-after-add.png') });
 await b.getByRole('tab', { name: /^3층/ }).click();
 await b.locator('.tab[aria-selected="true"]', { hasText: /^3층/ }).waitFor();
 await b.goBack({ waitUntil: 'commit' }).catch(() => {});
-check('B: 다른 층을 눌렀다 「뒤로」 → 처음 보던 1층으로', await seen(b.locator('.tab[aria-selected="true"]', { hasText: /^1층/ }), 3000), await b.locator('.tab[aria-selected="true"]').first().textContent());
+// 층을 여럿 눌러 봐도 「뒤로」 한 번이면 점검 목록(층마다 하나씩 되돌아가지 않게, 2026-12-31)
+check('B: 다른 층을 눌렀다 「뒤로」 한 번 → 점검 목록', await seen(renamed, 5000), await b.evaluate(() => location.hash));
+await openRow(b, '받기 확인 타워');
+await b.getByRole('button', { name: '핀 놓고 사진 찍기' }).waitFor();
+await b.getByRole('tab', { name: /^1층/ }).click();
+await b.locator('.tab[aria-selected="true"]', { hasText: /^1층/ }).waitFor();
 
 console.log('8-1 층 이름 두 칸을 잇달아 고치기 · 저장 실패');
 const inputs = a.locator('[data-testid="setup-row"] input');

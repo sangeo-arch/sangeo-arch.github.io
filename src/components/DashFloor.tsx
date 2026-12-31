@@ -11,18 +11,18 @@ import { officeClient, sendItems } from '../lib/officeUpload';
 import { recordText } from '../lib/record';
 import { api } from '../lib/sync/api';
 import { tagCode, type ProjectView } from '../shared/sync-model';
-import { AudioPlay, BigPhoto, FloorPicker, friendly, receivePhotos, toPlace, usePlanImages, type AnyFloor, type PlanImage } from './DashParts';
+import { AudioPlay, BigPhoto, FloorNav, FloorPicker, afterTrash, friendly, receivePhotos, toPlace, usePlanImages, type AnyFloor, type BigItem, type PlanImage } from './DashParts';
 import { ImportPanel } from './DashImport';
 import { PanoImport } from './PanoImport';
 import { Legend, PanoView } from './PanoView';
 import { panoSpots, type PanoSpot } from '../lib/panoPin';
 import { MergePanel } from './DashMerge';
-import { dropEmptyFloor } from './DashTrash';
+import { dropEmptyFloor, trashPhoto } from './DashTrash';
 import { setupPath } from './DashRegister';
 import { PlanViewer } from './PlanViewer';
 import { SuggestTags } from './SuggestTags';
 import { patchTags, thumbFile, ukey, type UrlMap } from './dashUtil';
-import { confirmDialog, runBusy, toast } from './ui';
+import { BottomSheet, confirmDialog, runBusy, toast } from './ui';
 
 interface Moved {
   plan: MovePlan;
@@ -44,7 +44,8 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
   /** 빨갛게 보이는 핀(핀을 누르거나 사진을 누르면) */
   const [hotPin, setHotPin] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string; nonce: number; keep: boolean } | null>(null);
-  const [viewing, setViewing] = useState<{ id: string; name: string } | null>(null);
+  const [viewing, setViewing] = useState<BigItem | null>(null);
+  const [adding, setAdding] = useState(false);
   const [picking, setPicking] = useState(false);
   const [moved, setMoved] = useState<Moved | null>(null);
   const [panel, setPanel] = useState<'import' | 'merge' | 'gather' | { spot: string } | null>(null);
@@ -162,26 +163,44 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
     if (moved) movedRef.current?.scrollIntoView({ block: 'center' });
   }, [moved]);
 
+  const shownGroups = floor ? orderGroups(floor.groups, topPin) : [];
+  /** 크게 보기에서 넘겨 볼 차례 = 화면에 보이는 차례 */
+  const strip: BigItem[] = shownGroups.flatMap((g) => g.photos.filter((p) => p.uploaded).map((p) => ({ kind: 'photo' as const, id: p.id, name: names.get(p.id)?.name ?? '' })));
+
   const total = view.photos.length;
   // 화면을 다시 읽을 때마다 센다 — 휴대폰 시계가 빠르면 휴대폰이 다음에 올릴 때 원래 자리로 되돌아갈 수 있다
-  const back = moved ? notMoved(view, moved.plan).length : 0;
-  const went = moved ? moved.plan.photos.length - back : 0;
+  // 옮긴 뒤 휴지통으로 보낸 사진은 「없어요」로 세지 않는다
+  const gone = new Set(view.trash?.photos.map((p) => p.id));
+  const movedPhotos = moved ? moved.plan.photos.filter((p) => !gone.has(p.id)) : [];
+  const back = notMoved(view, { photos: movedPhotos }).length;
+  const went = movedPhotos.length - back;
   return (
     <>
       <div class="dash-tools">
         <button class={`btn ${floor ? 'btn-primary' : 'btn-secondary'}`} type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
           전체 받기 <span class="num">(사진 {total}장)</span>
         </button>
-        <button class="btn btn-secondary" type="button" data-testid="gather" onClick={() => setPanel('gather')}>
-          사진 모으기
-        </button>
-        <button class="btn btn-secondary" type="button" onClick={() => setPanel('import')}>
-          휴대폰 사진 넣기
-        </button>
-        <button class="btn btn-secondary" type="button" onClick={() => setPanel('merge')}>
-          다른 점검에서 사진 가져오기
+        <button class="btn btn-secondary" type="button" data-testid="add-photos" onClick={() => setAdding(true)}>
+          사진 넣기
         </button>
       </div>
+      {adding && (
+        <BottomSheet title="어떤 사진을 넣을까요?" onClose={() => setAdding(false)} closeLabel="그만두기">
+          <ul class="list">
+            {ADDS.map((x) => (
+              <li key={x.to}>
+                <button class="row-btn" type="button" data-testid={x.to} onClick={() => (setAdding(false), setPanel(x.to))}>
+                  <span class="main">
+                    <span class="name">{x.name}</span>
+                    <span class="sub">{x.sub}</span>
+                  </span>
+                  <span class="go">›</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </BottomSheet>
+      )}
       {moved && (
         <div class="box dash-moved" role="status" data-testid="moved" ref={movedRef}>
           {went > 0 && (
@@ -214,14 +233,12 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
         </div>
       ) : (
         <div class="dash-office">
-          <nav class="dash-floors" aria-label="층 고르기" data-testid="floor-list">
-            {listed.map((f) => (
-              <button key={f.sheet.id} type="button" aria-pressed={f === floor} onClick={() => openFloor(f.sheet.id)}>
-                <span>{f.sheet.name || '(이름 없음)'}</span>
-                {f.photos.length ? <span class="cnt num">{f.photos.length}장</span> : <span class="cnt none">없음</span>}
-              </button>
-            ))}
-          </nav>
+          <FloorNav
+            testid="floor-list"
+            items={listed.map((f) => ({ id: f.sheet.id, name: f.sheet.name || '(이름 없음)', note: f.photos.length ? `${f.photos.length}장` : '없음', warn: !f.photos.length }))}
+            value={floor.sheet.id}
+            onPick={openFloor}
+          />
           <FloorPlan pid={pid} onChanged={props.onChanged} floor={floor} spots={spots.filter((s) => s.pin.sheetId === floor.sheet.id)} onSpot={(id) => setPanel({ spot: id })} plan={plans.get(floor.sheet.id)} hotPin={hotPin} focus={focus} onTap={tapPin} onRetry={() => load(floor.sheet.id, true)} onReceive={() => receivePhotos(pid, { kind: 'floor', sheetId: floor.sheet.id })} />
           <section class="dash-floor-photos" ref={photosRef} data-testid="floor-photos">
             <div class="dash-item-head">
@@ -235,7 +252,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
               )}
             </div>
             {floor.photos.length > 0 && <p class="small muted">사진을 누르면 골라져요. 고른 사진은 한 번에 받거나 다른 층으로 옮길 수 있어요.</p>}
-            {orderGroups(floor.groups, topPin).map((g) => (
+            {shownGroups.map((g) => (
               <Group
                 key={g.pin.id}
                 pid={pid}
@@ -252,7 +269,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
                 }}
                 onToggleAll={() => toggle(g.photos.map((p) => p.id))}
                 onShow={() => showPin(g.pin.id, false)}
-                onView={(id, name) => setViewing({ id, name })}
+                onView={(id, name) => setViewing({ kind: 'photo', id, name })}
                 onReceive={(id) => receivePhotos(pid, { kind: 'photos', ids: new Set([id]) })}
               />
             ))}
@@ -294,10 +311,31 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
           onClose={() => setPicking(false)}
         />
       )}
-      {viewing && <BigPhoto pid={pid} kind="photo" id={viewing.id} name={viewing.name} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <BigPhoto
+          pid={pid}
+          at={viewing}
+          list={strip}
+          onAt={setViewing}
+          onTrash={async (x) => {
+            const photo = view.photos.find((p) => p.id === x.id);
+            if (!photo || !(await trashPhoto(pid, photo, '이'))) return;
+            setViewing(afterTrash(strip, x.id));
+            void props.onChanged();
+          }}
+          onClose={() => setViewing(null)}
+        />
+      )}
     </>
   );
 }
+
+/** 「사진 넣기」에서 고르는 세 가지 */
+const ADDS = [
+  { to: 'gather', name: '사진 모으기', sub: '360 카메라로 찍은 사진을 도면의 찍은 자리에 넣어요' },
+  { to: 'import', name: '휴대폰 사진 넣기', sub: '앱 없이 휴대폰 카메라로 찍은 사진을 층별로 넣어요' },
+  { to: 'merge', name: '다른 점검에서 사진 가져오기', sub: '같은 건물이 점검 두 개로 나뉘었을 때 하나로 모아요' },
+] as const;
 
 /** 다른 층에서 고른 사진도 있으면 알린다(안 보이는 사진까지 옮기는 일이 없게) */
 function otherFloors(floors: OfficeFloor[], now: OfficeFloor | undefined, selected: ReadonlySet<string>): string {

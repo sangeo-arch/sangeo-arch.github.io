@@ -141,9 +141,9 @@
 .dash-moved .link-row { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .dash-floor-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .dash-floor-pick .btn { justify-content: space-between; white-space: normal; text-align: left; }
-.dash-bar .inner { max-width: 1000px; flex-wrap: wrap; }
-.dash-bar .inner > .btn-primary { flex: 0 1 auto; }
-.dash-bar .hint { flex: 1 1 200px; }
+.bottombar.dash-bar .inner { max-width: 1000px; flex-wrap: wrap; }
+.bottombar.dash-bar .inner > .btn-primary { flex: 0 1 auto; }
+.bottombar.dash-bar .hint { flex: 1 1 200px; }
 .dash-bar-space { height: 24px; }
 .dash-bundle-floor { margin-top: 4px; }
 .dash-not-yet { margin-left: 12px; color: var(--danger); font-size: 16px; font-weight: 600; }
@@ -157,9 +157,9 @@
 .dash-mini-plan img { display: block; max-width: 100%; max-height: 420px; width: auto; height: auto; }
 .dash-mini-plan .pin { background: var(--danger); }
 @media (max-width: 600px) {
-  .dash-bar .inner > .btn { flex: 1 1 45%; padding: 0 8px; }
-  .dash-bar .inner > .btn-primary { flex: 1 1 100%; order: 3; }
-  .dash-bar .hint { flex: 1 1 100%; }
+  .bottombar.dash-bar .inner > .btn { flex: 1 1 45%; padding: 0 8px; }
+  .bottombar.dash-bar .inner > .btn-primary { flex: 1 1 100%; order: 3; }
+  .bottombar.dash-bar .hint { flex: 1 1 100%; }
   .dash-bar-space { height: 140px; }
   .dash-tools .btn { width: 100%; }
 }
@@ -185,11 +185,10 @@
 @media (max-width: 640px) {
   .setup-plan, .setup-row .sheet-ph { width: 96px; height: 72px; }
 }
-.dash-register { margin: 4px 0 20px; min-width: 240px; }
 .dash-setup-link { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .dash-setup-link p { margin: 0; flex: 1; min-width: 220px; }
 @media (max-width: 640px) {
-  .dash-register, .dash-setup-link .btn { width: 100%; }
+  .dash-setup-link .btn { width: 100%; }
 }
 
 /* 360 사진: 사진 모으기 · 돌려 보고 자르기 (2026-12-30) */
@@ -268,4 +267,61 @@
   .pano-two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; align-items: start; }
   .pano-two.noplan { grid-template-columns: minmax(0, 1fr); }
   .pano-main-side { order: 0; }
+}
+
+/* ── 사용성 고침(2026-12-31): 점검이 첫 화면에 보이게, 탭은 탭답게, 지우기는 한곳에 ── */
+.dash-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dash-title h1 { margin: 0; }
+.dash-title .btn { flex: none; }
+.dash-title + .lead { margin: 4px 0 12px; }
+.dash-filters { margin-top: 12px; }
+.dash-selects { margin-top: 16px; }
+.dash-count { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 48px; margin-top: 8px; }
+.dash-count .link { margin-left: 0; min-height: 48px; }
+.dash-stage { flex-wrap: nowrap; gap: 12px; margin: 0 0 16px; font-size: 16px; font-weight: 600; color: var(--ink-2); }
+.dash-stage span { flex: none; }
+.dash-stage .select { width: auto; min-width: 168px; }
+.dash-head h1 { margin-bottom: 4px; }
+/* 휴대폰: 탭 네 개를 두 줄 두 칸으로 · PC: 밑줄 탭 */
+.dash .dash-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dash-tabs .tab { padding: 0 8px; white-space: normal; word-break: keep-all; line-height: 1.3; }
+@media (min-width: 700px) {
+  .dash .dash-tabs { display: flex; gap: 32px; padding: 0; border-bottom: 1px solid var(--line-strong); }
+  .dash-tabs .tab { min-height: 56px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; font-size: 18px; }
+  .dash-tabs .tab[aria-selected="true"] { background: transparent; border-color: var(--brand); color: var(--brand); }
+}
+/* 층 고르기: 넓으면 단추, 좁으면 고르기 칸 하나 */
+.dash-floor-nav { min-width: 0; }
+.dash-floor-select { display: none; }
+.dash-floors { flex-wrap: wrap; overflow: visible; }
+@media (max-width: 699px) {
+  .dash-floor-nav .dash-floors { display: none; }
+  .dash-floor-select { display: block; width: 100%; font-weight: 600; }
+}
+.dash-tag-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.dash-tag-cols h2:first-child { margin-top: 16px; }
+.dash-tag-tools { margin-top: 0; justify-content: space-between; }
+@media (min-width: 1000px) {
+  .dash-tag-cols { grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .dash-tag-cols .dash-floor-nav { position: sticky; top: 16px; max-height: calc(100vh - 120px); overflow-y: auto; }
+}
+.dash-pin-head .link-row { flex: none; }
+.dash-used { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.dash-used h3 { margin: 12px 0 8px; color: var(--brand); }
+.dash-used > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.viewer .vpos { align-self: center; min-width: 72px; text-align: center; color: #f8f7f2; font-size: 16px; }
+.viewer .vnav button:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 600px) {
+  .dash-tools .btn { width: auto; flex: 1 1 auto; }
+  .dash-stage .select { flex: 1; }
+}
+/* 항목 고르기 창: PC 에서는 넓게 펴서 덜 내려가게 */
+.sheet-panel .inner:has(.dash-groups) { max-width: 1240px; }
+@media (min-width: 1000px) {
+  .dash-title { margin-top: 12px; }
+  .dash-groups .dash-items { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  /* 낮은 도면이 최소 높이 때문에 화면 오른쪽으로 넘치던 것 */
+  .dash .dash-plan { min-height: 0; }
 }

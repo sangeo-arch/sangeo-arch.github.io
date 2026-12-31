@@ -261,6 +261,7 @@ async function run(label, ctxOpts, phone) {
   await pg.getByTestId('stage-filter').getByRole('button', { name: /^보고서 작성/ }).click();
   check(`[${label}] 진행 상태 「보고서 작성」 누르면 1건`, (await pg.waitForFunction(() => document.querySelectorAll('[data-testid="dash-row"]').length === 1, null, { timeout: 5000 }).then(() => true, () => false)));
   await pg.getByTestId('stage-filter').getByRole('button', { name: /^전체/ }).click();
+  await pg.getByRole('button', { name: '연도·지역·용도로 찾기' }).click();
   await pg.getByTestId('pick-region').selectOption('부산광역시 해운대구');
   check(`[${label}] 지역 「부산광역시 해운대구」 고르면 4건`, (await pg.waitForFunction(() => document.querySelectorAll('[data-testid="dash-row"]').length === 4, null, { timeout: 5000 }).then(() => true, () => false)));
   await measure('list-filtered');
@@ -293,8 +294,8 @@ async function run(label, ctxOpts, phone) {
   check(`[${label}] 점검 화면 머리: 「‹ 점검 목록」과 같은 줄 오른쪽에 「현장 앱 ›」`, h?.text === '현장 앱 ›' && h.sameRow && h.inView && h.minH >= 48, JSON.stringify(h));
   await measure('project');
   // 진행 상태 바꾸기
-  await pg.getByTestId('stage-picker').getByRole('button', { name: '납품 완료' }).click();
-  check(`[${label}] 점검 화면 진행 상태 단추 눌러 바꿈`, await seen(pg.getByText('「납품 완료」 상태로 바꿨어요.')));
+  await pg.getByTestId('stage-picker').selectOption({ label: '납품 완료' });
+  check(`[${label}] 점검 화면 진행 상태 골라 바꿈`, await seen(pg.getByText('「납품 완료」 상태로 바꿨어요.')));
   await api('PATCH', `/p/${PID}/stage`, { stage: 'report' });
   // 사진 고르기 → 아래 줄 → 항목 고르기 칸
   await pg.locator('.dash-photo .thumb').nth(1).click();
@@ -302,13 +303,15 @@ async function run(label, ctxOpts, phone) {
   check(`[${label}] 사진 고르면 아래 「항목 붙이기」 줄`, await seen(pg.locator('.bottombar').getByRole('button', { name: '항목 붙이기' })));
   const bar = await pg.locator('.bottombar .inner').evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth, right: Math.max(...[...e.children].map((c) => c.getBoundingClientRect().right)) }));
   check(`[${label}] 아래 줄 단추가 화면 안에`, bar.right <= (await pg.evaluate(() => innerWidth)) && bar.sw <= bar.cw, JSON.stringify(bar));
+  const hintLines = await pg.locator('.bottombar .hint').evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
+  check(`[${label}] 아래 줄 「사진 N장 골랐어요」가 세로로 눌리지 않음(한 줄)`, hintLines === 1, `${hintLines}줄`);
   await measure('project-selected');
   await pg.locator('.bottombar').getByRole('button', { name: '항목 붙이기' }).click();
-  await pg.getByRole('dialog').getByRole('button', { name: /3\.1\.2 옥상의조경/ }).waitFor();
+  await pg.getByRole('dialog').locator('.dash-groups').getByRole('button', { name: /3\.1\.2 옥상의조경/ }).waitFor();
   const sheetOv = await pg.getByRole('dialog').evaluate((e) => e.scrollWidth - e.clientWidth);
   check(`[${label}] 항목 고르기 칸이 옆으로 넘치지 않음`, sheetOv <= 0 && (await overflow(pg)) <= 0, `${sheetOv}`);
   await shot('project-items');
-  await pg.getByRole('dialog').getByRole('button', { name: /3\.1\.2 옥상의조경/ }).click();
+  await pg.getByRole('dialog').locator('.dash-groups').getByRole('button', { name: /3\.1\.2 옥상의조경/ }).click();
   check(`[${label}] 항목 붙이기 됨`, await seen(pg.getByText(/사진 2장에 「3\.1\.2 옥상의조경」을 붙였어요/)));
   // 크게 보기
   await pg.locator('.dash-photo').first().getByRole('button', { name: '크게 보기' }).click();

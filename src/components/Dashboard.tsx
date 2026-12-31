@@ -33,11 +33,11 @@ import {
 } from '../shared/sync-model';
 import { BottomSheet, Logo, SwitchButton, TopNav, confirmDialog, isTouchOnly, runBusy, toast } from './ui';
 import { BuildingPanel } from './DashBuilding';
-import { ListTrash, ProjectTrash, trashPhoto, trashPin } from './DashTrash';
+import { ListTrash, ProjectTrash, trashPhoto, trashPhotos, trashPin } from './DashTrash';
 import { DocUploadButton, DocsSection } from './DashDocs';
 import { SuggestTags } from './SuggestTags';
 import { FloorTab, Thumb } from './DashFloor';
-import { AudioPlay, BigPhoto } from './DashParts';
+import { AudioPlay, BigPhoto, FloorNav, afterTrash, type BigItem } from './DashParts';
 import { PriorPanel } from './DashPrior';
 import { RegisterSheet, SetupPage, setupPath } from './DashRegister';
 import { CheckPanel } from './DashCheck';
@@ -109,6 +109,9 @@ function withRecentStage(p: ProjectListItem): ProjectListItem {
   return { ...p, stage: r.stage };
 }
 
+/** 「사진 48장」 · 아직 다 안 올라왔으면 「사진 48장 중 36장 올라옴」 */
+const photoCountText = (c: { photos: number; photosUp: number }) => (!c.photos ? '사진 없음' : c.photosUp >= c.photos ? `사진 ${c.photos}장` : `사진 ${c.photos}장 중 ${c.photosUp}장 올라옴`);
+
 // ── P1 점검 목록 ─────────────────────────────────────────
 export function DashList(props: { query: string }) {
   const loggedIn = useLoggedIn();
@@ -116,6 +119,9 @@ export function DashList(props: { query: string }) {
   const [f, setF] = useState<DashFilter>(() => parseFilter(new URLSearchParams(props.query)));
   const [showTrash, setShowTrash] = useState(false);
   const [registering, setRegistering] = useState(false);
+  // 연도·지역·용도 칸은 찾을 때만 편다(점검이 첫 화면에 보이게). 걸러 둔 값이 있으면 늘 보인다
+  const [moreOpen, setMoreOpen] = useState(false);
+  const more = moreOpen || !!(f.year || f.month || f.region || f.use);
   const touchOnly = useMemo(isTouchOnly, []);
   // 뒤로 가기 등으로 주소의 거르기 값이 바뀌면 따라간다
   useEffect(() => {
@@ -175,26 +181,30 @@ export function DashList(props: { query: string }) {
           <SwitchButton to="field" onClick={() => go('/')} />
         </TopNav>
       </header>
-      <h1>점검 목록</h1>
-      <p class="lead">여기에 등록한 집이 휴대폰 첫 화면에 나와요. 점검일이 최근인 것이 위에 있어요.</p>
-      <button class="btn btn-primary dash-register" type="button" onClick={() => setRegistering(true)}>
-        집 등록하기
-      </button>
+      <div class="dash-title">
+        <h1>점검 목록</h1>
+        <button class="btn btn-primary" type="button" onClick={() => setRegistering(true)}>
+          집 등록하기
+        </button>
+      </div>
+      <p class="lead">여기에 등록한 집이 휴대폰 첫 화면에 나와요.</p>
       {registering && <RegisterSheet onClose={() => setRegistering(false)} />}
       {showTrash && (
         <div id="list-trash">
           <ListTrash onChanged={reload} />
         </div>
       )}
-      <label class="field">
-        <span>건물 이름·주소로 찾기</span>
-        <input class="input" type="search" value={f.q} placeholder="예: 한빛, 세종대로" onInput={(e) => setFilter({ q: e.currentTarget.value })} />
-      </label>
-      {load.state === 'ok' && all.length > 0 && <ListFilters all={all} f={f} onChange={setFilter} />}
+      <input class="input" type="search" aria-label="건물 이름·주소로 찾기" value={f.q} placeholder="건물 이름·주소로 찾기" onInput={(e) => setFilter({ q: e.currentTarget.value })} />
+      {load.state === 'ok' && all.length > 0 && <ListFilters all={all} f={f} more={more} onChange={setFilter} />}
       {load.state === 'ok' && all.length > 0 && (
         <p class="dash-count" data-testid="dash-count" aria-live="polite">
           <strong class="num">{rows.length}건</strong>
           {filtered && <span class="num"> · 전체 {all.length}건</span>}
+          {!more && (
+            <button class="link" type="button" aria-expanded={false} onClick={() => setMoreOpen(true)}>
+              연도·지역·용도로 찾기
+            </button>
+          )}
           {filtered && (
             <button class="link" type="button" onClick={() => setF(EMPTY_FILTER)}>
               거르기 모두 풀기
@@ -213,7 +223,7 @@ export function DashList(props: { query: string }) {
                 <span class="main">
                   <span class="name">{p.name || '(이름 없음)'}</span>
                   <span class="sub num">
-                    {formatDate(p.date)} · 사진 {p.photosUp}/{p.photos} · <span data-testid="row-stage">{stageLabel(stageOf(p.stage))}</span>
+                    {formatDate(p.date)} · {photoCountText(p)} · <span data-testid="row-stage">{stageLabel(stageOf(p.stage))}</span>
                   </span>
                   {(p.address || p.use) && <span class="sub">{[p.address, p.use].filter(Boolean).join(' · ')}</span>}
                 </span>
@@ -227,15 +237,12 @@ export function DashList(props: { query: string }) {
   );
 }
 
-/** 목록 거르기 줄: 진행 상태 단추 + 연도·월·지역·건물 용도 고르기 칸(값마다 고르면 몇 건인지) */
-function ListFilters(props: { all: ProjectListItem[]; f: DashFilter; onChange(p: Partial<DashFilter>): void }) {
+/** 목록 거르기 줄: 진행 상태 단추 + (more) 연도·월·지역·건물 용도 고르기 칸(값마다 고르면 몇 건인지) */
+function ListFilters(props: { all: ProjectListItem[]; f: DashFilter; more: boolean; onChange(p: Partial<DashFilter>): void }) {
   const { all, f, onChange } = props;
   return (
     <div class="dash-filters">
-      <span class="dash-filter-label" id="stage-filter-label">
-        진행 상태
-      </span>
-      <div class="dash-seg" role="group" aria-labelledby="stage-filter-label" data-testid="stage-filter">
+      <div class="dash-seg" role="group" aria-label="진행 상태" data-testid="stage-filter">
         <button type="button" aria-pressed={!f.stage} onClick={() => onChange({ stage: '' })}>
           전체 <span class="cnt num">{countWithout(all, f, 'stage')}건</span>
         </button>
@@ -245,12 +252,12 @@ function ListFilters(props: { all: ProjectListItem[]; f: DashFilter; onChange(p:
           </button>
         ))}
       </div>
-      <div class="dash-selects">
+      {props.more && <div class="dash-selects">
         <Pick id="year" label="연도" none="모든 연도" value={f.year} options={facet(all, f, 'year')} onChange={(v) => onChange({ year: v, month: '' })} />
         {f.year && f.year !== NO_DATE && <Pick id="month" label="월" none="모든 달" value={f.month} options={facet(all, f, 'month')} onChange={(v) => onChange({ month: v })} />}
         <Pick id="region" label="지역" none="모든 지역" value={f.region} options={facet(all, f, 'region')} onChange={(v) => onChange({ region: v })} />
         <Pick id="use" label="건물 용도" none="모든 용도" value={f.use} options={facet(all, f, 'use')} onChange={(v) => onChange({ use: v })} />
-      </div>
+      </div>}
     </div>
   );
 }
@@ -271,7 +278,7 @@ function Pick(props: { id: string; label: string; none: string; value: string; o
   );
 }
 
-/** 점검 화면 머리: 진행 상태 단추 3개(사무실에서만 바꿈) */
+/** 점검 화면 머리: 진행 상태 고르기 칸(사무실에서만 바꿈). 늘 보이던 큰 단추 세 개는 탭과 헷갈리고 휴대폰 한 화면을 차지해 한 줄로(2026-12-31) */
 function StagePicker(props: { pid: string; stage: Stage; onChanged(s: Stage): void }) {
   const [saving, setSaving] = useState<Stage | null>(null);
   const pick = async (s: Stage) => {
@@ -289,18 +296,16 @@ function StagePicker(props: { pid: string; stage: Stage; onChanged(s: Stage): vo
     }
   };
   return (
-    <div class="dash-stage">
-      <span class="dash-stage-label" id="stage-label">
-        진행 상태
-      </span>
-      <div class="dash-seg" role="group" aria-labelledby="stage-label" data-testid="stage-picker">
+    <label class="dash-stage">
+      <span>진행 상태</span>
+      <select class="select" data-testid="stage-picker" value={saving ?? props.stage} disabled={!!saving} onChange={(e) => void pick(e.currentTarget.value as Stage)}>
         {STAGES.map((s) => (
-          <button key={s.key} type="button" aria-pressed={props.stage === s.key} disabled={!!saving} onClick={() => pick(s.key)}>
+          <option key={s.key} value={s.key}>
             {saving === s.key ? '바꾸는 중…' : s.label}
-          </button>
+          </option>
         ))}
-      </div>
-    </div>
+      </select>
+    </label>
   );
 }
 
@@ -332,6 +337,8 @@ export function DashProject(props: { pid: string }) {
   const urlsRef = useRef<UrlMap>(new Map());
   const urlsAt = useRef(0);
   const [tab, setTab] = useState<DashTab>('floor');
+  /** 방금 올린 서류 — 「사진에 항목 붙이기」로 옮겨 가 그 쪽을 골라 둔다 */
+  const [fresh, setFresh] = useState<{ pages: string[]; doc: string } | null>(null);
 
   const refresh = useCallback(
     async (opts: { quiet?: boolean; urls?: boolean } = {}) => {
@@ -385,8 +392,9 @@ export function DashProject(props: { pid: string }) {
             <div>
               <h1>{view.project.name || '(이름 없음)'}</h1>
               <p class="dash-sub num">
-                {formatDate(view.project.date)} · 사진 {view.counts.photosUp}/{view.counts.photos}
-                {!!view.panos?.photos.length && ` · 360 사진 ${view.panos.photos.length}`}
+                {formatDate(view.project.date)} · {photoCountText(view.counts)}
+                {view.counts.photos > 0 && view.counts.photosUp >= view.counts.photos && ' 모두 올라옴'}
+                {!!view.panos?.photos.length && ` · 360 사진 ${view.panos.photos.length}장`}
               </p>
             </div>
             <StagePicker
@@ -407,6 +415,7 @@ export function DashProject(props: { pid: string }) {
                 aria-selected={tab === t.key}
                 onClick={() => {
                   setTab(t.key);
+                  setFresh(null);
                   // 다른 탭에서 바꾼 것·그사이 올라온 사진이 보이게
                   if (t.key !== tab) refresh({ quiet: true });
                 }}
@@ -416,7 +425,7 @@ export function DashProject(props: { pid: string }) {
             ))}
           </div>
           {tab === 'floor' && <FloorTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} />}
-          {tab === 'tag' && <TagTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} />}
+          {tab === 'tag' && <TagTab pid={pid} view={view} urls={urls} fresh={fresh} onChanged={() => refresh({ quiet: true })} />}
           {tab === 'order' && <OrderTab pid={pid} view={view} urls={urls} />}
           {tab === 'info' && (
             <div style="margin-top:16px">
@@ -426,13 +435,34 @@ export function DashProject(props: { pid: string }) {
                 </button>
                 <p class="small muted">도면을 더 넣거나 층 이름을 고쳐요. 휴대폰에서 이 집을 다시 열면 저절로 들어가요.</p>
               </section>
+              {view.docs !== undefined && (
+                <section class="dash-setup-link">
+                  <DocUploadButton
+                    pid={pid}
+                    docs={view.docs}
+                    trashDocs={view.trash?.docs ?? []}
+                    onUploaded={async (pages, doc) => {
+                      // 다시 읽는 동안 다른 칸을 열어 적다가 화면이 넘어가 글이 사라지지 않게 막아 둔다
+                      await runBusy('올린 자료 여는 중', () => refresh({ quiet: true }));
+                      setFresh({ pages, doc });
+                      setTab('tag');
+                    }}
+                  />
+                  <p class="small muted">검사 합격증·청소 영수증 같은 서류를 넣어요. 올리면 바로 항목을 붙일 수 있어요.</p>
+                  {view.docs.length > 0 && (
+                    <button class="link" type="button" data-testid="docs-open" onClick={() => (setFresh({ pages: [], doc: view.docs![0].id }), setTab('tag'))}>
+                      올린 자료 {view.docs.length}개 보기
+                    </button>
+                  )}
+                </section>
+              )}
               <BuildingPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />
               {/* 지난번 지적·받을 서류는 이 칸을 아는 서버(2026-12-11~)일 때만 */}
               {view.prior !== undefined && <PriorPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
               {view.check !== undefined && <CheckPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
             </div>
           )}
-          <ProjectTrash pid={pid} view={view} sheetName={new Map(view.sheets.map((s) => [s.id, s.name]))} onChanged={() => refresh({ quiet: true })} />
+          <ProjectTrash pid={pid} view={view} sheetName={new Map(view.sheets.map((s) => [s.id, s.name]))} whole={tab === 'info'} onChanged={() => refresh({ quiet: true })} />
         </>
       )}
     </div>
@@ -477,29 +507,33 @@ export function DashSetup(props: { pid: string }) {
 }
 
 // ── P2 사진에 항목 붙이기 ────────────────────────────────
-type Viewing = { kind: 'photo' | 'page'; id: string; name: string };
-
-function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged(): void | Promise<void> }) {
+function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { pages: string[]; doc: string } | null; onChanged(): void | Promise<void> }) {
   const { pid, view, urls } = props;
   const docs = view.docs ?? [];
   const floors = useMemo(() => officeFloors(view), [view]);
   const names = useMemo(() => photoPlaces(view, floors), [view, floors]);
   const priorCodes = useMemo(() => new Set((view.prior?.items ?? []).flatMap(priorItemCodes)), [view.prior]);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // 방금 올린 쪽은 골라 둔 채로 연다 → 아래 「항목 붙이기」 한 번으로 붙임
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(props.fresh?.pages));
+  useEffect(() => {
+    if (props.fresh) document.getElementById(`doc-${props.fresh.doc}`)?.scrollIntoView({ block: 'start' });
+  }, []);
+  /** 고른 층만 보기('' = 모든 층) */
+  const [floorId, setFloorId] = useState('');
   const [onlyUntagged, setOnlyUntagged] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [viewing, setViewing] = useState<Viewing | null>(null);
+  const [viewing, setViewing] = useState<BigItem | null>(null);
   // 화면에서 사라진 사진·쪽은 고른 것에서도 뺀다
   useEffect(() => {
     const ids = new Set([...view.photos.map((p) => p.id), ...docs.flatMap((d) => d.pages.map((p) => p.id))]);
     setSelected((s) => new Set([...s].filter((id) => ids.has(id))));
   }, [view]);
 
-  const toggle = (id: string) =>
+  const toggle = (...ids: string[]) =>
     setSelected((s) => {
       const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
+      const add = !ids.every((id) => n.has(id));
+      for (const id of ids) if (add) n.add(id); else n.delete(id);
       return n;
     });
 
@@ -552,36 +586,65 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
     }
   };
 
-  const onUploaded = async (pageIds: string[], firstDocId: string) => {
-    await props.onChanged();
-    // 올린 쪽을 골라 둔다 → 아래 「항목 붙이기」 한 번으로 붙임
-    setSelected(new Set(pageIds));
-    setOnlyUntagged(false);
-    requestAnimationFrame(() => document.getElementById(`doc-${firstDocId}`)?.scrollIntoView({ block: 'start' }));
+  const pickedPhotos = view.photos.filter((p) => selected.has(p.id)).map((p) => p.id);
+  const trashPicked = async () => {
+    const pages = selected.size - pickedPhotos.length;
+    const unseen = pickedPhotos.filter((id) => !onScreen.has(id)).length;
+    if (await trashPhotos(pid, pickedPhotos, `${unseen ? `다른 층 등 지금 화면에 안 보이는 사진 ${unseen}장도 함께 지워요. ` : ''}${pages ? `고른 자료 ${pages}쪽은 그대로 있어요. ` : ''}`)) props.onChanged();
   };
 
   const shownOf = (g: PinGroup) => g.photos.filter((p) => !onlyUntagged || p.tags.length === 0);
-  const sections = floors.map((f) => ({ sheet: f.sheet, groups: f.groups.filter((g) => shownOf(g).length > 0 || (!onlyUntagged && g.audios.length > 0)) })).filter((x) => x.groups.length > 0);
+  // 층 목록의 숫자 = 아직 항목이 없는 사진. 기록이 있는 층만
+  const navFloors = floors.filter((f) => f.groups.some((g) => g.photos.length > 0 || g.audios.length > 0));
+  const leftOn = (f: (typeof floors)[number]) => f.photos.filter((p) => p.tags.length === 0).length;
+  const leftText = (n: number) => (n ? `${n}장 남음` : '다 붙임');
+  const only = navFloors.some((f) => f.sheet.id === floorId) ? floorId : '';
+  const sections = floors
+    .filter((f) => !only || f.sheet.id === only)
+    .map((f) => ({ sheet: f.sheet, groups: f.groups.filter((g) => shownOf(g).length > 0 || (!onlyUntagged && g.audios.length > 0)) }))
+    .filter((x) => x.groups.length > 0);
+  /** 고른 것 가운데 지금 화면에 안 보이는 것 — 다른 층 사진에 모르고 항목을 붙이거나 지우지 않게 알린다 */
+  const onScreen = new Set([...sections.flatMap((x) => x.groups.flatMap((g) => shownOf(g).map((p) => p.id))), ...docs.flatMap((d) => d.pages.filter((p) => !onlyUntagged || p.tags.length === 0).map((p) => p.id))]);
+  const hidden = [...selected].filter((id) => !onScreen.has(id)).length;
+  /** 크게 보기에서 넘겨 볼 차례: 화면에 보이는 사진 차례, 자료는 그 자료의 쪽 차례 */
+  const viewDoc = viewing?.kind === 'page' ? docs.find((d) => d.pages.some((p) => p.id === viewing.id)) : undefined;
+  const strip: BigItem[] = viewDoc
+    ? viewDoc.pages.map((p, n) => ({ kind: 'page' as const, id: p.id, name: docPageName(viewDoc.title, n + 1, extFromMime(p.mime, '')), up: p.uploaded })).filter((x) => x.up)
+    : sections.flatMap((x) => x.groups.flatMap((g) => shownOf(g).filter((p) => p.uploaded).map((p) => ({ kind: 'photo' as const, id: p.id, name: names.get(p.id)?.name ?? '' }))));
+  // 이 점검에서 이미 쓴 항목을 많이 쓴 차례로 — 47개 가운데 다시 찾지 않게
+  const used = new Map<string, number>();
+  for (const t of [...view.photos, ...docs.flatMap((d) => d.pages)].flatMap((p) => p.tags)) used.set(t, (used.get(t) ?? 0) + 1);
+  const usedItems = SEUMTEO_GROUPS.flatMap((g) => g.items)
+    .filter((it) => used.has(tagOf(it)))
+    .sort((x, y) => used.get(tagOf(y))! - used.get(tagOf(x))!)
+    .slice(0, 6);
   const docsShown = docs.some((d) => d.pages.some((p) => !onlyUntagged || p.tags.length === 0));
 
   return (
     <>
-      <div class="dash-tools">
-        {view.docs !== undefined && <DocUploadButton pid={pid} docs={docs} trashDocs={view.trash?.docs ?? []} onUploaded={onUploaded} />}
+      <p class="lead" style="margin-top:16px">사진을 눌러 고르고, 화면 아래 「항목 붙이기」를 누르세요. 붙인 항목은 누르면 빠져요.</p>
+      <div class="dash-tools dash-tag-tools">
+        <label class="dash-filter">
+          <input type="checkbox" checked={onlyUntagged} onChange={(e) => setOnlyUntagged(e.currentTarget.checked)} />
+          항목 없는 사진만
+        </label>
         {docsShown && (
           <a class="link" href="#dash-docs" onClick={(e) => (e.preventDefault(), document.getElementById('dash-docs')?.scrollIntoView({ block: 'start' }))}>
-            사무실에서 올린 자료 {docs.length}개 보기 ↓
+            사무실에서 올린 자료 {docs.length}개 보기
           </a>
         )}
       </div>
-      <p class="lead" style="margin-top:12px">
-        사진을 누르면 테두리와 「고름」이 붙어요. 그다음 화면 맨 아래에 나오는 「항목 붙이기」를 누르세요. 잘못 붙인 항목은 사진 아래 항목 이름을 누르면 빠져요.
-      </p>
-      <label class="dash-filter">
-        <input type="checkbox" checked={onlyUntagged} onChange={(e) => setOnlyUntagged(e.currentTarget.checked)} />
-        항목 없는 사진만
-      </label>
-      {sections.length === 0 && !docsShown && <p class="empty">{onlyUntagged ? '항목 없는 사진이 없어요.' : '아직 올라온 기록이 없어요.'}</p>}
+      <div class={navFloors.length > 1 ? 'dash-tag-cols' : ''}>
+      {navFloors.length > 1 && (
+        <FloorNav
+          testid="tag-floors"
+          items={[{ id: '', name: '모든 층', note: leftText(navFloors.reduce((n, f) => n + leftOn(f), 0)) }, ...navFloors.map((f) => ({ id: f.sheet.id, name: f.sheet.name || '(이름 없음)', note: leftText(leftOn(f)) }))]}
+          value={only}
+          onPick={setFloorId}
+        />
+      )}
+      <div>
+      {sections.length === 0 && (only || !docsShown) && <p class="empty">{onlyUntagged ? `${only ? '이 층에는 ' : ''}항목 없는 사진이 없어요.` : '아직 올라온 기록이 없어요.'}</p>}
       {sections.map(({ sheet, groups }) => (
         <section key={sheet.id}>
           <h2>{sheet.name}</h2>
@@ -599,16 +662,25 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
               <div class="dash-pin" key={pin.id} data-testid="dash-pin">
                 <div class="dash-pin-head">
                   <h3>{g.placed ? `${g.label}. ${locationLabel(pin) || '(위치 이름 없음)'}` : g.title}</h3>
-                  <button
-                    class="link danger"
-                    type="button"
-                    onClick={async () => {
-                      // 「층 사진」 묶음은 보이는 사진만 한 장씩(「항목 없는 사진만」을 켰으면 그 사진만)
-                      if (await trashPin(pid, rawPin, floorGroup ? shownOf(g) : g.photos)) props.onChanged();
-                    }}
-                  >
-                    {floorGroup ? '이 사진 모두 지우기' : '이 기록 지우기'}
-                  </button>
+                  <span class="link-row">
+                    {/* 기록째 지우기는 그 기록 사진을 모두 골랐을 때(또는 사진이 없을 때)만 — 사진 사이에 「지우기」를 늘어놓지 않는다(2026-12-31) */}
+                    {!floorGroup && g.photos.every((p) => selected.has(p.id)) && (
+                      <button
+                        class="link danger"
+                        type="button"
+                        onClick={async () => {
+                          if (await trashPin(pid, rawPin, g.photos)) props.onChanged();
+                        }}
+                      >
+                        이 기록 지우기
+                      </button>
+                    )}
+                    {shownOf(g).length > 1 && (
+                      <button class="link" type="button" onClick={() => toggle(...shownOf(g).map((p) => p.id))}>
+                        {shownOf(g).every((p) => selected.has(p.id)) ? '고르기 취소' : '모두 고르기'}
+                      </button>
+                    )}
+                  </span>
                 </div>
                 {pin.prior && (
                   <p class="dash-prior" data-testid="pin-prior">
@@ -654,15 +726,6 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
                           <button class="link" type="button" disabled={!p.uploaded} onClick={() => setViewing({ kind: 'photo', id: p.id, name: names.get(p.id)?.name ?? '' })}>
                             크게 보기
                           </button>
-                          <button
-                            class="link danger"
-                            type="button"
-                            onClick={async () => {
-                              if (await trashPhoto(pid, p, `${g.placed ? `${g.label}번 기록` : g.title}의 ${nth(p.id)}번째`)) props.onChanged();
-                            }}
-                          >
-                            지우기
-                          </button>
                         </div>
                       </div>
                     );
@@ -685,10 +748,21 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
         onChanged={() => void props.onChanged()}
         priorCodes={priorCodes}
       />
+      </div>
+      </div>
       {selected.size > 0 && (
-        <div class="bottombar">
+        <>
+        <div class="dash-bar-space" />
+        <div class="bottombar dash-bar">
           <div class="inner">
-            <span class="hint num">사진 {selected.size}장 골랐어요</span>
+            <span class="hint num">
+              사진 {selected.size}장 골랐어요{hidden > 0 && ` (안 보이는 ${hidden}장 포함)`}
+            </span>
+            {pickedPhotos.length > 0 && (
+              <button class="btn btn-danger" type="button" data-testid="trash-selected" onClick={trashPicked}>
+                사진 지우기
+              </button>
+            )}
             <button class="btn btn-secondary" type="button" onClick={() => setSelected(new Set())}>
               고르기 취소
             </button>
@@ -697,9 +771,27 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
             </button>
           </div>
         </div>
+        </>
       )}
       {picking && (
         <BottomSheet title={`항목 붙이기 — ${selected.size}장`} onClose={() => setPicking(false)} closeLabel="그만두기">
+          {hidden > 0 && (
+            <p class="notice" data-testid="hidden-picked">
+              고른 {selected.size}장 가운데 {hidden}장은 지금 화면에 안 보여요(다른 층 등). 그 사진에도 붙어요.
+            </p>
+          )}
+          {usedItems.length > 0 && (
+            <section class="dash-used" data-testid="used-items">
+              <h3>이 점검에서 쓴 항목</h3>
+              <div>
+                {usedItems.map((it) => (
+                  <button key={it.code} class="btn btn-secondary" type="button" onClick={() => addItem(it)}>
+                    {it.code} {it.name}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           <div class="dash-groups">
             {SEUMTEO_GROUPS.map((g) => (
               <section key={g.code}>
@@ -718,7 +810,25 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged
           </div>
         </BottomSheet>
       )}
-      {viewing && <BigPhoto pid={pid} kind={viewing.kind} id={viewing.id} name={viewing.name} onClose={() => setViewing(null)} />}
+      {viewing && (
+        <BigPhoto
+          pid={pid}
+          at={viewing}
+          list={strip}
+          onAt={setViewing}
+          onTrash={
+            viewing.kind === 'photo'
+              ? async (x) => {
+                  const photo = view.photos.find((p) => p.id === x.id);
+                  if (!photo || !(await trashPhoto(pid, photo, '이'))) return;
+                  setViewing(afterTrash(strip, x.id));
+                  props.onChanged();
+                }
+              : undefined
+          }
+          onClose={() => setViewing(null)}
+        />
+      )}
     </>
   );
 }

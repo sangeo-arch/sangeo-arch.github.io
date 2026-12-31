@@ -476,7 +476,8 @@ label.field > span, .group-label { font-size: 16px; }
 /* 사무실 정리 화면의 핀 번호 단추 — 누름 칸 44px */
 .pin-card .badge { width: 44px; height: 44px; }
 /* 처음 화면 = 찾기 + 집 목록(2026-12-21) */
-.home-search { margin-top: 4px; }
+.home-search { margin: 0 0 4px; }
+.home-first { margin: 8px 0 0; font-size: 16px; color: var(--ink-2); }
 .home-search input { min-height: 56px; }
 .home-offline { display: flex; align-items: center; gap: 4px 16px; flex-wrap: wrap; margin: 0 0 8px; }
 .home-more { margin-top: 24px; min-height: 48px; }
@@ -492,3 +493,30 @@ label.field > span, .group-label { font-size: 16px; }
 .pano-bottom .pano-say { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 600; color: var(--brand); }
 .pano-bottom.stack .pano-say { text-align: center; }
 .pano-acts { display: flex; flex-direction: column; gap: 8px; }
+
+/* ── 사용성 고침(2026-12-31) ── */
+/* 층이 많은 건물: 탭 오른쪽에 「모든 층」을 붙박아 둔다 */
+.floor-bar { flex: none; display: flex; align-items: flex-start; }
+.floor-bar .tabs { position: relative; flex: 1; min-width: 0; }
+.floor-all { flex: none; margin: 4px 20px 8px 0; color: var(--brand); border-color: var(--brand); }
+.floor-bar:has(.floor-all) .tabs { padding-right: 8px; margin-right: 8px; border-right: 1px solid var(--line); }
+/* 아래에서 올라온 칸의 붙박이 단추 — 내용이 길어도 늘 보인다 */
+.sheet-foot { position: sticky; bottom: calc(-24px - var(--safe-b)); z-index: 1; margin: 24px -20px calc(-24px - var(--safe-b)); padding: 12px 20px calc(12px + var(--safe-b)); background: var(--paper); border-top: 1px solid var(--line); }
+/* 기록 창의 분류: 고른 것만 한 줄 */
+.class-picked { display: block; font-size: 16px; color: var(--ink); }
+/* 불 켜기 — 지하·기계실에서 바로 찾게 확대 줄 옆 큰 칸 */
+.cam-torch { min-height: 44px; margin-left: 8px; padding: 0 16px; border: 1px solid #f8f7f2; border-radius: var(--r-btn); background: transparent; color: #f8f7f2; font-size: 16px; font-weight: 600; cursor: pointer; }
+.cam-torch[aria-pressed="true"] { background: #ffd66b; border-color: #ffd66b; color: #000; }
+.cam-foot { justify-content: flex-end; }
+/* 나가기 전 확인: 사진 없는 층을 누르면 바로 그 층 카메라 */
+.leave-row:has(.leave-floors) { flex-direction: column; align-items: stretch; gap: 8px; }
+.leave-floors { display: flex; flex-wrap: wrap; gap: 8px; }
+.leave-floors .chip { color: var(--danger); border-color: var(--danger); font-weight: 600; }
+.row-btn .go { flex: none; text-align: right; }
+.go-floor { display: block; font-size: 16px; font-weight: 400; color: var(--ink-2); }
+.row-btn .sub [data-testid="sync-line"] { display: inline-block; }
+/* 고르기 칸: 화살표가 테두리에 붙지 않게(브라우저 기본 화살표 대신) */
+.select { appearance: none; padding-right: 44px; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23006f95' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 6 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 16px center; }
+/* 「아직 안 본 것 N개 보기」가 데려간 줄을 잠깐 짚어 준다(이미 보이던 줄이어도 눌린 줄 알게) */
+.leave-here { animation: leave-here 1.6s ease-out; }
+@keyframes leave-here { from { background: #cfe6ee; } to { background: transparent; } }

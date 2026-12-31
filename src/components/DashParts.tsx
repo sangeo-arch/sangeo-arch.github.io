@@ -44,41 +44,71 @@ export function useLeaveGuard(on: boolean) {
   }, [on]);
 }
 
-/** 크게 보기(원본) — 여기서 이 사진 하나 받기. 현장 사진(photo)·올린 자료의 쪽(page) */
-export function BigPhoto(props: { pid: string; kind: 'photo' | 'page'; id: string; name: string; onClose(): void }) {
-  const [blob, setBlob] = useState<Blob | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState('');
+/** 크게 보기에서 넘겨 볼 사진 하나 */
+export interface BigItem {
+  kind: 'photo' | 'page';
+  id: string;
+  name: string;
+}
+
+/** 크게 보기(원본) — 여기서 이 사진 하나 받기. 현장 사진(photo)·올린 자료의 쪽(page). list = 화면에 보이는 차례(닫지 않고 넘겨 본다) */
+export function BigPhoto(props: { pid: string; at: BigItem; list?: readonly BigItem[]; onAt?(x: BigItem): void; onTrash?(x: BigItem): void; onClose(): void }) {
+  const { at } = props;
+  // 넘기는 사이 앞 사진이 새 이름으로 받아지지 않게 받은 그림에 사진 id 를 같이 적는다
+  const [got, setGot] = useState<{ id: string; blob: Blob; url: string } | null>(null);
+  const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
+  const blob = got?.id === at.id ? got.blob : null;
+  const url = got?.id === at.id ? got.url : null;
+  const error = failed?.id === at.id ? failed.text : '';
+  const setError = (text: string) => setFailed({ id: at.id, text });
+  const list = props.list ?? [];
+  const i = list.findIndex((x) => x.id === at.id);
+  const step = (d: number) => {
+    const to = i >= 0 ? list[i + d] : undefined;
+    if (to) props.onAt?.(to);
+  };
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    // 지울지 묻는 창이 떠 있으면 그 창의 것
+    if (document.querySelector('.dialog')) return;
+    if (e.key === 'Escape') props.onClose();
+    if (e.key === 'ArrowLeft') step(-1);
+    if (e.key === 'ArrowRight') step(1);
+  };
   useBackToClose(true, props.onClose);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   useEffect(() => {
     let alive = true;
     let made: string | null = null;
+    // 앞에 본 사진으로 되돌아왔을 때 버린 그림·지난 오류가 다시 뜨지 않게
+    setFailed(null);
     (async () => {
       try {
-        const u = (await api.urls(props.pid, [{ kind: props.kind, id: props.id }])).urls[0]?.url;
+        const u = (await api.urls(props.pid, [{ kind: at.kind, id: at.id }])).urls[0]?.url;
         if (!u) throw new Error('none');
         const b = await fetchFile(u);
         if (!alive) return;
         made = URL.createObjectURL(b);
-        setBlob(b);
-        setUrl(made);
+        setGot({ id: at.id, blob: b, url: made });
       } catch {
         if (alive) setError('사진을 받지 못했어요. 닫고 다시 해 주세요.');
       }
     })();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && props.onClose();
-    window.addEventListener('keydown', onKey);
     return () => {
       alive = false;
-      window.removeEventListener('keydown', onKey);
       if (made) URL.revokeObjectURL(made);
+      setGot(null);
     };
-  }, [props.kind, props.id]);
+  }, [at.kind, at.id]);
   return (
     <div class="viewer" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
       <div class="vbar">
-        <span class="name">{props.name}</span>
-        <button type="button" disabled={!blob} onClick={() => blob && saveBlob(blob, props.name)}>
+        <span class="name">{at.name}</span>
+        <button type="button" disabled={!blob} onClick={() => blob && saveBlob(blob, at.name)}>
           이 사진 받기
         </button>
         <button type="button" onClick={props.onClose}>
@@ -87,11 +117,63 @@ export function BigPhoto(props: { pid: string; kind: 'photo' | 'page'; id: strin
       </div>
       <div class="vimg">
         {url && !error ? (
-          <img src={url} alt={props.name} onError={() => setError('이 화면에서 열 수 없는 사진이에요(아이폰 사진 형식). 「이 사진 받기」로 받아서 보세요.')} />
+          <img src={url} alt={at.name} onError={() => setError('이 화면에서 열 수 없는 사진이에요(아이폰 사진 형식). 「이 사진 받기」로 받아서 보세요.')} />
         ) : (
           <p style="color:#f8f7f2">{error || '불러오는 중…'}</p>
         )}
       </div>
+      {i >= 0 && list.length > 1 && (
+        <div class="vnav">
+          <button type="button" disabled={i === 0} onClick={() => step(-1)}>
+            이전 사진
+          </button>
+          <span class="vpos num">
+            {i + 1} / {list.length}
+          </span>
+          <button type="button" disabled={i === list.length - 1} onClick={() => step(1)}>
+            다음 사진
+          </button>
+        </div>
+      )}
+      {props.onTrash && (
+        <div class="vdel">
+          <button type="button" onClick={() => props.onTrash!(at)}>
+            이 사진 지우기
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 지금 사진을 지운 뒤 이어 볼 사진(뒤 → 앞 → 없으면 닫기) */
+export function afterTrash(list: readonly BigItem[], id: string): BigItem | null {
+  const i = list.findIndex((x) => x.id === id);
+  return list[i + 1] ?? list[i - 1] ?? null;
+}
+
+/**
+ * 층 고르기 — PC 는 왼쪽 세로 줄, 휴대폰은 고르기 칸 하나. 옆으로 미는 줄이면 층이 많을 때 뒤 층이 안 보인다(2026-12-31).
+ * 둘 다 그려 두고 화면 폭에 맞는 것만 보인다(dashboard.css).
+ */
+export function FloorNav(props: { testid: string; items: readonly { id: string; name: string; note: string; warn?: boolean }[]; value: string; onPick(id: string): void }) {
+  return (
+    <div class="dash-floor-nav">
+      <nav class="dash-floors" aria-label="층 고르기" data-testid={props.testid}>
+        {props.items.map((f) => (
+          <button key={f.id} type="button" aria-pressed={f.id === props.value} onClick={() => props.onPick(f.id)}>
+            <span>{f.name}</span>
+            <span class={`cnt num${f.warn ? ' none' : ''}`}>{f.note}</span>
+          </button>
+        ))}
+      </nav>
+      <select class="select dash-floor-select" aria-label="층 고르기" data-testid={`${props.testid}-select`} value={props.value} onChange={(e) => props.onPick(e.currentTarget.value)}>
+        {props.items.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name} · {f.note}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

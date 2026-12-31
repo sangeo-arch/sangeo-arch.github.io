@@ -128,6 +128,7 @@ const errors = [];
   await toFloor();
   await pg.getByRole('button', { name: '메뉴', exact: true }).click();
   await pg.locator('.sheet-panel').waitFor();
+  // 로그인하지 않은 휴대폰이라 메뉴가 펴져 있다(로그인했으면 접힘 — fast-sync-check ⑤)
   await pg.getByRole('button', { name: /PC로 보내기/ }).click();
   await pg.waitForFunction(() => location.hash.endsWith('/send'));
   await pg.waitForTimeout(300);
@@ -135,6 +136,64 @@ const errors = [];
   ok('⑥ 메뉴 → PC로 보내기 → 「뒤로」 한 번에 층 화면', (await pg.getByTestId('capture-start').isVisible()) && (await sheetOpen()) === 0, await where());
   await back();
   ok('⑥ 또 「뒤로」 → 점검 목록', await home(), await where());
+
+  // ⑩ 층 바꾸기·나가기 전 확인 (층 5개짜리 집)
+  await pg.evaluate(async () => {
+    const db = await import('/src/lib/db.ts');
+    const p = await db.createProject('예시빌딩 층많음', '2026-12-31');
+    const now = Date.now();
+    const c = new OffscreenCanvas(600, 400);
+    c.getContext('2d').fillRect(0, 0, 10, 10);
+    const blob = await c.convertToBlob({ type: 'image/png' });
+    let first = '';
+    for (let i = 0; i < 5; i += 1) {
+      const id = db.newId();
+      first ||= id;
+      await db.putSheet({ id, projectId: p.id, name: `${i + 1}층`, order: i, kind: 'plan', mime: 'image/png', width: 600, height: 400, blob, createdAt: now, updatedAt: now });
+    }
+    const pin = db.newId();
+    await db.putPin({ id: pin, projectId: p.id, sheetId: first, number: 1, x: 0.5, y: 0.5, location: '', memo: '', createdAt: now, updatedAt: now });
+    await db.addPhotoTo({ sheetId: first, pinId: pin }, { id: db.newId(), blob, thumb: blob, mime: 'image/png', origName: 'a.png', size: blob.size, takenAt: now, createdAt: now });
+  });
+  const openMany = async () => {
+    if (!(await home())) await pg.goto(`${APP}#/`);
+    await pg.waitForTimeout(700);
+    await pg.getByTestId('project-row').filter({ hasText: '예시빌딩 층많음' }).first().click();
+    await pg.getByTestId('capture-start').waitFor();
+    await pg.waitForTimeout(400);
+  };
+  const tab = () => pg.locator('.tab[aria-selected="true"]').first().textContent();
+  const pick = async (n) => {
+    await pg.getByTestId('all-floors').click();
+    await pg.locator('.cam-cover').getByRole('button', { name: new RegExp(`^${n}층`) }).click();
+    await pg.locator('.tab[aria-selected="true"]', { hasText: `${n}층` }).waitFor();
+    await pg.waitForTimeout(400);
+  };
+  await openMany();
+  await pg.getByTestId('all-floors').click();
+  await pg.locator('.cam-cover').waitFor();
+  await back();
+  ok('⑩ 「모든 층」에서 「뒤로」 → 그 화면만 닫힘', (await pg.locator('.cam-cover').count()) === 0 && (await pg.getByTestId('capture-start').isVisible()), await where());
+  await pick(5);
+  await pick(3);
+  ok('⑩ 「모든 층」으로 5층 → 3층', /3층/.test(await tab()), await tab());
+  await back();
+  ok('⑩ 층을 두 번 바꾼 뒤 「뒤로」 한 번 → 점검 목록(앞 층으로 안 감)', await home(), await where());
+  await openMany();
+  await pg.locator('.field-screen .back').click();
+  await pg.getByTestId('leave-check').waitFor();
+  await back();
+  ok('⑩ 나가기 전 확인에서 「뒤로」 → 층 화면', (await pg.getByTestId('leave-check').count()) === 0 && (await pg.getByTestId('capture-start').isVisible()), await where());
+  await pg.locator('.field-screen .back').click();
+  await pg.getByTestId('leave-check').getByRole('button', { name: /^4층 찍기/ }).click();
+  await pg.waitForFunction(() => document.querySelector('.cam video')?.videoWidth > 0);
+  await back();
+  await pg.waitForTimeout(700);
+  ok('⑩ 확인 → 「4층 찍기」 → 카메라에서 「뒤로」 → 확인 화면으로', (await pg.locator('.cam').count()) === 0 && (await pg.getByTestId('leave-check').isVisible()), await where());
+  await back();
+  ok('⑩ 또 「뒤로」 → 4층 화면', (await pg.getByTestId('leave-check').count()) === 0 && (await pg.getByTestId('capture-start').isVisible()), await where());
+  await back();
+  ok('⑩ 또 「뒤로」 → 점검 목록', await home(), await where());
 
   // ⑨ 사진 크게 보기·확인 창
   await toFloor();

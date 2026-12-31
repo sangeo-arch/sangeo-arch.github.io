@@ -158,7 +158,9 @@ check(`「보고서 작성」만 ${want}건`, (await rowsAre(want)) === want && 
 check('거르기 값이 주소에 남음(stage=report)', (await hp({ stage: 'report' })).stage === 'report', await page.evaluate(() => location.hash));
 check('줄마다 진행 상태 글자', (await page.getByTestId('row-stage').allTextContents()).every((t) => t === '보고서 작성'));
 
-// 연도 → 월
+// 연도 → 월(칸은 찾을 때만 편다)
+check('처음엔 연도·지역·용도 칸이 접혀 있음', (await page.getByTestId('pick-year').count()) === 0);
+await page.getByRole('button', { name: '연도·지역·용도로 찾기' }).click();
 await page.getByTestId('pick-year').selectOption('2025');
 want = count((s) => s.stage === 'report' && s.year === '2025');
 check(`+ 2025년 ${want}건`, (await rowsAre(want)) === want, `${await rows().count()}`);
@@ -215,10 +217,10 @@ const target = (await rows().first().locator('.name').textContent()).trim();
 const tgt = seed.find((s) => s.name === target);
 await rows().first().click();
 await page.getByTestId('stage-picker').waitFor();
-check('점검 화면: 지금 상태 「보고서 작성」이 눌려 있음', (await page.getByTestId('stage-picker').getByRole('button', { name: '보고서 작성' }).getAttribute('aria-pressed')) === 'true');
-await page.getByTestId('stage-picker').getByRole('button', { name: '납품 완료' }).click();
+check('점검 화면: 지금 상태 「보고서 작성」이 골라져 있음', (await page.getByTestId('stage-picker').inputValue()) === 'report');
+await page.getByTestId('stage-picker').selectOption({ label: '납품 완료' });
 await page.getByText('「납품 완료」 상태로 바꿨어요.').waitFor({ timeout: 10000 });
-check('「납품 완료」 단추가 눌림', (await page.getByTestId('stage-picker').getByRole('button', { name: '납품 완료' }).getAttribute('aria-pressed')) === 'true');
+check('「납품 완료」가 골라짐', (await page.getByTestId('stage-picker').inputValue()) === 'delivered');
 const srv = (await api('GET', `/p/${tgt.id}`)).view.project;
 check('서버에 납품 완료로 저장', srv.stage === 'delivered', srv.stage);
 await page.screenshot({ path: resolve(out, '3-project-stage.png') });

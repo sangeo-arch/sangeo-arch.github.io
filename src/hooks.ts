@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import { afterOurBack, onSheetMark } from './lib/backGuard';
+import { afterOurBack, onSheetMark, swapUnderMark } from './lib/backGuard';
 import { loadProjectData, onDbChange } from './lib/db';
 import { splitPanos } from './lib/panoPin';
 import type { ProjectData } from './lib/types';
@@ -37,7 +37,14 @@ export function useRoute(): Route {
   return state.route;
 }
 
-export function go(path: string): void {
+/** swap = 지금 주소를 바꿔 쓴다(층 바꾸기처럼 「뒤로」로 하나씩 되돌아갈 것이 아닌 이동) */
+export function go(path: string, swap = false): void {
+  if (swap)
+    return swapUnderMark(() => {
+      // location.replace 는 popstate 도 내서 덮인 것이 「뒤로」로 알고 닫힌다 → 주소만 바꾸고 직접 알린다
+      history.replaceState(null, '', `#${path}`);
+      window.dispatchEvent(new Event('hashchange'));
+    });
   // 덮인 것(아래에서 올라온 칸 등)을 닫으며 걷어 내는 「뒤로」가 아직이면 끝난 뒤에 간다(먼저 가면 그 「뒤로」가 이동을 되돌린다).
   // 그 기록(lib/backGuard.ts) 위에서 다른 화면으로 가면 그 자리를 바꿔 쓴다 — 그냥 더하면 뒤에 남아 「뒤로」를 한 번 헛누르게 된다
   afterOurBack(() => {

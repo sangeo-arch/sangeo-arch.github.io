@@ -327,7 +327,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
           onClose={() => setMoving(false)}
         />
       )}
-      {big && <BigPhoto pid={pid} kind="photo" id={big.id} name={big.name} onClose={() => setBig(null)} />}
+      {big && <BigPhoto pid={pid} at={{ kind: 'photo', id: big.id, name: big.name }} onClose={() => setBig(null)} />}
     </section>
   );
 }

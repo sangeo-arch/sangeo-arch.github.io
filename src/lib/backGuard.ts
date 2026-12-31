@@ -33,6 +33,22 @@ export function afterOurBack(fn: () => void): void {
   else fn();
 }
 
+/**
+ * 지금 화면의 주소를 바꿔 쓴다(층 바꾸기). 맨 위가 우리 기록이면 그것부터 걷어 내고 바꾼다 —
+ * 그 자리를 바꿔 쓰면 아래에 앞 층 주소가 남아 「뒤로」가 앞 층으로 간다(2026-12-31 검토).
+ * 바꾼 뒤에도 덮인 것이 남아 있으면(나가기 전 확인) 기록을 다시 맨 위에 둔다.
+ */
+export function swapUnderMark(fn: () => void): void {
+  if (!onSheetMark()) return afterOurBack(fn);
+  waiting.push(() => {
+    fn();
+    setTimeout(() => {
+      if (stack.length && !onSheetMark() && !backPending) history.pushState(SHEET_MARK, '', location.href);
+    });
+  });
+  if (!backPending) ourBack();
+}
+
 if (typeof window !== 'undefined')
   window.addEventListener('popstate', () => {
     if (backPending) {

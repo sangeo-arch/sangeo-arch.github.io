@@ -4,6 +4,7 @@
  */
 import { openDB, type DBSchema, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { isUnplaced, newFloorPin } from './floorPin';
+import { lastFloor } from './lastFloor';
 import { isPano } from './panoPin';
 import { nextPinNumber } from './numbering';
 import { defaultPlace } from './record';
@@ -219,13 +220,15 @@ export interface ProjectSummary {
   photos: number;
   audios: number;
   bytes: number;
+  /** 오늘 마지막으로 사진을 찍은 층(「이어 찍기」) */
+  lastFloor?: string;
 }
 
 export async function summarizeProject(id: string): Promise<ProjectSummary> {
   const db = await getDb();
   const [sheets, pins, photos, audios] = await Promise.all([
     db.getAllFromIndex('sheets', 'projectId', id),
-    db.getAllKeysFromIndex('pins', 'projectId', id),
+    db.getAllFromIndex('pins', 'projectId', id),
     db.getAllFromIndex('photos', 'projectId', id),
     db.getAllFromIndex('audios', 'projectId', id),
   ]);
@@ -234,7 +237,15 @@ export async function summarizeProject(id: string): Promise<ProjectSummary> {
     photos.reduce((s, x) => s + x.blob.size + x.thumb.size, 0) +
     audios.reduce((s, x) => s + x.blob.size, 0);
   // 「층 사진」 묶음과 360 자리는 핀 수에 넣지 않는다
-  return { sheets: sheets.length, pins: pins.filter((k) => !isUnplaced({ id: k }) && !isPano({ id: k })).length, panos: pins.filter((k) => isPano({ id: k })).length, photos: photos.length, audios: audios.length, bytes };
+  return {
+    sheets: sheets.length,
+    pins: pins.filter((p) => !isUnplaced(p) && !isPano(p)).length,
+    panos: pins.filter((p) => isPano(p)).length,
+    photos: photos.length,
+    audios: audios.length,
+    bytes,
+    lastFloor: lastFloor(photos, pins, sheets, Date.now())?.name,
+  };
 }
 
 // ── 도면 ──────────────────────────────────────────────

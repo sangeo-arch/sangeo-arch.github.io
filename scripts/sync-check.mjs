@@ -310,7 +310,7 @@ await p.getByRole('button', { name: '이 휴대폰에서만 지우기' }).click(
 await p.getByRole('alertdialog').getByRole('button', { name: '이 휴대폰에서만 지우기' }).click();
 const gone = await seen(p.getByText('이 휴대폰에서 지웠어요. 서버에는 그대로 있어요.'), 15000);
 const leftRow = p.locator('[data-testid="project-row"]', { hasText: '한빛빌딩 올리기 확인' });
-check('빠진 파일이 0이면 휴대폰에서 지움', gone && (await seen(leftRow.getByText('처음 열 때 도면을 받아요'), 10000)), await p.locator('[data-testid="project-row"]').allTextContents());
+check('빠진 파일이 0이면 휴대폰에서 지움', gone && (await seen(leftRow.getByText(/^받기 ›/), 10000)), await p.locator('[data-testid="project-row"]').allTextContents());
 check('지운 집은 목록에 「서버에 있는 집」으로 남음(올라간 수 줄 없음)', (await leftRow.count()) === 1 && (await leftRow.locator('[data-testid="sync-line"]').count()) === 0);
 const list = (await api('/p')).projects;
 const v4 = (await api(`/p/${pid}`)).view;

@@ -138,12 +138,16 @@ await page.screenshot({ path: resolve(out, '2-building.png'), fullPage: true });
 
 // ② 사진·기록 지우기 → 휴지통 → 되살리기
 await page.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
-await page.getByTestId('dash-photo').first().getByRole('button', { name: '지우기' }).click();
+check('사진 옆에는 「지우기」가 없음(고른 뒤 아래에서)', (await page.locator('[data-testid="dash-pin"]').getByRole('button', { name: /지우기/ }).count()) === 0);
+await page.getByTestId('dash-photo').first().locator('.thumb').click();
+await page.getByTestId('trash-selected').click();
 await page.getByRole('button', { name: '휴지통으로' }).click();
-await page.getByText('휴지통으로 옮겼어요.').waitFor();
+await page.getByText(/사진 1장을 휴지통으로 옮겼어요/).waitFor();
 await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-photo"]').length === 2, null, { timeout: 10000 });
 check('사진 지우기 → 화면에서 빠짐', (await page.getByTestId('dash-photo').count()) === 2);
-await page.getByRole('button', { name: '이 기록 지우기' }).last().click();
+const lastPin = page.getByTestId('dash-pin').last();
+for (const t of await lastPin.locator('.dash-photo .thumb').all()) await t.click();
+await lastPin.getByRole('button', { name: '이 기록 지우기' }).click();
 await page.getByRole('button', { name: '휴지통으로' }).click();
 await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-pin"]').length === 1, null, { timeout: 10000 });
 check('기록 지우기 → 화면에서 빠짐', (await page.getByTestId('dash-pin').count()) === 1);
@@ -157,6 +161,8 @@ await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-p
 check('사진 되살리기', (await page.getByTestId('dash-photo').count()) === 3);
 
 // ③ 점검 지우기 → 휴지통 → 되살리기, 목록 주소·주소로 찾기
+check('사진 보는 탭에는 「이 점검 지우기」가 없음', (await page.getByRole('button', { name: '이 점검 지우기' }).count()) === 0);
+await page.getByRole('tab', { name: '건물 정보·서류' }).click();
 await page.getByRole('button', { name: '이 점검 지우기' }).click();
 await page.getByRole('button', { name: '휴지통으로' }).click();
 await page.getByRole('heading', { name: '점검 목록' }).waitFor();
