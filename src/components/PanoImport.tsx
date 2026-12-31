@@ -1,5 +1,5 @@
 /**
- * 「사진 모으기」(사무실 PC, 2026-12-30) — 휴대폰 사진은 저절로 올라오고, 360 카메라 사진은 여기서 골라 넣는다.
+ * 「360 사진 넣기」(사무실 PC, 2026-12-30. 처음 이름은 「사진 모으기」) — 휴대폰 사진은 저절로 올라오고, 360 카메라 사진은 여기서 골라 넣는다.
  * 찍은 시각으로 자리를 찾고(lib/panoPair.ts), 확실하지 않은 것만 사람이 도면에서 고른다. 원본은 그대로 올린다.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -192,7 +192,7 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
   const close = async () => {
     const left = picked.length - skipped.length;
     if (left) {
-      const ok = await confirmDialog({ title: '사진 모으기를 그만둘까요?', message: `아직 안 넣은 사진 ${left}장이 있어요. 사진은 이 PC에 그대로 있고, 고른 자리만 사라져요.`, confirmLabel: '그만두기', cancelLabel: '계속하기' });
+      const ok = await confirmDialog({ title: '360 사진 넣기를 그만둘까요?', message: `아직 안 넣은 사진 ${left}장이 있어요. 사진은 이 PC에 그대로 있고, 고른 자리만 사라져요.`, confirmLabel: '그만두기', cancelLabel: '계속하기' });
       if (!ok) return;
     }
     props.onClose();
@@ -221,7 +221,7 @@ export function PanoImport(props: { pid: string; view: ProjectView; urls: UrlMap
   return (
     <section class="pano-gather" data-testid="pano-import">
       <div class="dash-item-head">
-        <h2>사진 모으기</h2>
+        <h2>360 사진 넣기</h2>
         <button class="btn btn-secondary" type="button" onClick={close}>
           ‹ 층별로 보기
         </button>

@@ -1,6 +1,6 @@
 // 360 촬영 · 사진 모으기 · 돌려 보고 자르기 확인(실제 Edge, 가짜 서버) — 2026-12-30.
 //   ① 휴대폰: 「360 촬영」 → 도면에 자리 누르기 → 다시 찍기·옮기기·지우기 → 서버로
-//   ② 사무실: 「사진 모으기」 → 찍은 시각으로 자리 찾기 → 못 찾은 것 고르기 → 넣기
+//   ② 사무실: 「360 사진 넣기」 → 찍은 시각으로 자리 찾기 → 못 찾은 것 고르기 → 넣기
 //   ③ 사무실: 네모 → 돌려 보기 → 칸에 맞춰 보고서 사진으로 → 화면에 보이던 것과 잘린 것이 같은지
 //   ④ 카메라 시계가 9시간 다를 때 한 장으로 맞추기
 //   ⑤ 휴대폰 너비 375px 에서도 넘치지 않는지
@@ -289,7 +289,7 @@ async function phoneThenGather() {
   check('서버에 자리 5곳', spots.length === 5, spots.map((s) => `${s.number}`).join());
 
   // ── ② 사진 모으기 ──────────────────────────────────────────
-  console.log('② 사무실 「사진 모으기」');
+  console.log('② 사무실 「360 사진 넣기」');
   const oc = await browser.newContext({ viewport: { width: 1360, height: 900 }, acceptDownloads: true });
   const o = await oc.newPage();
   watch(o, '사무실');
@@ -309,7 +309,10 @@ async function phoneThenGather() {
   const at = [...pressed.map((t) => t + lag), pressed.at(-1) + 9000];
   const pics = ['base_1.jpg', 'base_2.jpg', 'base_5.jpg', 'big.jpg', 'base_3.jpg', 'base_6.jpg', 'base_4.jpg'];
   const files = pics.map((n, i) => ({ name: camName(at[i], i + 1), mimeType: 'image/jpeg', buffer: mark(fx(n), i + 1) }));
-  await o.getByTestId('add-photos').click();
+  const blank = async () => (await o.getByTestId('blank-360').textContent()).trim();
+  check('사진 없는 360 자리를 층별로 보기에서 알림', /^360 자리 5곳에 사진이 아직 없어요 \(.*3층 1곳.*\)\.$/.test(await blank()) && /4층 4곳/.test(await blank()), await blank());
+  const row3 = o.getByTestId('floor-list').getByRole('button', { name: /3층/ });
+  check('360 자리만 있는 층은 「없음」이 아니라 「360 1곳」', /360 1곳/.test(await row3.textContent()) && (await row3.locator('.none').count()) === 0, await row3.textContent());
   await o.getByTestId('gather').click();
   await o.getByTestId('pano-import').waitFor();
   await o.screenshot({ path: resolve(out, '5-사진모으기-처음.png') });
@@ -363,8 +366,9 @@ async function phoneThenGather() {
   check('같은 사진을 또 고르면 이미 들어 있다고', await seen(o.getByText('고른 사진 3장은 이미 들어 있어요.')));
   await o.getByRole('button', { name: '‹ 층별로 보기' }).click();
   // 남은 것이 있으면 그만둘지 여쭌다
-  if (await o.getByText('사진 모으기를 그만둘까요?').isVisible().catch(() => false)) await o.getByRole('button', { name: '그만두기' }).last().click();
+  if (await o.getByText('360 사진 넣기를 그만둘까요?').isVisible().catch(() => false)) await o.getByRole('button', { name: '그만두기' }).last().click();
   await o.getByTestId('floor-list').waitFor();
+  check('다 넣으면 알림이 사라짐', (await o.getByTestId('blank-360').count()) === 0);
   check('사진 수에 360 이 몇 장인지 따로 적음(목록과 같은 수)', /사진 8장 모두 올라옴 \(360 사진 6장 포함\)$/.test((await o.locator('.dash-sub').first().textContent()).trim()), await o.locator('.dash-sub').first().textContent());
 
   // 사무실이 사진을 넣은 자리는 휴대폰에서 지울 수 없다(휴대폰에는 그 사진이 없어 모르고 지운다)
@@ -550,7 +554,6 @@ async function clockOff() {
   await o.goto(`${APP}#/d/${PID2}`);
   await login(o);
   await o.goto(`${APP}#/d/${PID2}`);
-  await o.getByTestId('add-photos').click();
   await o.getByTestId('gather').click();
   await o.getByTestId('pano-input').setInputFiles(late);
   check('시계가 다른 것 같다고 알리고, 그때는 그 단추 하나만', (await seen(o.getByTestId('clock-fix'))) && (await o.locator('.pano-gather .btn-primary').count()) === 1 && (await o.getByTestId('pano-run').count()) === 0);
@@ -607,15 +610,16 @@ async function clockOff() {
 async function narrow() {
   const { PID, spots } = await filled('한빛빌딩 신관', [[1, 'base_2.jpg']]);
   const n = await office('375', PID, 375, 740);
-  await n.getByTestId('add-photos').click();
+  await n.screenshot({ path: resolve(out, '11-3-층별로-375.png'), fullPage: true });
+  goodLayout('층별로 보기 + 360 알림(375)', await layout(n, '.dash-floor-tab'));
   await n.getByTestId('gather').click();
   await n.getByTestId('pano-input').setInputFiles([[spots[4].createdAt + 60_000, 'base_4.jpg'], [spots[0].createdAt + 5000, 'base_1.jpg']].map(([t, f], i) => ({ name: camName(t, i + 1), mimeType: 'image/jpeg', buffer: mark(fx(f), 55 + i) })));
   await n.getByTestId('pano-count').waitFor();
   if (await n.getByTestId('pano-ask').count()) await n.getByTestId('pano-ask').click();
-  goodLayout('사진 모으기(375)', await layout(n, '[data-testid="pano-import"]'));
+  goodLayout('360 사진 넣기(375)', await layout(n, '[data-testid="pano-import"]'));
   await n.screenshot({ path: resolve(out, '12-사진모으기-375.png'), fullPage: true });
   await n.getByRole('button', { name: '‹ 층별로 보기' }).click();
-  if (await seen(n.getByText('사진 모으기를 그만둘까요?'), 1500)) await n.getByRole('button', { name: '그만두기' }).last().click();
+  if (await seen(n.getByText('360 사진 넣기를 그만둘까요?'), 1500)) await n.getByRole('button', { name: '그만두기' }).last().click();
   await n.getByTestId('floor-list-select').selectOption({ index: await n.getByTestId('floor-list-select').locator('option').evaluateAll((x) => x.findIndex((e) => /4층/.test(e.textContent))) });
   await tapSquare(n.getByTestId('floor-plan'), '2');
   await n.locator('[data-testid="pano-stage"][data-ready="true"]').waitFor({ timeout: 30000 });

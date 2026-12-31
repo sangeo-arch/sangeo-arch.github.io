@@ -37,6 +37,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
   // 도면 없는 곳은 무엇이라도 들어 있을 때만(사무실에서 잘못 만든 빈 층이 목록에 남지 않게)
   const spots = useMemo(() => panoSpots(withLost(view)), [view]);
   const listed = floors.filter((f) => f.sheet.kind === 'plan' || f.groups.some((g) => g.placed || hasContent(g)) || spots.some((s) => s.pin.sheetId === f.sheet.id));
+  const blank360 = useMemo(() => blankText(spots, listed), [spots, floors]);
   const [floorId, setFloorId] = useState<string>('');
   const floor = listed.find((f) => f.sheet.id === floorId) ?? listed.find((f) => f.photos.length > 0) ?? listed[0];
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -192,7 +193,15 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
         <button class="btn btn-secondary" type="button" data-testid="add-photos" onClick={() => setAdding(true)}>
           사진 넣기
         </button>
+        <button class="btn btn-secondary" type="button" data-testid="gather" onClick={() => setPanel('gather')}>
+          360 사진 넣기
+        </button>
       </div>
+      {blank360 && (
+        <p class="dash-blank360" data-testid="blank-360">
+          {blank360}
+        </p>
+      )}
       {adding && (
         <BottomSheet title="어떤 사진을 넣을까요?" onClose={() => setAdding(false)} closeLabel="그만두기">
           <ul class="list">
@@ -246,7 +255,10 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
         <div class={`dash-office${floor.sheet.kind === 'noplan' ? ' noplan' : ''}`}>
           <FloorNav
             testid="floor-list"
-            items={listed.map((f) => ({ id: f.sheet.id, name: f.sheet.name || '(이름 없음)', note: f.photos.length ? `${f.photos.length}장` : '없음', warn: !f.photos.length }))}
+            items={listed.map((f) => {
+              const n360 = spots.filter((s) => s.pin.sheetId === f.sheet.id).length;
+              return { id: f.sheet.id, name: f.sheet.name || '(이름 없음)', note: f.photos.length ? `${f.photos.length}장` : n360 ? `360 ${n360}곳` : '없음', warn: !f.photos.length && !n360 };
+            })}
             value={floor.sheet.id}
             onPick={openFloor}
           />
@@ -365,9 +377,17 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
   );
 }
 
-/** 「사진 넣기」에서 고르는 세 가지 */
+/** 자리만 누르고 360 사진을 아직 안 넣은 곳. 없으면 빈 글 */
+function blankText(spots: readonly PanoSpot[], floors: readonly OfficeFloor[]): string {
+  const blank = spots.filter((s) => !s.photos.some((p) => p.uploaded));
+  if (!blank.length) return '';
+  const by = floors.map((f) => ({ name: f.sheet.name || '(이름 없음)', n: blank.filter((s) => s.pin.sheetId === f.sheet.id).length })).filter((x) => x.n > 0);
+  const where = by.slice(0, 4).map((x) => (by.length > 1 ? `${x.name} ${x.n}곳` : x.name));
+  return `360 자리 ${blank.length}곳에 사진이 아직 없어요${where.length ? ` (${where.join(', ')}${by.length > 4 ? ` 외 ${by.length - 4}개 층` : ''})` : ''}.`;
+}
+
+/** 「사진 넣기」에서 고르는 두 가지 */
 const ADDS = [
-  { to: 'gather', name: '사진 모으기', sub: '360 카메라로 찍은 사진을 도면의 찍은 자리에 넣어요' },
   { to: 'import', name: '휴대폰 사진 넣기', sub: '앱 없이 휴대폰 카메라로 찍은 사진을 층별로 넣어요' },
   { to: 'merge', name: '다른 점검에서 사진 가져오기', sub: '같은 건물이 점검 두 개로 나뉘었을 때 하나로 모아요' },
 ] as const;

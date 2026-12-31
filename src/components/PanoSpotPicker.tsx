@@ -1,4 +1,4 @@
-/** 360 사진 한 장의 자리를 도면에서 고르기(2026-12-30) — 「사진 모으기」와 360 화면의 「다른 자리로 옮기기」가 같이 쓴다 */
+/** 360 사진 한 장의 자리를 도면에서 고르기(2026-12-30) — 「360 사진 넣기」와 360 화면의 「다른 자리로 옮기기」가 같이 쓴다 */
 import { useEffect, useState } from 'preact/hooks';
 import type { PanoSpot } from '../lib/panoPin';
 import type { PlanImage } from './DashParts';

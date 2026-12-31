@@ -236,7 +236,8 @@
   .sheet-panel:not(:has(.dash-groups)), .sheet-ghost:not(:has(.dash-groups)) { left: calc(50% - 380px); right: auto; width: 760px; bottom: auto; top: 12vh; max-height: 76vh; border-radius: var(--r-card); padding-bottom: 24px; }
 }
 
-/* 360 사진: 사진 모으기 · 돌려 보고 자르기 (2026-12-30) */
+/* 360 사진: 360 사진 넣기 · 돌려 보고 자르기 (2026-12-30) */
+.dash-blank360 { margin: 12px 0 0; font-weight: 600; }
 .dash-plan .pin.pano.selected { width: 40px; height: 40px; margin: -20px 0 0 -20px; background: var(--ink); font-size: 17px; box-shadow: 0 0 0 4px var(--brand-bright); }
 .pano-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 0; font-size: 16px; }
 .pano-legend span { display: inline-flex; align-items: center; gap: 8px; }

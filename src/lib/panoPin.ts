@@ -56,7 +56,7 @@ export function splitPanoView(view: ProjectView): ProjectView {
   const list = Array.isArray(view?.photos) ? view.photos : [];
   if (!pins.some(isPano) && !list.some(isPanoPhoto)) return view && { ...view, panos: { pins: [], photos: [] } };
   const at = new Set(pins.filter(isPano).map((p) => p.id));
-  // 옛 화면은 360 원본도 보통 사진으로 보여 다른 층으로 옮길 수 있었다 → 자리를 잃어도 보고서 사진이 되지 않게(「사진 모으기」에서 다시 넣는다)
+  // 옛 화면은 360 원본도 보통 사진으로 보여 다른 층으로 옮길 수 있었다 → 자리를 잃어도 보고서 사진이 되지 않게(「360 사진 넣기」에서 다시 넣는다)
   const is360 = (p: ViewPhoto) => at.has(p.pinId) || isPanoPhoto(p);
   const photos = list.filter(is360);
   return {

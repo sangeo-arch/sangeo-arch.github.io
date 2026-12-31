@@ -235,7 +235,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
               <div>
                 <p>이 자리에는 아직 360 사진이 없어요.</p>
                 <button class="btn btn-secondary" type="button" onClick={props.onGather}>
-                  사진 모으기
+                  360 사진 넣기
                 </button>
               </div>
             </div>
