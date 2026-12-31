@@ -35,7 +35,43 @@ const AGAIN = '다시 누름';
 /** 서버가 받는 잰 값 칸 수(30) 안에서 */
 const AGAIN_MAX = 20;
 export function pressAgain(pin: Pick<Pin, 'measures'>, now: number): Pick<Pin, 'measures'> {
-  return { measures: [...(pin.measures ?? []).filter((m) => m.name === AGAIN), { name: AGAIN, value: String(now), unit: '' }].slice(-AGAIN_MAX) };
+  const all = pin.measures ?? [];
+  return { measures: [...all.filter((m) => m.name === GONE), ...[...all.filter((m) => m.name === AGAIN), { name: AGAIN, value: String(now), unit: '' }].slice(-AGAIN_MAX)] };
+}
+/**
+ * 지운 자리를 눌렀던 때 — 남은 자리 하나에 「누른 때~지운 때」로 적어 둔다.
+ * 안 적으면 그사이 찍은 사진이 바로 앞에 누른 자리의 것으로 보여 엉뚱한 자리에 저절로 들어간다(2026-12-31).
+ */
+const GONE = '지운 자리';
+const GONE_MAX = 10;
+type Marks = NonNullable<Pin['measures']>;
+const marksOf = (p: Pick<Pin, 'measures'>): Marks => (p.measures ?? []).filter((m) => m.name === GONE);
+const goneAt = (at: number, now: number) => ({ name: GONE, value: `${at}~${now}`, unit: '' });
+const addMarks = (keep: Pick<Pin, 'measures'>, add: Marks): Pick<Pin, 'measures'> => ({
+  measures: [...(keep.measures ?? []).filter((m) => m.name !== GONE), ...[...marksOf(keep), ...add].slice(-GONE_MAX)],
+});
+export const noteGone = (keep: Pick<Pin, 'measures'>, gone: Pick<Pin, 'createdAt' | 'measures'>, now: number): Pick<Pin, 'measures'> =>
+  addMarks(keep, [...marksOf(gone), ...pressTimes(gone).map((at) => goneAt(at, now))]);
+/**
+ * 층을 지워 자리가 한꺼번에 없어질 때, 남은 자리마다 적을 것. 한 자리에 적는 수에 끝이 있다 →
+ * 잇달아 누른 자리들은 가장 이른 때 하나로 묶고(사이에 남은 자리를 누른 적이 없으면 뜻이 같다), 남은 자리에 나눠 적는다.
+ */
+export function shareGone<T extends Pick<Pin, 'id' | 'createdAt' | 'measures'>>(rest: readonly T[], gone: readonly T[], now: number): { id: string; note(p: Pick<Pin, 'measures'>): Pick<Pin, 'measures'> }[] {
+  const kept = rest.flatMap(pressTimes);
+  const from: number[] = [];
+  for (const at of gone.flatMap(pressTimes).sort((a, b) => a - b)) {
+    const last = from.at(-1);
+    if (last === undefined || kept.some((k) => k > last && k <= at)) from.push(at);
+  }
+  const marks = [...gone.flatMap(marksOf), ...from.map((at) => goneAt(at, now))];
+  return rest
+    .map((r, i) => ({ id: r.id, mine: marks.filter((_, n) => n % rest.length === i) }))
+    .filter((x) => x.mine.length)
+    .map(({ id, mine }) => ({ id, note: (p) => addMarks(p, mine) }));
+}
+/** 지운 자리들을 눌러 둔 동안(이 사이에 찍은 사진은 임자가 없다) */
+export function goneTimes(pins: readonly Pick<WirePin, 'measures'>[]): { from: number; to: number }[] {
+  return pins.flatMap((p) => (p.measures ?? []).filter((m) => m.name === GONE).map((m) => m.value.split('~').map(Number)).flatMap(([from, to]) => (from > 0 && to > from ? [{ from, to }] : [])));
 }
 /** 이 자리를 누른 때 모두(이른 것부터) */
 export function pressTimes(pin: Pick<WirePin, 'createdAt' | 'measures'>): number[] {

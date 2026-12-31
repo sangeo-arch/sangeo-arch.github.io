@@ -6,7 +6,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { go } from '../hooks';
 import { listPath } from '../lib/classify';
 import { isPhoneFloorPin } from '../lib/floorPin';
-import { formatDate, formatDateTime } from '../lib/naming';
+import { formatDate } from '../lib/naming';
+import { dayClock } from './dashUtil';
 import { cutFrom } from '../lib/panoImport';
 import { isCut, isPano, panoName } from '../lib/panoPin';
 import { isUnplaced } from '../lib/officePhotos';
@@ -168,7 +169,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
                 <span>
                   {props.sheetName.get(p.sheetId) ?? ''} {recordName(p)}
                   {p.photos ? <span class="cap num"> · 사진 {p.photos}장</span> : null}
-                  <span class="cap"> · {formatDateTime(p.hiddenAt)} 지움</span>
+                  <span class="cap"> · {dayClock(p.hiddenAt)} 지움</span>
                   {p.newPhotos ? (
                     <span class="dash-trash-new"> 지운 뒤 휴대폰에서 사진 {p.newPhotos}장이 더 올라왔어요 — 되살려 확인해 주세요</span>
                   ) : p.changedAfter ? (
@@ -188,7 +189,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
                 <li key={p.id} class="dash-trash-row" data-testid="trash-photos">
                   <span>
                     {list.length === 1 && isCut(p) ? `${cutFrom(p.origName)}에서 자른 사진` : `${pin && isPano(pin) ? '360 사진' : '사진'}${list.length > 1 ? ` ${list.length}장` : ''} · ${pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${recordName(pin)}` : ''}${more > 0 ? ` 외 ${more}곳` : ''}`}
-                    <span class="cap"> · {formatDateTime(p.hiddenAt)} 지움</span>
+                    <span class="cap"> · {dayClock(p.hiddenAt)} 지움</span>
                   </span>
                   <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore('photo', ...list.map((x) => x.id))}>
                     되살리기
@@ -200,7 +201,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
               <li key={d.id} class="dash-trash-row" data-testid="trash-doc">
                 <span>
                   자료 · {d.title} <span class="cap num">({DOC_METHODS.find((m) => m.value === d.method)?.label ?? '서류'} · {d.pages.length}쪽)</span>
-                  <span class="cap"> · {formatDateTime(d.hiddenAt)} 지움</span>
+                  <span class="cap"> · {dayClock(d.hiddenAt)} 지움</span>
                 </span>
                 <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore('doc', d.id)}>
                   되살리기
@@ -255,7 +256,7 @@ export function ListTrash(props: { onChanged(): void }) {
               <span>
                 {p.name || '(이름 없음)'} <span class="cap num">{formatDate(p.date)}</span>
                 {p.address ? <span class="cap"> · {p.address}</span> : null}
-                {p.trashedAt ? <span class="cap"> · {formatDateTime(p.trashedAt)} 지움</span> : null}
+                {p.trashedAt ? <span class="cap"> · {dayClock(p.trashedAt)} 지움</span> : null}
                 {p.changedAfterTrash ? <span class="dash-trash-new"> 지운 뒤 휴대폰에서 새 기록이 올라왔어요 — 되살려 확인해 주세요</span> : null}
               </span>
               <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore(p)}>

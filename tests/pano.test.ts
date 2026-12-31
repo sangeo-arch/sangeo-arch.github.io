@@ -8,8 +8,8 @@ import { nextPinNumber, renumberSheet, resolveNumberConflicts } from '../src/lib
 import { withLost } from '../src/lib/officePhotos';
 import { checkPanoFile, is360, jpegSize, panoTakenAt } from '../src/lib/panoFile';
 import { LATE_MS, clockGap, looksOff, offsetFromOne, pairPanos, type Shot } from '../src/lib/panoPair';
-import { isPano, newPanoPin, panoSpots, pressAgain, pressTimes, splitPanoView, splitPanos } from '../src/lib/panoPin';
-import { bearing, cutSize, flatten, frameHfov, mapper, needed, northOf, planDirection } from '../src/lib/panoView';
+import { goneTimes, shareGone, isPano, newPanoPin, noteGone, panoSpots, pressAgain, pressTimes, splitPanoView, splitPanos } from '../src/lib/panoPin';
+import { bearing, clearest, cutSize, flatten, frameHfov, mapper, needed, northOf, planDirection } from '../src/lib/panoView';
 import { exportProjectPackage, importProjectPackage } from '../src/lib/pkg';
 import type { Pin } from '../src/lib/types';
 import type { ProjectView, ViewPhoto } from '../src/shared/sync-model';
@@ -119,6 +119,42 @@ describe('찍은 시각으로 자리 찾기', () => {
     expect(pairPanos([before], all, 0, [{ pinId: 'pano-1', takenAt: T + 712 * S }])[0]).toMatchObject({ pinId: null, why: 'old', near: 'pano-1' });
     // 넣은 것이 다시 누르기 전 사진이면 지금처럼 여쭌다
     expect(pairPanos([before], all, 0, [{ pinId: 'pano-1', takenAt: before.takenAt! + 3000 }])[0]).toMatchObject({ pinId: null, why: 'have', near: 'pano-1' });
+  });
+  it('휴대폰에서 지운 자리에서 찍은 사진은 바로 앞자리로 보내지 않고 여쭌다', () => {
+    const [a, b, c] = spots;
+    // b 를 누르고 찍은 뒤 200초에 지움 → 남은 자리에 적힌다
+    const kept = { ...a, ...noteGone(a, b, T + 200 * S) };
+    const at = (sec: number) => pairPanos([{ key: 'k', takenAt: T + sec * S }], [kept, c])[0];
+    expect(at(54)).toMatchObject({ pinId: null, why: 'gone' });
+    // 지운 뒤에 찍은 것과 그 앞·뒤 자리에서 찍은 것은 그대로
+    expect(at(12)).toMatchObject({ pinId: 'pano-0', why: 'ok' });
+    expect(at(120)).toMatchObject({ pinId: 'pano-2', why: 'ok' });
+    const early = { ...a, ...noteGone(a, b, T + 50 * S) };
+    expect(pairPanos([{ key: 'k', takenAt: T + 60 * S }], [early])[0]).toMatchObject({ pinId: 'pano-0', why: 'ok' });
+    // 적어 둔 자리까지 지워도, 다시 눌러도 이어진다
+    const next = { ...c, ...noteGone(c, kept, T + 300 * S) };
+    expect(goneTimes([next])).toHaveLength(2);
+    expect(goneTimes([{ ...next, ...pressAgain(next, T + 400 * S) }])).toHaveLength(2);
+    expect(pressTimes(next)).toEqual([c.createdAt]);
+  });
+  it('층을 통째로 지워도 그 층에서 찍은 사진은 다른 층 자리로 가지 않는다', () => {
+    const [a] = spots;
+    // 남은 자리 하나, 지운 층의 자리 열둘. 그 사이에 남은 자리를 한 번 다시 눌렀다
+    const gone = Array.from({ length: 12 }, (_, i) => ({ ...a, id: `pano-g${i}`, createdAt: a.createdAt + (i + 1) * 40 * S }));
+    const again = a.createdAt + 262 * S;
+    const rest = [{ ...a, ...pressAgain(a, again) }];
+    const notes = shareGone(rest, gone, a.createdAt + 900 * S);
+    expect(notes.map((x) => x.id)).toEqual([a.id]);
+    const kept = [{ ...rest[0], ...notes[0].note(rest[0]) }];
+    expect(goneTimes(kept)).toHaveLength(2);
+    const at = (t: number) => pairPanos([{ key: 'k', takenAt: t }], kept)[0];
+    for (const g of gone) expect(at(g.createdAt + 8 * S)).toMatchObject({ pinId: null, why: 'gone' });
+    expect(at(a.createdAt + 5 * S)).toMatchObject({ pinId: a.id, why: 'ok' });
+    expect(at(again + 5 * S)).toMatchObject({ pinId: a.id, why: 'ok' });
+    // 남은 자리가 여럿이면 나눠 적는다
+    const two = [rest[0], { ...a, id: 'pano-z', createdAt: a.createdAt - 100 * S }];
+    expect(shareGone(two, gone, a.createdAt + 900 * S).map((x) => x.id)).toEqual([a.id, 'pano-z']);
+    expect(shareGone([], gone, T)).toEqual([]);
   });
   it('「다시 찍기」만 누르고 안 찍었으면 앞의 것을 그대로 쓴다', () => {
     const again = { ...spots[1], ...pressAgain(spots[1], T + 700 * S) };
@@ -246,6 +282,34 @@ describe('잘라서 평평하게 펴기', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(pano.height);
     expect(box.width).toBeLessThanOrEqual(pano.width);
     expect(flatten(part(src, box), box, look, out, pano)).toEqual(whole);
+  });
+  describe('알아보기 쉬운 쪽', () => {
+    const small = { width: 360, height: 180 };
+    /** 빈 벽(회색)에 yaw 쪽만 줄무늬(문·창처럼 또렷한 금) */
+    const wall = (yaw: number, rows: [number, number] = [70, 110]) => {
+      const data = new Uint8ClampedArray(small.width * small.height * 4).fill(200);
+      const mid = Math.round((yaw / 360 + 0.5) * small.width);
+      for (let y = rows[0]; y < rows[1]; y++)
+        for (let d = -20; d <= 20; d++) {
+          const x = (mid + d + small.width) % small.width;
+          data.fill(Math.floor(d / 4) % 2 ? 40 : 220, (y * small.width + x) * 4, (y * small.width + x) * 4 + 3);
+        }
+      return { data, ...small };
+    };
+    const far = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+    it.each([0, 90, -120, 175, -178])('빈 벽 말고 문이 있는 쪽(%i도) — 사진 양 끝이 이어진 뒤쪽이어도', (yaw) => {
+      const got = clearest(wall(yaw));
+      expect(far(got, yaw)).toBeLessThanOrEqual(15);
+      expect(got).toBeGreaterThanOrEqual(-180);
+      expect(got).toBeLessThan(180);
+    });
+    it('천장등과 발밑은 보지 않는다', () => {
+      const a = wall(60);
+      const lamp = wall(-90, [0, 50]);
+      const feet = wall(150, [130, 180]);
+      const data = a.data.map((v, i) => (lamp.data[i] !== 200 ? lamp.data[i] : feet.data[i] !== 200 ? feet.data[i] : v));
+      expect(far(clearest({ data, ...small }), 60)).toBeLessThanOrEqual(15);
+    });
   });
   it('자른 크기는 원본이 가진 만큼, 3200 까지', () => {
     expect(cutSize(15520, 50, 4 / 3)).toEqual({ width: 2304, height: 1728 });

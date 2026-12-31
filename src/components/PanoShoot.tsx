@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
 import { deletePin, newId, putPin, updatePin } from '../lib/db';
-import { newPanoPin, panoName, pressAgain } from '../lib/panoPin';
+import { newPanoPin, noteGone, panoName, pressAgain, pressTimes } from '../lib/panoPin';
 import { clearShooting, markShooting } from '../lib/lastFloor';
 import { whyKeepPanos } from '../lib/panoServer';
 import { isNoPlan, type Pin, type ProjectData } from '../lib/types';
@@ -95,6 +95,11 @@ export function PanoShoot(props: { data: ProjectData; startId: string; onClose(s
     });
     if (!ok) return;
     await guard(async () => {
+      // 지운 자리에서 찍은 사진이 바로 앞자리로 저절로 들어가지 않게, 남은 자리에 누른 때를 적어 둔다
+      const last = (p: Pin) => pressTimes(p).at(-1)!;
+      const keep = panos.filter((p) => p.id !== pin.id).sort((a, b) => last(b) - last(a))[0];
+      const at = Date.now();
+      if (keep) await updatePin(keep.id, (p) => noteGone(p, pin, at));
       await deletePin(pin.id);
       setOpenId(null);
       if (nowId === pin.id) setNowId(null);
@@ -133,7 +138,7 @@ export function PanoShoot(props: { data: ProjectData; startId: string; onClose(s
               {s.name}
               {n > 0 && (
                 <span class="count num" aria-label={`360 자리 ${n}곳`}>
-                  {n}
+                  {n}곳
                 </span>
               )}
             </button>
@@ -192,9 +197,10 @@ export function PanoShoot(props: { data: ProjectData; startId: string; onClose(s
           ) : now && now.sheetId === sheet.id ? (
             <>
               <span>
-                <strong class="num">{now.number}번</strong> 자리에서 찍으세요
+                <strong class="num">{now.number}번</strong>에서 카메라로 찍으세요
               </span>
-              <span class="cap">옮기면 새 자리를 누르세요</span>
+              <span class="cap">{noPlan ? '잘못 더했으면 위에서 그 자리를 누르세요' : '옮기면 새 자리를 누르세요'}</span>
+              {!noPlan && <span class="cap">잘못 눌렀으면 네모를 누르세요</span>}
             </>
           ) : noPlan ? (
             '자리를 더한 다음에 찍으세요'

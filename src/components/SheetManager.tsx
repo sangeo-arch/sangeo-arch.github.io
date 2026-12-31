@@ -1,11 +1,12 @@
 /** 도면 넣기·고치기: 층별 그림·PDF 올리기, 층 이름, 순서, 지우기. */
 import { useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
-import { deleteSheet, newId, putSheet, renameSheet, reorderSheets, settleSheets } from '../lib/db';
+import { deleteSheet, newId, putSheet, renameSheet, reorderSheets, settleSheets, updatePin } from '../lib/db';
 import { isUnplaced } from '../lib/floorPin';
 import { imageSize, pdfToImages } from '../lib/images';
 import { needsFloorName } from '../lib/floorTitle';
 import { floorOrder, isInOrder, nameItems, readFloorNames, readPlanFiles } from '../lib/planFiles';
+import { shareGone } from '../lib/panoPin';
 import { whyKeepPanos } from '../lib/panoServer';
 import { isNoPlan, type ProjectData, type Sheet } from '../lib/types';
 import { go } from '../hooks';
@@ -170,7 +171,10 @@ export function SheetManager({ data }: { data: ProjectData }) {
       confirmLabel: '도면 지우기',
       danger: true,
     });
-    if (ok) await deleteSheet(s.id);
+    if (!ok) return;
+    // 이 층에서 찍은 360 사진이 다른 층의 빈 자리로 저절로 들어가지 않게, 남은 자리에 적어 둔다
+    for (const { id, note } of shareGone((data.panos ?? []).filter((p) => p.sheetId !== s.id), spots, Date.now())) await updatePin(id, note);
+    await deleteSheet(s.id);
   };
 
   return (

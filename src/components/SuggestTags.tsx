@@ -31,7 +31,7 @@ export function SuggestTags(props: { pid: string; pin: WirePin; floorName: strin
       <p>
         <strong>보고서 항목 제안</strong>{' '}
         <span class="cap">
-          항목 없는 사진 {s.photoIds.length}장{s.items.length > 2 ? ' · 맞는 항목을 모두 누르세요' : ''}
+          항목 없는 사진 {s.photoIds.length}장에 붙어요{s.items.length > 2 ? ' · 맞는 것을 모두 누르세요' : ''}
         </span>
       </p>
       {s.items.length > SHOW_MAX && !open ? (

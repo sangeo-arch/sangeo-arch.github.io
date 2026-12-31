@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { blobUrl } from '../lib/browser';
 import { pinPhoto, putPhotoInPin, type PhotoTarget } from '../lib/db';
 import { isUnplaced } from '../lib/floorPin';
-import { directionAfter, nextFloor, type Direction } from '../lib/floorNext';
+import { directionAfter, directionSoFar, nextFloor, type Direction } from '../lib/floorNext';
 import { useOnHidden } from '../hooks';
 import { savePhotoFiles } from '../lib/savePhotos';
 import { isNoPlan, type Pin, type ProjectData, type Sheet } from '../lib/types';
@@ -40,7 +40,10 @@ export function FastCapture(props: {
   /** 사진을 넣고 있는 핀 */
   const [into, setInto] = useState<Pin | null>(props.start.pin ?? null);
   const [cover, setCover] = useState<Cover | null>(null);
-  const [dir, setDir] = useState<Direction>('down');
+  const [dir, setDir] = useState<Direction>(() => {
+    const on = new Map(pins.map((p) => [p.id, p.sheetId]));
+    return directionSoFar(sheets, photos.flatMap((p) => (on.has(p.pinId) ? [{ sheetId: on.get(p.pinId)!, at: p.createdAt }] : [])), props.start.sheetId);
+  });
   /** 이 화면에서 핀에 넣은 사진 → 「핀 3에 넣음」 */
   const [placed, setPlaced] = useState<Record<string, string>>({});
   const busy = useRef(false);
@@ -128,7 +131,7 @@ export function FastCapture(props: {
       onFallback={() => props.onFallback(target)}
       onPinEnd={pin ? () => setCover({ kind: 'class', pin }) : undefined}
       onPinLast={pinLast}
-      pinLabel={(to) => (pinWord(sheetOf(to.sheetId)) === '기록' ? '이 사진 기록' : '이 사진에 핀')}
+      pinLabel={(to) => (pinWord(sheetOf(to.sheetId)) === '기록' ? '이 사진 기록' : '이 사진에 핀\u00a0놓기')}
       lastNote={(id) => placed[id] ?? null}
       onCoverBack={() => (!found ? leaveLost() : cover?.kind === 'class' ? classBack.current() : setCover(null))}
       side={
@@ -216,7 +219,7 @@ export function FloorCover(props: { data: ProjectData; view?: ProjectView | null
         <span class="title">{props.title ?? '어느 층인가요?'}</span>
       </div>
       <div class="cover-body">
-        <p class="cap floor-note">{theirs.size ? '「다른 분」은 이 휴대폰에 없는 사진이에요' : '이 휴대폰으로 찍은 사진 수예요'}</p>
+        <p class="cap floor-note">{theirs.size ? '「다른 분」은 다른 휴대폰에서 올린 사진이에요' : '이 휴대폰으로 찍은 사진 수예요'}</p>
         <div class="floor-grid">
           {sheets.map((s) => (
             <button key={s.id} type="button" class="chip" aria-pressed={s.id === props.currentId} onClick={() => props.onPick(s.id)}>
@@ -243,7 +246,7 @@ export function PlaceCover(props: {
   const [near, setNear] = useState<{ id: string; x: number; y: number } | null>(null);
   const nearPin = near ? props.pins.find((p) => p.id === near.id) : undefined;
   return (
-    <div class="cam-cover" role="dialog" aria-modal="true" aria-label="찍은 자리 누르기">
+    <div class="cam-cover place" role="dialog" aria-modal="true" aria-label="찍은 자리 누르기">
       <div class="topbar">
         <button class="back" type="button" onClick={props.onBack}>
           ‹ 뒤로

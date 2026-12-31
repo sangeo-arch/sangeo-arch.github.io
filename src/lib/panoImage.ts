@@ -1,5 +1,5 @@
 /** 브라우저에서 360 원본 다루기: 돌려 볼 그림 만들기, 보는 쪽 잘라 내기. 계산은 lib/panoView.ts */
-import { cutSize, flatten, needed, type Look } from './panoView';
+import { clearest, cutSize, flatten, needed, type Look } from './panoView';
 
 const canvasOf = (width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] => {
   const c = document.createElement('canvas');
@@ -25,6 +25,30 @@ export async function panoCanvas(blob: Blob, size: { width: number; height: numb
   c.getContext('2d')!.drawImage(bmp, 0, 0);
   bmp.close();
   return c;
+}
+
+/**
+ * 목록에 보일 보통 사진 한 장. 360 사진을 그대로 펼치면 벽과 문이 휘어 어디인지 알아보기 어렵다(2026-12-31 사장님).
+ * 펼친 그림은 어디에도 보이지 않는다: 목록은 이 사진, 그 밖에는 돌려 보기(PanoStage).
+ */
+export async function plainView(blob: Blob): Promise<{ jpeg: Blob; yaw: number }> {
+  const pano = { width: 1600, height: 800 };
+  const bmp = await createImageBitmap(blob, { resizeWidth: pano.width, resizeHeight: pano.height, resizeQuality: 'medium' });
+  const [c, ctx] = canvasOf(pano.width, pano.height);
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  const [s, sx] = canvasOf(360, 180);
+  sx.drawImage(c, 0, 0, 360, 180);
+  const yaw = clearest({ data: sx.getImageData(0, 0, 360, 180).data, width: 360, height: 180 });
+  free(s);
+  const out = { width: 480, height: 320 };
+  const data = flatten({ data: ctx.getImageData(0, 0, pano.width, pano.height).data, ...pano }, { x: 0, y: 0 }, { yaw, pitch: 0, hfov: 95 }, out, pano);
+  free(c);
+  const [t, tx] = canvasOf(out.width, out.height);
+  tx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, out.width, out.height), 0, 0);
+  const jpeg = await toJpeg(t, 0.85);
+  free(t);
+  return { jpeg, yaw };
 }
 
 /** 보는 쪽을 원본에서 잘라 보통 사진으로. aspect = 가로 ÷ 세로 */

@@ -46,5 +46,8 @@ export async function openRow(page, name) {
 }
 export async function setupPid(page) {
   await page.waitForURL(/#\/d\/[^/]+\/setup/);
+  // 주소가 바뀐 바로 그때(0.03초 안) 도구가 주소를 또 바꾸면 창을 닫는 「뒤로」와 엇갈린다 — 단추를 누르는 사람에게는 없는 일(2027-01-01 재 봄)
+  await page.locator('button.back').waitFor();
+  await page.waitForTimeout(100);
   return decodeURIComponent(page.url().match(/#\/d\/([^/]+)\/setup/)[1]);
 }

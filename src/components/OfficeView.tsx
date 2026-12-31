@@ -129,7 +129,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
           <div class="kv num">
             <ProjectFields id={project.id} name={project.name} date={project.date} />
             <span>
-              {formatDate(project.date)} · 층 {sheets.length} · 핀 {totals.pins}개 · 사진 {totals.photos}장{totals.audios ? ` · 녹음 ${totals.audios}개` : ''}
+              {formatDate(project.date)} · 층 {sheets.length}개 · 핀 {totals.pins}개 · 사진 {totals.photos}장{totals.audios ? ` · 녹음 ${totals.audios}개` : ''}
             </span>
           </div>
         </div>

@@ -324,7 +324,7 @@ async function run(label, ctxOpts, phone) {
   let picked = '3.1.2 옥상의조경';
   if (already) {
     const free = itemBtn(/^3\.1\./).filter({ hasNotText: '붙음' }).first();
-    picked = (await free.textContent()).replace(/\d+장에 붙음$/, '').trim();
+    picked = (await free.textContent()).replace(/\d+장에만 붙음$/, '').trim();
     await free.click();
   }
   check(`[${label}] 항목 붙이기 됨`, await seen(pg.getByText(new RegExp(`사진 2장에 「${picked}」[을를] 붙였어요`))), picked);

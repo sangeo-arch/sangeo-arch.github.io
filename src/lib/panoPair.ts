@@ -3,7 +3,7 @@
  * 틀린 자리에 넣으면 보고서의 위치가 틀린다 → 확실한 것만 저절로 짝짓고 나머지는 까닭과 함께 사람에게 여쭌다.
  */
 import type { WirePin } from '../shared/sync-model';
-import { pressTimes } from './panoPin';
+import { goneTimes, pressTimes } from './panoPin';
 
 /** 카메라 시각은 초까지만 적힌다 → 누른 때와 같은 초에 찍은 사진이 앞자리로 가지 않게 */
 const GRACE_MS = 2000;
@@ -14,9 +14,9 @@ export const CLOSE_MS = 20_000;
 
 /**
  * ok 저절로 찾음 · extra 같은 자리에서 이어 찍음 · have 전에 넣은 사진이 있는 자리 · old 「다시 찍기」 전에 찍은 것 ·
- * early 첫 자리를 누르기 전 · late 누르고 한참 뒤 · close 아직 빈 두 자리를 거의 같이 누름 · notime 찍은 시각을 모름
+ * gone 휴대폰에서 지운 자리에서 찍음 · early 첫 자리를 누르기 전 · late 누르고 한참 뒤 · close 아직 빈 두 자리를 거의 같이 누름 · notime 찍은 시각을 모름
  */
-export type PairWhy = 'ok' | 'extra' | 'have' | 'old' | 'early' | 'late' | 'close' | 'notime';
+export type PairWhy = 'ok' | 'extra' | 'have' | 'old' | 'gone' | 'early' | 'late' | 'close' | 'notime';
 export interface Shot {
   key: string;
   /** 카메라 시계로 찍은 때 */
@@ -42,6 +42,7 @@ export interface Had {
 /** offsetMs = 카메라 시계 − 휴대폰 시계. had = 이미 넣은 사진(남은 몇 장만 다시 골라도 앞서 찬 자리에 저절로 들어가지 않게) */
 export function pairPanos(shots: readonly Shot[], spots: readonly Spot[], offsetMs = 0, had: readonly Had[] = []): Pair[] {
   const presses = spots.flatMap((p) => pressTimes(p).map((at) => ({ id: p.id, at }))).sort((a, b) => a.at - b.at);
+  const gone = goneTimes(spots);
   const out = new Map<string, Pair>();
   /** 누름마다 저절로 짝지은 사진 */
   const first = new Map<number, string>();
@@ -51,6 +52,11 @@ export function pairPanos(shots: readonly Shot[], spots: readonly Spot[], offset
   for (const s of timed) {
     const at = s.takenAt! - offsetMs;
     while (i + 1 < presses.length && presses[i + 1].at <= at + GRACE_MS) i++;
+    // 누르고 찍은 뒤 휴대폰에서 지운 자리 — 바로 앞에 누른 자리로 보내지 않고 여쭌다
+    if (gone.some((g) => g.from <= at + GRACE_MS && at < g.to && (i < 0 || g.from > presses[i].at))) {
+      out.set(s.key, { key: s.key, pinId: null, why: 'gone', near: null });
+      continue;
+    }
     if (i < 0) {
       out.set(s.key, { key: s.key, pinId: null, why: 'early', near: null });
       continue;
@@ -84,7 +90,7 @@ const good = (pairs: readonly Pair[]) => pairs.filter((p) => p.why === 'ok').len
  * 한 자리는 빼먹고 다른 자리에서 두 장 찍은 날에도 여쭙게 되지만(한 번 더 누르면 됨), 틀린 자리에 조용히 넣는 것보다 낫다.
  */
 export function looksOff(pairs: readonly Pair[], spots: readonly Spot[], had: readonly Had[] = []): boolean {
-  const timed = pairs.filter((p) => p.why !== 'notime' && p.why !== 'close');
+  const timed = pairs.filter((p) => p.why !== 'notime' && p.why !== 'close' && p.why !== 'gone');
   if (!timed.length) return false;
   if (good(timed) + timed.filter((p) => p.why === 'old' || p.why === 'have').length < timed.length * 0.6) return true;
   const presses = spots.flatMap((p) => pressTimes(p).map((at) => ({ id: p.id, floor: p.sheetId, at }))).sort((a, b) => a.at - b.at);

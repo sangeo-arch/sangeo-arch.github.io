@@ -1,4 +1,4 @@
-/** 나가기 전에 봐 주세요(2026-12-16) — 점검 목록으로 나갈 때 한 번, 그 뒤에는 메뉴에서. */
+/** 나가기 전 확인(2026-12-16) — 점검 목록으로 나갈 때 한 번, 그 뒤에는 메뉴에서. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PriorList } from '../shared/sync-model';
 import { LEAVE_ITEMS, leaveGaps, loadLeave, saveLeave, type LeaveAnswer } from '../lib/leaveCheck';
@@ -8,6 +8,7 @@ import { SYNC } from '../lib/sync/config';
 import type { ProjectView } from '../shared/sync-model';
 import type { ProjectData } from '../lib/types';
 import { FloorCover } from './FastCapture';
+import type { UpLine } from './FieldView';
 import { useBackToClose } from './ui';
 
 const SERVER_MS = 8000;
@@ -41,8 +42,8 @@ export function LeaveCheck(props: {
   data: ProjectData;
   prior: PriorList | null;
   currentId: string;
-  /** 「사진 12장 중 9장 올라감」(사진이 없으면 빈 글) */
-  up: string;
+  /** 사진이 사무실로 올라갔는지(사진이 없으면 null) */
+  up: UpLine | null;
   /** 이 항목을(null = 사진 없는 층을) 찍으러 그 층 카메라로 */
   onShoot(itemId: string | null, sheetId: string): void;
   onPrior(): void;
@@ -86,24 +87,26 @@ export function LeaveCheck(props: {
   if (pickFor)
     return <FloorCover data={data} view={view} currentId={props.currentId} title="어느 층에서 찍나요?" onPick={(id) => props.onShoot(pickFor, id)} onBack={() => setPickFor(null)} />;
   return (
-    <div class="cam-cover" role="dialog" aria-modal="true" aria-label="나가기 전에 봐 주세요" data-testid="leave-check">
+    <div class="cam-cover" role="dialog" aria-modal="true" aria-label="나가기 전 확인" data-testid="leave-check">
       <div class="topbar">
         <button class="back" type="button" onClick={props.onBack}>
           ‹ 뒤로
         </button>
-        <span class="title">
-          {data.project.name}
-          {props.up && (
-            <span class="title-sub num" data-testid="leave-up">
-              {props.up}
-            </span>
-          )}
-        </span>
+        <span class="title">{data.project.name}</span>
       </div>
       <div class="cover-body" ref={body}>
-        <h1 style="margin-top:8px">나가기 전에 봐 주세요</h1>
+        <h1 style="margin-top:8px">나가기 전 확인</h1>
+        {/* 건물을 떠나기 전에 가장 알고 싶은 것 — 제목 위 작은 글이던 것을 첫 줄로(2026-12-31) */}
+        {props.up && (
+          <p class="leave-up" data-testid="leave-up">
+            <strong class="num">
+              {props.up.done && '✓ '}사진 {props.up.text}
+            </strong>
+            {!props.up.done && <span class="cap">{isLoggedIn() ? '와이파이에 연결하고 앱을 켜 두면 마저 올라가요' : '집 목록에서 「들어가기」를 누르면 올라가요'}</span>}
+          </p>
+        )}
         <p class="cap" style="margin:0 0 8px" data-testid="leave-scope">
-          {server === 'asking' ? '다른 분 사진을 세는 중…' : server === 'ok' ? '다른 분이 올린 사진까지 셌어요.' : '이 휴대폰 사진만 셌어요. 다른 분이 찍은 사진은 빠져 있을 수 있어요.'}
+          {server === 'asking' ? '다른 분 사진을 세는 중…' : server === 'ok' ? '아래 수는 다른 분이 올린 사진까지 센 거예요.' : '이 휴대폰 사진만 셌어요. 다른 분이 찍은 사진은 빠져 있을 수 있어요.'}
         </p>
         <div class="leave-row" data-testid="leave-floors">
           <strong>사진 없는 층{emptyFloors.length > 0 && <span class="num"> {emptyFloors.length}곳</span>}</strong>
@@ -133,7 +136,7 @@ export function LeaveCheck(props: {
           </div>
         )}
         <h2>
-          보고서에 꼭 필요한 열 가지{left.length < LEAVE_ITEMS.length && left.length > 0 ? <span class="cap num"> {left.length}개 남음</span> : null}
+          꼭 찍어야 할 열 가지{left.length < LEAVE_ITEMS.length && left.length > 0 ? <span class="cap num"> {left.length}개 남음</span> : null}
         </h2>
         {LEAVE_ITEMS.map((it) => (
           <div class="leave-item" key={it.id} role="group" aria-label={it.name} data-testid={`leave-${it.id}`}>
@@ -163,7 +166,7 @@ export function LeaveCheck(props: {
             props.onLeave();
           }}
         >
-          {left.length ? `열 가지 중 남은 ${left.length}개 보기` : '다 확인했어요'}
+          {left.length ? `남은 확인 ${left.length}개 보기` : '다 확인했어요'}
         </button>
         <button class="link" type="button" onClick={props.onLeave}>
           나중에 보고 목록으로

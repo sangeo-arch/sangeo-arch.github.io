@@ -367,7 +367,7 @@ export function DashProject(props: { pid: string }) {
         const view = (await api.get(pid)).view;
         setLoad({ state: 'ok', data: view });
         // 받기 주소는 15분이라 10분이 지났으면 모두, 아니면 새로 생긴 사진 것만 새로 받는다
-        const need = [...view.photos.map(thumbFile), ...(view.panos?.photos ?? []).map((p) => (p.thumb ? thumbFile(p) : null)), ...(view.docs ?? []).flatMap((d) => d.pages.map(pageThumbFile))].filter((f): f is { kind: FileKind; id: string } => !!f);
+        const need = [...view.photos.map(thumbFile), ...(view.docs ?? []).flatMap((d) => d.pages.map(pageThumbFile))].filter((f): f is { kind: FileKind; id: string } => !!f);
         const full = opts.urls || Date.now() - urlsAt.current > 10 * 60_000;
         const cur = urlsRef.current;
         const want = full ? need : need.filter((f) => !cur.has(ukey(f.kind, f.id)));
@@ -461,14 +461,6 @@ export function DashProject(props: { pid: string }) {
           {tab === 'order' && <OrderTab pid={pid} view={view} urls={urls} onTag={() => setTab('tag')} />}
           {tab === 'info' && (
             <div style="margin-top:16px">
-              {!isTouchOnly() && (
-                <section class="dash-setup-link">
-                  <button class="btn btn-secondary" type="button" onClick={() => go(setupPath(pid))}>
-                    집 이름·도면 고치기
-                  </button>
-                  <p class="small muted">도면을 더 넣거나 층 이름을 고쳐요. 휴대폰에서 이 집을 다시 열면 저절로 들어가요.</p>
-                </section>
-              )}
               {view.docs !== undefined && (
                 <section class="dash-setup-link">
                   <DocUploadButton
@@ -494,6 +486,15 @@ export function DashProject(props: { pid: string }) {
               {/* 지난번 지적·받을 서류는 이 칸을 아는 서버(2026-12-11~)일 때만 */}
               {view.prior !== undefined && <PriorPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
               {view.check !== undefined && <CheckPanel pid={pid} view={view} onChanged={() => refresh({ quiet: true })} />}
+              {/* 드물게 쓰는 것이라 아래로(2026-12-31) */}
+              {!isTouchOnly() && (
+                <section class="dash-setup-link">
+                  <button class="btn btn-secondary" type="button" onClick={() => go(setupPath(pid))}>
+                    집 이름·도면 고치기
+                  </button>
+                  <p class="small muted">집 이름·점검일·층 이름을 고치고 도면을 더 넣어요. 휴대폰에서 이 집을 다시 열면 저절로 들어가요.</p>
+                </section>
+              )}
             </div>
           )}
           <ProjectTrash pid={pid} view={view} sheetName={new Map(view.sheets.map((s) => [s.id, s.name]))} whole={tab === 'info'} onChanged={() => refresh({ quiet: true })} />
@@ -526,7 +527,7 @@ export function DashSetup(props: { pid: string }) {
   }, [loggedIn, reload]);
   if (!SYNC || !loggedIn) return <Gate back={setupPath(pid)} />;
   return (
-    <div class="page dash">
+    <div class="page dash dash-setup">
       <div class="topbar topbar-nav">
         <button class="back" type="button" onClick={() => go(listPath())}>
           ‹ 점검 목록
@@ -712,7 +713,6 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
                   </p>
                 )}
                 {text && <p class="dash-memo">{text}</p>}
-                <SuggestTags pid={pid} pin={pin} floorName={sheet.name} photos={g.photos} onChanged={props.onChanged} />
                 {auds.length > 0 && (
                   <div class="dash-audio">
                     {auds.map((a, i) => (
@@ -751,6 +751,8 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
                     );
                   })}
                 </div>
+                {/* 제안은 사진을 본 다음에 — 위에 있으면 보기도 전에 고르게 되고, 옆 핀과 사진 줄이 어긋난다(2026-12-31) */}
+                <SuggestTags pid={pid} pin={pin} floorName={sheet.name} photos={g.photos} onChanged={props.onChanged} />
                 {/* 기록째 지우기는 그 기록 사진을 모두 골랐을 때(또는 사진이 없을 때)만, 다른 단추와 떨어진 맨 아래에(2026-12-31) */}
                 {!floorGroup && g.photos.every((p) => selected.has(p.id)) && (
                   <button
@@ -761,7 +763,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
                     }}
                   >
                     {g.placed ? g.title.split(' · ')[0] : '이 기록'}
-                    {g.photos.length > 0 ? ` · 사진 ${g.photos.length}장 모두 지우기` : ' 지우기'}
+                    {' 지우기'}{g.photos.length > 0 && ` (사진 ${g.photos.length}장도 함께)`}
                   </button>
                 )}
               </div>
@@ -800,7 +802,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
             <button class="link" type="button" onClick={() => setSelected(new Set())}>
               모두 취소
             </button>
-            {/* 지우기는 큰 단추에서 떨어진 글자 단추로. 휴대폰의 오른쪽 끝은 늘 「모두 취소」(2026-12-31 채점) */}
+            {/* 지우기는 큰 단추에서 떨어진 글자 단추로. 휴대폰에서는 윗줄 오른쪽 끝이 늘 「모두 취소」, 지우기는 아랫줄 왼쪽(2026-12-31 채점) */}
             {pickedPhotos.length > 0 && (
               <button class="link danger" type="button" data-testid="trash-selected" onClick={trashPicked}>
                 사진 {pickedPhotos.length}장 지우기

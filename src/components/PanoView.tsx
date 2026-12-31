@@ -18,7 +18,7 @@ import { BigPhoto, friendly } from './DashParts';
 import { trashPhoto } from './DashTrash';
 import { Thumb } from './DashFloor';
 import { PanoSpotPicker, type Plans } from './PanoSpotPicker';
-import { FRAME, PanoStage, type StageHandle } from './PanoStage';
+import { FRAME, PanoStage, StageButtons, type StageHandle } from './PanoStage';
 import { PlanViewer } from './PlanViewer';
 import { clock, saveBlob, thumbFile, ukey, type UrlMap } from './dashUtil';
 import { runBusy, toast, useBackToClose } from './ui';
@@ -60,6 +60,13 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
   const [more, setMore] = useState(false);
   /** 이 화면에서 마지막으로 잘라 넣기 시작한 때 — 그 뒤에 생긴 사진에 「방금 넣음」 */
   const [fresh, setFresh] = useState(Infinity);
+  /** 넣었다는 말은 단추 옆 안내 자리에 — 알림으로 띄우면 그 안내를 가린다(2026-12-31 채점) */
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    if (!said) return;
+    const t = setTimeout(() => setSaid(''), 8000);
+    return () => clearTimeout(t);
+  }, [said]);
   useBackToClose(true, props.onClose);
 
   const sheetId = spot?.pin.sheetId;
@@ -74,6 +81,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
     setError('');
     setLook(null);
     setAiming(false);
+    setSaid('');
     stage.current = null;
     if (!shot) return;
     setNorth(loadNorth(shot.id));
@@ -127,7 +135,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
     await props.onChanged();
     if (!res) return;
     if (res.how === 'added') setFresh(since);
-    if (res.how === 'added') toast(isBlurry(res.width) ? '넣었어요. 많이 키운 사진이라 흐릴 수 있어요.' : '보고서 사진으로 넣었어요.');
+    if (res.how === 'added') setSaid(isBlurry(res.width) ? '✓ 보고서 사진으로 넣었어요. 많이 키운 사진이라 흐릴 수 있어요.' : '✓ 보고서 사진으로 넣었어요.');
     else if (res.how === 'already') toast('똑같은 사진이 이미 들어 있어요.');
     else toast('전에 지운 사진과 같아요. 화면 맨 아래 「휴지통」에서 되살려 주세요.', true);
   };
@@ -220,7 +228,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
           {sheetId && planFloors.has(sheetId) && <Legend blank={spots.some((s) => s.pin.sheetId === sheetId && !s.photos.some((p) => p.uploaded))} />}
           {file && shot && plan && plan !== 'error' && (
             <button class="link" type="button" data-testid="aim" onClick={() => setAiming(!aiming)}>
-              {aiming ? '그만두기' : north === null ? '도면에 보는 쪽 표시하기' : '부채꼴 방향 고치기'}
+              {aiming ? '그만두기' : north === null ? '도면에 보는 방향 표시하기' : '보는 방향 고치기'}
             </button>
           )}
         </div>
@@ -252,11 +260,15 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
                 </button>
               </div>
             </div>
+          ) : file?.id === shot.id && moving ? (
+            // 옮기기 창도 같은 사진을 펼친다 → 뒤에 가려진 것은 내려 둔다(한 번에 하나만)
+            <div class="pano-stage" />
           ) : file?.id === shot.id ? (
             <PanoStage
               key={shot.id}
               blob={file.blob}
               size={file.size}
+              start={look?.yaw}
               onReady={(h) => (stage.current = h)}
               onLook={(yaw, hfov) => setLook({ yaw, hfov })}
               onError={setError}
@@ -268,16 +280,9 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
           )}
           {shot && !error && (
             <div class="pano-do">
-              <p>끌어서 돌리고, 넣을 곳에 칸을 맞추세요</p>
+              <p class={said ? 'said' : ''} role="status">{said || '끌어서 돌리고, 넣을 곳에 칸을 맞추세요'}</p>
               {/* 자르는 칸 모서리를 가리지 않게 사진 밖에 */}
-              <div class="zoom-ctl">
-                <button type="button" aria-label="확대" disabled={!look} onClick={() => stage.current?.zoom(1 / 1.3)}>
-                  +
-                </button>
-                <button type="button" aria-label="축소" disabled={!look} onClick={() => stage.current?.zoom(1.3)}>
-                  −
-                </button>
-              </div>
+              <StageButtons stage={stage} ready={!!look} />
               <button class="btn btn-primary" type="button" disabled={!look} onClick={save} data-testid="pano-cut">
                 보고서 사진으로 넣기
               </button>
@@ -298,9 +303,9 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
                 <button type="button" class="thumb" disabled={!p.uploaded} aria-label={`${t.name} 크게 보기`} onClick={() => setBig({ id: p.id, name: isCut(p) ? p.origName : `${t.name}.jpg` })}>
                   <Thumb src={f ? urls.get(ukey(f.kind, f.id)) : null} uploaded={p.uploaded} />
                 </button>
-                {isCut(p) && p.createdAt >= fresh && <span class="pano-fresh">방금 넣음</span>}
                 <strong>{t.name}</strong>
                 <span class="cap num">{t.from}</span>
+                {isCut(p) && p.createdAt >= fresh && <span class="pano-fresh">✓ 방금 넣음</span>}
                 {isCut(p) && (
                   <button class="link" type="button" onClick={async () => (await trashPhoto(pid, p, '자른')) && props.onChanged()}>
                     빼기
@@ -322,7 +327,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
           <button class="link" type="button" disabled={!file} onClick={() => file && saveBlob(file.blob, shot.origName || `${spot.title}.jpg`)}>
             360 원본 받기
           </button>
-          <button class="link" type="button" onClick={() => setMoving(true)}>
+          <button class="link" type="button" onClick={() => ((stage.current = null), setMoving(true))}>
             다른 자리로 옮기기
           </button>
           <button class="link" type="button" onClick={async () => (await trashPhoto(pid, shot, `${spot.title}의 360`)) && props.onChanged()}>
@@ -336,8 +341,9 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
           spots={spots}
           planFloors={planFloors}
           plans={plans}
-          image={(shot.thumb && urls.get(ukey('thumb', shot.id))) || null}
+          shot={file?.id === shot.id ? { ...file, start: look?.yaw } : null}
           near={spot.pin.id}
+          from={spot.pin.id}
           onPick={(id) => void move(id)}
           onClose={() => setMoving(false)}
         />
@@ -353,11 +359,11 @@ const originalSheet = (view: ProjectView, pinId: string): string => view.panos!.
 export const Legend = (props: { blank: boolean }) => (
   <p class="pano-legend">
     <span>
-      <i class="sq" /> 360 자리
+      <i class="sq" /> 360 사진 있음
     </span>
     {props.blank && (
       <span>
-        <i class="blank" /> 360 사진 아직 없음
+        <i class="blank" /> 360 사진 없음
       </span>
     )}
     <span>

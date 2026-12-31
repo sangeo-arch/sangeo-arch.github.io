@@ -108,9 +108,11 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   const houses = useMemo(() => resumeFirst(joinHouses(rows ?? [], syncOn ? server.list : []), (h) => !!h.local?.summary.lastFloor), [rows, server.list, syncOn]);
   const shown = searchHouses(houses, q);
   const today = todayIso();
+  /** 오늘 갈 집이 하나뿐이면 그 집의 「받기」만 채운다(한 화면에 주 단추 하나) */
+  const oneToday = houses.filter((h) => h.date === today).length === 1;
   /** 아직 도면을 안 받은 집이 보이면, 안내는 목록 바로 위 한 줄로 모은다 */
   const toGet = syncOn && shown.some((h) => !h.local);
-  const lead = syncOn ? `${toGet ? '' : '점검할 집을 누르세요. '}${rows?.some((r) => r.sync && !r.sync.allUp && hasRecord(r.summary)) ? '찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : ''}` : SYNC ? `「들어가기」를 누르면 점검할 집이 나와요. 들어가면 찍은 사진이 사무실로 저절로 올라가요.` : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.';
+  const lead = syncOn ? `${toGet ? '' : '점검할 집을 누르세요. '}${rows?.some((r) => r.sync && !r.sync.allUp && hasRecord(r.summary)) ? '찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : ''}` : SYNC ? `아래 「들어가기」를 누르면 점검할 집이 나와요. 들어가면 찍은 사진이 사무실로 저절로 올라가요.` : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.';
   const waiting = rows === null || (syncOn && server.state === 'wait');
   // 늦게 온 서버 답이 위에 줄을 끼워 넣는 순간 누르면 다른 집이 열려 사진이 엉뚱한 건물로 간다 → 줄이 바뀐 직후의 누름은 받지 않는다
   const order = waiting ? '' : houses.map((h) => h.id).join();
@@ -235,7 +237,11 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                 <button class="row-btn" type="button" onClick={() => open(id, !!local)}>
                   <span class="main">
                     <span class="name">{name}</span>
-                    <span class="sub num">{[!summary?.lastFloor && (date === today ? '오늘' : formatDate(date)), keepNumber(shortAddress(address))].filter(Boolean).join(' · ') || formatDate(date)}</span>
+                    <span class="sub num">
+                      {!summary?.lastFloor && date === today && <strong class="today">오늘</strong>}
+                      {!summary?.lastFloor && date === today && address ? ' · ' : ''}
+                      {[!summary?.lastFloor && date !== today && formatDate(date), keepNumber(shortAddress(address))].filter(Boolean).join(' · ') || (date !== today || summary?.lastFloor ? formatDate(date) : '')}
+                    </span>
                     {has && (
                       <span class="sub num">
                         핀 {summary!.pins}{summary!.panos ? ` · 360 자리 ${summary!.panos}` : ''} · 사진 {summary!.photos}장
@@ -264,7 +270,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                       <span class="sub">PC로 보낼 파일 만든 때 {formatDateTime(project.lastExportedAt)}</span>
                     ) : null}
                   </span>
-                  <span class={`go${local ? '' : ' get'}`}>
+                  <span class={`go${local ? '' : ' get'}${!local && date === today && oneToday ? ' now' : ''}`}>
                     {!local ? '받기' : summary?.lastFloor ? '이어 찍기' : '열기'} ›{summary?.lastFloor && <span class="go-floor">{summary.lastFloor}부터</span>}
                   </span>
                 </button>

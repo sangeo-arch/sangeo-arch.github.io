@@ -223,7 +223,7 @@ async function phoneThenGather() {
     pressed.push(await now());
     await p.locator('.pin.pano.selected', { hasText: String(i + 1) }).waitFor();
     if (i === 3) {
-      check('누르면 「4번 자리에서 찍으세요」', /4번\s*자리에서 찍으세요/.test(await say.textContent()), await say.textContent());
+      check('누르면 「4번에서 카메라로 찍으세요」', /4번에서 카메라로 찍으세요/.test(await say.textContent()), await say.textContent());
       await p.screenshot({ path: resolve(out, '2-360-촬영.png') });
     }
     await walk();
@@ -252,7 +252,7 @@ async function phoneThenGather() {
   await p.getByRole('button', { name: '여기서 다시 찍기' }).click();
   pressed.push(await now());
   await p.locator('.sheet-panel').waitFor({ state: 'detached' });
-  check('다시 찍기: 그 자리가 지금 자리로', /1번\s*자리에서 찍으세요/.test(await say.textContent()), await say.textContent());
+  check('다시 찍기: 그 자리가 지금 자리로', /1번에서 카메라로 찍으세요/.test(await say.textContent()), await say.textContent());
   // 새로 놓고 옮기고 지우기
   await walk();
   await sleep(300);
@@ -327,25 +327,60 @@ async function phoneThenGather() {
   await o.getByTestId('pano-count').waitFor();
   check('7장 가운데 5장 자리를 찾음(다시 찍기 전 것과 한 장 더 찍은 것은 뺌)', /7장 가운데 5장은 자리를 찾았어요/.test(await o.getByTestId('pano-count').textContent()), await o.getByTestId('pano-count').textContent());
   check('한 장은 여쭘', /1장은 자리를 골라 주세요/.test(await o.getByTestId('pano-ask').textContent()));
-  check('다시 찍기 전 사진 한 장은 뺐다고 알림', /1장은 다시 찍은 자리라 뺐어요/.test(await o.getByTestId('pano-old').textContent()));
+  check('다시 찍기 전 사진 한 장은 뺐다고 알림', /같은 자리를 다시 찍어, 먼저 찍은 1장은 뺐어요/.test(await o.getByTestId('pano-old').textContent()));
   const bad = await o.getByTestId('pano-bad').allTextContents();
   check('360 이 아닌 파일은 까닭과 함께 뺌', bad.length === 2 && bad.some((t) => /360 사진이 아니라서 뺐어요\(crack\.jpg\)/.test(t)) && bad.some((t) => /\.insp.*JPG로 내보낸/.test(t)), bad.join(' | '));
   check('시계가 다르다고 잘못 알리지 않음', (await o.getByTestId('clock-fix').count()) === 0);
   await o.waitForFunction(() => document.querySelectorAll('.pano-rows .thumb img').length >= 3, null, { timeout: 30000 });
   console.log(`   고른 뒤 처음 세 장의 작은 그림까지 ${((Date.now() - t0) / 1000).toFixed(1)}초`);
   await o.screenshot({ path: resolve(out, '6-2-다른-파일이-섞이면.png'), fullPage: true });
+  // 펼친 360 그림(가로가 세로의 두 배, 벽이 휘어 보인다)은 어디에도 보이지 않는다(2026-12-31 사장님)
+  const shape = await o.locator('.pano-gather img').evaluateAll((l) => l.filter((e) => !e.classList.contains('sheet')).map((e) => e.naturalWidth / e.naturalHeight));
+  check('목록 사진은 펼친 그림이 아니라 보통 사진', shape.length >= 3 && shape.every((r) => r === 1.5), shape.join());
   await o.getByRole('button', { name: /나머지 2장 보기/ }).click();
   const rows = await o.getByTestId('pano-row').allTextContents();
-  check('자리마다 제 사진', ['4층 360 자리 2', '4층 360 자리 3', '4층 360 자리 4', '3층 360 자리 1', '4층 360 자리 1'].every((t, i) => rows[i]?.includes(t)), rows.join(' | '));
+  // 여쭙는 사진의 층(4층)부터 층·번호 순서로 늘어놓는다. 자리와 사진이 맞는지는 넣은 뒤 서버에서도 본다(찍은 시각으로)
+  // node 에 한국어 시각 글자가 없는 PC 가 있어 「11:24」 부분만 견준다
+  const minute = (i) => ` ${new Date(at[i]).getHours() % 12 || 12}:${String(new Date(at[i]).getMinutes()).padStart(2, '0')}`;
+  check('자리마다 제 사진(층·번호 순)', rows.length === 5 && [['4층 360 자리 1', 5], ['4층 360 자리 2', 1], ['4층 360 자리 3', 2], ['4층 360 자리 4', 3], ['3층 360 자리 1', 4]].every(([t, i], k) => rows[k].includes(t) && rows[k].includes(minute(i))), rows.join(' | '));
+  // 찾은 사진을 누르면 돌려 보며 도면과 견준다
+  const turned = o.getByTestId('spot-picker').locator('[data-testid="pano-stage"][data-ready="true"]');
+  await o.getByTestId('pano-row').nth(2).getByRole('button').click();
+  await turned.waitFor({ timeout: 30000 });
+  await sleep(500);
+  check('돌려 보기에는 자르는 칸이 없음', (await o.getByTestId('spot-picker').getByTestId('pano-frame').count()) === 0);
+  const yaw = async () => Number(await turned.getAttribute('data-yaw'));
+  const turn = (a, b) => ((b - a + 540) % 360) - 180;
+  const y0 = await yaw();
+  await o.screenshot({ path: resolve(out, '7-0-돌려-보기.png') });
+  await o.getByRole('button', { name: '오른쪽으로 돌리기' }).click();
+  await sleep(600);
+  const y1 = await yaw();
+  check('「오른쪽」을 누르면 오른쪽으로 45도', Math.abs(turn(y0, y1) - 45) <= 2, `${y0} → ${y1}`);
+  await o.getByRole('button', { name: '왼쪽으로 돌리기' }).click();
+  await sleep(600);
+  const y2 = await yaw();
+  check('「왼쪽」을 누르면 제자리로', Math.abs(turn(y0, y2)) <= 2, `${y1} → ${y2}`);
+  const sb = await turned.boundingBox();
+  await o.mouse.move(sb.x + sb.width * 0.7, sb.y + sb.height * 0.4);
+  await o.mouse.down();
+  await o.mouse.move(sb.x + sb.width * 0.3, sb.y + sb.height * 0.4, { steps: 8 });
+  await o.mouse.up();
+  await sleep(900);
+  check('왼쪽으로 끌면 오른쪽이 보임', turn(y2, await yaw()) > 10, `${y2} → ${await yaw()}`);
+  await o.getByRole('button', { name: '이 자리가 맞아요' }).click();
+  check('「맞아요」를 누르면 그대로 목록으로', (await o.getByTestId('spot-picker').count()) === 0 && (await o.getByTestId('pano-row').count()) === 5);
   await o.getByTestId('pano-ask-row').getByRole('button').click();
   await o.getByTestId('spot-picker').locator('.pin.pano').first().waitFor();
   await sleep(300);
   await o.screenshot({ path: resolve(out, '7-자리-고르기.png') });
+  check('임자 없는 사진은 자리를 미리 골라 두지 않음', await seen(o.getByRole('button', { name: '자리를 아직 안 골랐어요' })));
   await o.getByTestId('spot-picker').locator('.plan').click({ position: await o.getByTestId('spot-picker').evaluate((el) => {
     const plan = el.querySelector('.plan').getBoundingClientRect();
     const pin = [...el.querySelectorAll('.pin.pano')].find((x) => x.textContent.trim() === '3').getBoundingClientRect();
     return { x: pin.x + pin.width / 2 - plan.x, y: pin.y + pin.height / 2 - plan.y };
   }) });
+  check('사진이 있는 자리를 고르면 알림', await seen(o.getByTestId('spot-full')));
   await o.getByRole('button', { name: '「4층 360 자리 3」로 하기' }).click();
   check('고르면 6장', /360 사진 6장 넣기/.test(await o.getByTestId('pano-run').textContent()), await o.getByTestId('pano-run').textContent());
   await o.getByTestId('pano-run').click();
@@ -360,13 +395,20 @@ async function phoneThenGather() {
   };
   check('서버 원본: 자리·크기가 맞고 바이트가 그대로', p360.length === 6 && p360.every((x) => x.uploaded && x.thumb && files.some((f) => f.name === x.origName && f.buffer.length === x.size && x.id === `p360-${sha(f.buffer).slice(0, 40)}`)), p360.map(numOf).join());
   check('자리마다 넣은 장수', JSON.stringify(p360.map(numOf).sort()) === JSON.stringify(['3-1', '4-1', '4-2', '4-3', '4-3', '4-4']), p360.map(numOf).sort().join());
+  const wentTo = [1, 2, 3, 4, 5, 6].map((i) => numOf(p360.find((x) => x.origName === files[i].name))).join();
+  check('찍은 사진마다 제 자리로(서버)', wentTo === '4-2,4-3,4-4,3-1,4-1,4-3', wentTo);
   // 넣고 나면 할 일이 남지 않는다: 다시 찍기 전 사진은 「골라 주세요」로 바뀌지 않고, 더 골라도 목록에 그대로 있다
-  check('넣은 뒤: 다시 찍기 전 사진을 다시 묻지 않음', (await o.getByTestId('pano-ask').count()) === 0 && /1장은 다시 찍은 자리라 뺐어요/.test(await o.getByTestId('pano-old').textContent()));
+  check('넣은 뒤: 다시 찍기 전 사진을 다시 묻지 않음', (await o.getByTestId('pano-ask').count()) === 0 && /같은 자리를 다시 찍어, 먼저 찍은 1장은 뺐어요/.test(await o.getByTestId('pano-old').textContent()));
   await o.getByTestId('pano-input').setInputFiles([{ name: 'crack.jpg', mimeType: 'image/jpeg', buffer: fx('crack.jpg') }]);
   check('넣은 뒤 「360 사진 더 고르기」: 남은 사진이 사라지지 않음', await seen(o.getByTestId('pano-old')));
   // 같은 사진을 또 고르면
   await o.getByTestId('pano-input').setInputFiles(files.slice(1, 4));
   check('같은 사진을 또 고르면 이미 들어 있다고', await seen(o.getByText(/3장은 이미 들어 있어/)));
+  // 휴대폰에서 지운 자리에서 찍은 사진은 앞자리에 말없이 넣지 않고 여쭌다
+  const gone = spots.flatMap((s) => s.measures ?? []).filter((m) => m.name === '지운 자리').map((m) => m.value.split('~').map(Number));
+  check('지운 자리를 누른 때가 서버까지 감', gone.length === 1 && gone[0][1] > gone[0][0] + 1500, JSON.stringify(gone));
+  await o.getByTestId('pano-input').setInputFiles([{ name: camName((gone[0][0] + gone[0][1]) / 2, 77), mimeType: 'image/jpeg', buffer: mark(fx('base_5.jpg'), 77) }]);
+  check('지운 자리에서 찍은 사진은 까닭과 함께 여쭘', (await seen(o.getByText(/휴대폰에서 지운 자리에서 찍었어요/))) && (await o.getByTestId('pano-run').count()) === 0);
   await o.getByRole('button', { name: '‹ 도면으로' }).click();
   // 남은 것이 있으면 그만둘지 여쭌다
   if (await o.getByText('360 사진 넣기를 그만둘까요?').isVisible().catch(() => false)) await o.getByRole('button', { name: '그만두기' }).last().click();
@@ -566,7 +608,7 @@ async function clockOff() {
   await o.getByTestId('fix-photo').nth(9).click();
   const picker = o.getByTestId('spot-picker');
   await picker.locator('.pin.pano').first().waitFor();
-  await picker.locator('.cover-lead img').waitFor({ timeout: 30000 });
+  await picker.locator('[data-testid="pano-stage"][data-ready="true"]').waitFor({ timeout: 30000 });
   await sleep(400);
   const seat = await picker.evaluate((el) => {
     const box = el.querySelector('.plan-wrap').getBoundingClientRect();
@@ -580,10 +622,10 @@ async function clockOff() {
   await o.screenshot({ path: resolve(out, '11-2-맞춘뒤에도.png'), fullPage: true });
   await o.getByRole('button', { name: '이대로 보기 ›' }).click();
   check('그대로 보면 사진이 없는 자리를 알려 준다', /사진이 없는 자리 \d+곳: 1층 \d+번/.test(await o.getByTestId('pano-blank').textContent()), await o.getByTestId('pano-blank').textContent());
-  await o.getByRole('button', { name: '자리가 모두 밀려 보이면 ›' }).click();
+  await o.getByRole('button', { name: '사진과 자리가 모두 어긋나 보이면 ›' }).click();
   await o.getByTestId('fix-photo').nth(9).click();
   await picker.locator('.pin.pano').first().waitFor();
-  await picker.locator('.cover-lead img').waitFor({ timeout: 30000 });
+  await picker.locator('[data-testid="pano-stage"][data-ready="true"]').waitFor({ timeout: 30000 });
   await sleep(400);
   await tapSquare(picker, '10');
   await o.getByRole('button', { name: '「1층 360 자리 10」로 하기' }).click();
@@ -594,7 +636,7 @@ async function clockOff() {
   await o.getByRole('button', { name: '한 장 고르기' }).click();
   await o.getByTestId('fix-photo').nth(2).click();
   await picker.locator('.pin.pano').first().waitFor();
-  await picker.locator('.cover-lead img').waitFor({ timeout: 30000 });
+  await picker.locator('[data-testid="pano-stage"][data-ready="true"]').waitFor({ timeout: 30000 });
   await tapSquare(picker, '3');
   await o.getByRole('button', { name: '「1층 360 자리 3」로 하기' }).click();
   await o.getByTestId('pano-run').click();
@@ -620,6 +662,22 @@ async function narrow() {
   await n.getByTestId('pano-count').waitFor();
   goodLayout('360 사진 넣기(375)', await layout(n, '[data-testid="pano-import"]'));
   await n.screenshot({ path: resolve(out, '12-사진모으기-375.png'), fullPage: true });
+  // 자리 고르기: 돌려 보는 사진과 도면이 한 화면에(세로는 위아래, 눕히면 나란히)
+  await n.getByTestId('pano-ask-row').getByRole('button').click();
+  const see = n.getByTestId('spot-picker');
+  await see.locator('[data-testid="pano-stage"][data-ready="true"]').waitFor({ timeout: 30000 });
+  await see.locator('.pin.pano').first().waitFor();
+  for (const [name, w, h] of [['세로', 375, 740], ['눕힘', 740, 375]]) {
+    await n.setViewportSize({ width: w, height: h });
+    await sleep(700);
+    const box = await see.evaluate((el) => Object.fromEntries(['.pano-turn', '.plan-wrap', '.pano-pick-foot'].map((k) => { const r = el.querySelector(k).getBoundingClientRect(); return [k, { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }]; })));
+    const [a, b, c] = [box['.pano-turn'], box['.plan-wrap'], box['.pano-pick-foot']];
+    check(`자리 고르기(${name}): 사진과 도면이 한 화면에, 겹치지 않음`, a.h >= 180 && b.h >= 180 && a.w >= 300 && b.w >= 300 && (a.b <= b.t + 1 || a.r <= b.l + 1) && b.b <= c.t + 1 && c.b <= h + 1, JSON.stringify(box));
+    goodLayout(`자리 고르기(${name})`, await layout(n, '[data-testid="spot-picker"]'));
+    await n.screenshot({ path: resolve(out, `12-2-자리고르기-${name}.png`) });
+  }
+  await n.setViewportSize({ width: 375, height: 740 });
+  await n.getByRole('button', { name: '‹ 뒤로' }).click();
   await n.getByRole('button', { name: '‹ 도면으로' }).click();
   if (await seen(n.getByText('360 사진 넣기를 그만둘까요?'), 1500)) await n.getByRole('button', { name: '그만두기' }).last().click();
   await n.getByTestId('floor-list-select').selectOption({ index: await n.getByTestId('floor-list-select').locator('option').evaluateAll((x) => x.findIndex((e) => /4층/.test(e.textContent))) });

@@ -275,7 +275,7 @@ function sinkSheet(panel: HTMLElement): void {
   setTimeout(() => box.remove(), 220);
 }
 /** foot = 내용이 길어도 아래에 늘 보이는 단추 자리 */
-export function BottomSheet(props: { title: ComponentChildren; onClose(): void; children: ComponentChildren; closeLabel?: string; foot?: ComponentChildren }) {
+export function BottomSheet(props: { title: ComponentChildren; onClose(): void; children: ComponentChildren; closeLabel?: ComponentChildren; foot?: ComponentChildren }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') props.onClose();

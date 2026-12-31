@@ -299,12 +299,12 @@ async function field() {
     task(pg, '현장 5. 기록 창에 위치를 적고 저장');
     await pg.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
     curOf(pg).taps += 1;
-    await pg.getByTestId('pin-save').waitFor();
+    await pg.getByRole('button', { name: /저장하고 닫기$/ }).waitFor();
     await pg.waitForTimeout(400);
     await shot(pg, 'f8-기록창');
     await tap(pg, pg.getByLabel('위치 이름'));
     await pg.getByLabel('위치 이름').fill('복도 끝');
-    await tap(pg, pg.getByTestId('pin-save'));
+    await tap(pg, pg.getByRole('button', { name: /저장하고 닫기$/ }));
     await pg.locator('.sheet-panel').waitFor({ state: 'detached' });
   });
   await safe('현장 6. 하나도 안 본 채 「다 확인」이 되는가', async () => {

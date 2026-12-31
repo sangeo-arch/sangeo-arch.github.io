@@ -113,6 +113,37 @@ export function flatten(part: Pixels, box: { x: number; y: number }, look: Look,
   return res;
 }
 
+/**
+ * 알아보기 쉬운 쪽(yaw): 문·창·표지판처럼 또렷한 금이 가장 많은 쪽. 빈 벽만 보이는 쪽을 피한다.
+ * small = 작게 줄인 360 그림(360칸 안팎이면 넉넉하다). 천장등과 발밑(찍은 사람, 받침대)은 빼고 눈높이만 본다.
+ */
+export function clearest(small: Pixels): number {
+  const { data, width: w, height: h } = small;
+  const lum = (x: number, y: number) => {
+    const i = (y * w + (x % w)) * 4;
+    return data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+  };
+  const cols = new Float64Array(w);
+  for (let y = Math.round(h * 0.34); y < Math.round(h * 0.64); y++)
+    for (let x = 0; x < w; x++) {
+      const v = lum(x, y);
+      // 창처럼 아주 밝은 한 곳이 모두를 이기지 않게 한 칸의 몫을 자른다
+      cols[x] += Math.min(40, Math.abs(v - lum(x + 1, y))) + Math.min(40, Math.abs(v - lum(x, y + 1)));
+    }
+  const half = Math.round(w / 8);
+  let best = 0;
+  let top = -1;
+  for (let k = 0; k < 24; k++) {
+    const mid = Math.round((k / 24) * w);
+    let sum = 0;
+    // 가운데에 있는 것을 더 친다 — 문이 사진 끝에 반만 걸리지 않게
+    for (let d = -half; d <= half; d++) sum += cols[(mid + d + w) % w] * (1 - Math.abs(d) / (half * 1.5));
+    if (sum > top) [top, best] = [sum, mid];
+  }
+  const yaw = (best / w - 0.5) * 360;
+  return yaw >= 180 ? yaw - 360 : yaw;
+}
+
 // ── 도면에서 보는 방향 ───────────────────────────────────
 const turn = (a: number) => ((a % 360) + 360) % 360;
 /** 도면 위 두 점의 방향(도면 위쪽 0°, 시계 방향). x·y 는 0~1 비율이라 도면 가로세로 비를 곱한다 */

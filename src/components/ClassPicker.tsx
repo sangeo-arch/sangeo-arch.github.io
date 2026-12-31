@@ -100,16 +100,18 @@ export function ClassPicker(props: { pin: Pin; big?: boolean }) {
   return (
     <div class={`class-pick${props.big ? ' big' : ''}`} role="group" aria-label="분류">
       <div class="class-head">
-        <strong>{c.name}</strong>
+        <span>
+          <strong>{c.name}</strong>
+          {/* 첫 묶음 이름에 붙여 두니 「어디에 모르면 안 눌러도 돼요」로 읽혔다 — 묶음마다 다 맞는 말이라 위에 한 번 */}
+          {(c.details.length > 0 || c.count) && <span class="cap class-tip">아는 것만 누르세요</span>}
+        </span>
         <button class="btn btn-secondary btn-sm" type="button" onClick={() => setChoosing(true)}>
           분류 바꾸기
         </button>
       </div>
       {c.details.length > 0 && (
         <div class="field-group">
-          <span class="group-label">
-            {c.detailLabel} <span class="cap">모르면 안 눌러도 돼요</span>
-          </span>
+          <span class="group-label">{c.detailLabel}</span>
           <div class={`chips class-words${c.details.every((w) => w.length <= 3) ? ' four' : ''}`}>
             {c.details.map((w) => (
               <button key={w} type="button" class="chip" aria-pressed={!!val.parts?.includes(w)} onClick={() => change((p) => ({ parts: toggleDetail(p, w) }))}>

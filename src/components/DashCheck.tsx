@@ -76,7 +76,9 @@ export function CheckPanel(props: { pid: string; view: ProjectView; onChanged():
   return (
     <details class="box dash-fold" data-testid="check-panel">
       <summary>
-        <span class="dash-fold-title">받을 서류</span>
+        <span class="dash-fold-title">
+          <span class="dash-wide-only">건물에서 </span>받을 서류
+        </span>
         <span class="cap num" data-testid="check-count">
           {items.length}개 중 {got}개 받음
         </span>

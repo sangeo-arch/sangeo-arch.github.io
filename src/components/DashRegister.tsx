@@ -269,21 +269,27 @@ export function SetupPage(props: { pid: string; view: ProjectView; reload(): Pro
           이름·점검일 고치기
         </button>
       </p>
+      <div class="setup-two">
+      <section>
       <h2>도면 넣기</h2>
       <p class="lead">층별 평면도 PDF나 그림을 한꺼번에 골라 주세요. 층 이름은 도면에서 읽어 채우고, 못 읽은 것만 적으면 돼요.</p>
       <button class={`btn ${floors.length ? 'btn-secondary' : 'btn-primary'} btn-block`} type="button" onClick={() => fileRef.current?.click()}>
         도면 파일 고르기
       </button>
       <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf" multiple hidden onChange={onFiles} data-testid="office-sheet-input" />
-
+      </section>
+      <section>
       <h2>도면 없는 곳</h2>
       <p class="small muted" style="margin:0 0 8px">외부·옥상처럼 도면 없이 사진만 찍을 곳이에요.</p>
       <div class="chips">
         {PLACES.map((n) => (
           <button key={n} type="button" class="chip" onClick={() => place(n)}>
             + {n}
+            {floors.some((f) => f.name === n) && ' 하나 더'}
           </button>
         ))}
+      </div>
+      </section>
       </div>
 
       {floors.length > 0 && (
@@ -294,7 +300,7 @@ export function SetupPage(props: { pid: string; view: ProjectView; reload(): Pro
               층 이름을 적어야 할 도면이 {nameless.length}장 있어요.
             </p>
           )}
-          <ul class="list">
+          <ul class="list setup-list">
             {floors.map((s) => {
               const plan = plans.get(s.id);
               return (
@@ -312,6 +318,11 @@ export function SetupPage(props: { pid: string; view: ProjectView; reload(): Pro
                     {/* 서버 이름이 바뀌거나 저장에 실패하면(undo) 칸을 서버 이름으로 */}
                     <input key={`${undo}:${s.name}`} class={`input${nameless.includes(s) ? ' check-name' : ''}`} aria-label="층 이름" maxLength={40} defaultValue={s.name} onChange={(e) => void rename(s, e.currentTarget.value)} />
                     {nameless.includes(s) && <span class="check-name-note">층 이름을 적어 주세요.</span>}
+                    {s.kind !== 'noplan' && plan && plan !== 'error' && (
+                      <button class="link" type="button" onClick={() => setBig(s)}>
+                        도면 크게 보기
+                      </button>
+                    )}
                   </div>
                   {isOfficeFloor(s.id) && (
                     <button class="link danger" type="button" onClick={() => remove(s)}>

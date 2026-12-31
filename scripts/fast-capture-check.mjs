@@ -125,7 +125,7 @@ ok('② 다른 층으로 고르면 앞에 찍은 수가 그대로', true);
 
 await shutter.click();
 await saved('4장 저장됨');
-await btn('이 사진에 핀').click();
+await btn('이 사진에 핀 놓기').click();
 await page.locator('.cam-cover .plan').waitFor();
 await page.waitForTimeout(300);
 await pic('4-place');
@@ -157,7 +157,7 @@ ok('③ 카메라는 다시 켜지 않고 이어짐', (await page.locator('.cam-
 
 await shutter.click();
 await page.waitForTimeout(800);
-await btn('이 사진에 핀').click();
+await btn('이 사진에 핀 놓기').click();
 await page.locator('.cam-cover .plan').waitFor();
 await page.waitForTimeout(300);
 await tapPlan(0.7, 0.7);
@@ -187,7 +187,7 @@ await page.locator('.cam-top:not(.pin-mode)').waitFor();
 
 await shutter.click();
 await page.waitForTimeout(800);
-await btn('이 사진에 핀').click();
+await btn('이 사진에 핀 놓기').click();
 await page.locator('.cam-cover .plan').waitFor();
 await page.waitForTimeout(300);
 await tapPlan(0.5, 0.5);
@@ -201,7 +201,7 @@ ok('⑤ 있던 핀에 넣기', realPins(d).length === 2 && d.photos.filter((p) =
 
 await shutter.click();
 await page.waitForTimeout(800);
-await btn('이 사진에 핀').click();
+await btn('이 사진에 핀 놓기').click();
 await page.locator('.cam-cover .plan').waitFor();
 await page.goBack();
 await page.locator('.cam-cover').waitFor({ state: 'detached' });
@@ -217,7 +217,7 @@ const head = await page.getByTestId('strip-head').textContent();
 ok('⑦ 「사진 N장 · 핀 2개」', /사진 9장 · 핀 2개/.test(head), head);
 await page.locator('.strip-row .thumb').first().click();
 await pic('11-viewer');
-await btn('이 사진에 핀').click();
+await btn('이 사진에 핀 놓기').click();
 await page.locator('.cam-cover .plan').waitFor();
 await page.waitForTimeout(300);
 await tapPlan(0.5, 0.2);
@@ -351,7 +351,7 @@ await page.locator('.field-screen .back').click();
 await page.getByTestId('leave-check').waitFor();
 ok('⑩ 나중에 보기로 나가면 다음에 또 나옴, 답은 그대로', (await pressed('lift', '이 건물에 없음')) === 'true');
 const leaveDone = page.getByTestId('leave-done');
-ok('⑩ 안 본 것이 남았으면 「다 확인했어요」 대신 몇 개 남았는지', /^열 가지 중 남은 8개 보기$/.test((await leaveDone.textContent()).trim()) && (await page.getByRole('button', { name: '다 확인했어요' }).count()) === 0, await leaveDone.textContent());
+ok('⑩ 안 본 것이 남았으면 「다 확인했어요」 대신 몇 개 남았는지', /^남은 확인 8개 보기$/.test((await leaveDone.textContent()).trim()) && (await page.getByRole('button', { name: '다 확인했어요' }).count()) === 0, await leaveDone.textContent());
 await leaveDone.click();
 await page.waitForTimeout(300);
 const firstLeft = await page.evaluate(() => {
@@ -411,7 +411,7 @@ for (const v of ['hidden', 'visible', 'hidden', 'visible']) await setVis(v);
 await ready();
 await page.waitForTimeout(400);
 ok('⑪ 빨리 껐다 켰다 해도 켜진 카메라는 하나', (await live()) === 1, String(await live()));
-await btn('이 사진에 핀').click();
+await btn('이 사진에 핀 놓기').click();
 await page.locator('.cam-cover .plan').waitFor();
 await setVis('hidden');
 await page.waitForTimeout(100);

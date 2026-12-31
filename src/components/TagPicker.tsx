@@ -56,7 +56,7 @@ export function TagPicker(props: {
   const button = (it: SeumteoItem) => (
     <button key={it.code} class="btn btn-secondary dash-item" type="button" onClick={() => pick(it)}>
       <span class="code num">{it.code}</span> <span>{it.name}</span>
-      {onAll(it) ? <span class="on"> ✓ 붙음</span> : someOf(it) > 0 && <span class="some num"> {someOf(it)}장에 붙음</span>}
+      {onAll(it) ? <span class="on"> ✓ 붙음</span> : someOf(it) > 0 && <span class="some num"> {someOf(it)}장에만 붙음</span>}
     </button>
   );
   return (
@@ -74,7 +74,7 @@ export function TagPicker(props: {
         {picked.length > PEEK_MAX && <span class="cap num">외 {picked.length - PEEK_MAX}장</span>}
       </div>
       <label class="dash-find">
-        <span>항목을 누르면 바로 붙어요.</span>
+        <span class="num">항목을 누르면 사진 {ids.length}장에 붙고 창이 닫혀요.</span>
         <input class="input" type="search" aria-label="항목 이름으로 찾기" placeholder="항목 이름으로 찾기 (예: 배수)" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       </label>
       {!flat(q) && (

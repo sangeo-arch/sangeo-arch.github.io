@@ -147,7 +147,7 @@ await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-p
 check('사진 지우기 → 화면에서 빠짐', (await page.getByTestId('dash-photo').count()) === 2);
 const lastPin = page.getByTestId('dash-pin').last();
 for (const t of await lastPin.locator('.dash-photo .thumb').all()) await t.click();
-await lastPin.getByRole('button', { name: /모두 지우기/ }).click();
+await lastPin.getByRole('button', { name: /지우기 \(사진/ }).click();
 await page.getByRole('button', { name: '휴지통으로' }).click();
 await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-pin"]').length === 1, null, { timeout: 10000 });
 check('기록 지우기 → 화면에서 빠짐', (await page.getByTestId('dash-pin').count()) === 1);

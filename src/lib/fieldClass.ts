@@ -39,7 +39,7 @@ export const FIELD_CLASSES: readonly FieldClass[] = [
     details: ['보', '기둥', '벽', '천정', '바닥', '계단', '배관', '겉마감'],
     choices: [
       { name: '균열폭', label: '균열 폭', options: ['0.3mm 미만', '0.3~0.5mm', '0.5mm 이상'] },
-      { name: '누수', label: '물', options: ['자국만', '지금 샘'] },
+      { name: '누수', label: '누수', options: ['자국만', '지금 샘'] },
     ],
     codes: ['3.4.3', '3.4.5', '3.4.7'],
   },

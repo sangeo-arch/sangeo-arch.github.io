@@ -156,14 +156,14 @@ await phone.goto(APP);
 await login(phone);
 await phone.locator('h1', { hasText: '현장 점검 기록' }).waitFor();
 const PID = await makeHouse(phone, '한빛빌딩 지난 사진 확인');
-await putFiles(phone, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'image/png', w: 1000, h: 700, label: 'PLAN 1F' }]);
-await phone.getByText('도면 1장을 넣었어요').waitFor();
+await putFiles(phone, '[data-testid="sheet-input"]', [{ name: '1F.png', type: 'image/png', w: 1000, h: 700, label: 'PLAN 1F' }, { name: '2F.png', type: 'image/png', w: 1000, h: 700, label: 'PLAN 2F' }]);
+await phone.getByText('도면 2장을 넣었어요').waitFor();
 await phone.getByRole('button', { name: '기록하러 가기' }).click();
 await phone.getByRole('button', { name: '핀 놓고 사진 찍기' }).waitFor();
 check('휴대폰 점검이 서버에 올라감', !!(await until(async () => (await getView(PID))?.project, 30000)));
 const pr = await api('PUT', `/p/${PID}/prior`, {
   items: [
-    { id: 'prior-item-0001', tags: [tag('3.2.2')], text: '배수배관 정기 관리' },
+    { id: 'prior-item-0001', tags: [tag('3.2.2')], text: '2층 배수배관 정기 관리' },
     { id: 'prior-item-0002', tags: [tag('3.5.4')], text: '방화문 닫힘 유지' },
   ],
   base: 0,
@@ -284,6 +284,40 @@ await viewer.waitFor();
 await phone.getByTestId('prior-viewer-record').click();
 check('「이 지적 기록하기」 → 보기 창 닫히고 기록할 자리 고르기', (await viewer.count()) === 0 && (await seen(phone.getByTestId('prior-pending').filter({ hasText: '배수배관 정기 관리' }), 3000)));
 await phone.screenshot({ path: resolve(out, '4-phone-pending.png') });
+// 지적에 적힌 층으로 함께 옮기고, 그만두면 있던 층으로, 「뒤로」는 앞 층이 아니라 목록으로(2026-12-31 검토)
+const floorNow = () => phone.locator('.field-screen [role="tab"][aria-selected="true"]').textContent();
+const onFloor = (name) => until(async () => (await floorNow()).startsWith(name), 3000, 100);
+check('지적에 적힌 2층으로 옮기고, 다르면 바꾸라고 알림', !!(await onFloor('2층')) && (await seen(phone.getByText('다른 층이면 위에서 층을 바꾸세요'), 2000)), await floorNow());
+await phone.getByRole('button', { name: '그만두기' }).click();
+check('그만두면 찍던 1층으로 돌아옴', !!(await onFloor('1층')), await floorNow());
+await phone.waitForTimeout(400);
+await phone.getByTestId('prior-strip').click();
+await phone.getByTestId('prior-item').filter({ hasText: '배수배관' }).click();
+await onFloor('2층');
+await phone.getByRole('tab', { name: /^1층/ }).click();
+await phone.getByRole('tab', { name: /^2층/ }).click();
+await onFloor('2층');
+await phone.getByRole('button', { name: '그만두기' }).click();
+await phone.waitForTimeout(400);
+check('층을 직접 고른 뒤 그만두면 고른 층에 그대로', !!(await onFloor('2층')), await floorNow());
+await phone.getByRole('tab', { name: /^1층/ }).click();
+await onFloor('1층');
+for (const [how, open] of [
+  ['목록에서', () => phone.getByTestId('prior-item').filter({ hasText: '배수배관' }).click()],
+  ['사진 보기에서', async () => (await phone.getByTestId('prior-photos').first().click(), await phone.getByTestId('prior-viewer-record').click())],
+]) {
+  await phone.waitForTimeout(400);
+  await phone.getByTestId('prior-strip').click();
+  await open();
+  const moved = !!(await onFloor('2층'));
+  await phone.waitForTimeout(400);
+  await phone.goBack();
+  const home = await seen(phone.locator('h1', { hasText: '현장 점검 기록' }), 3000);
+  check(`${how} 층을 옮긴 뒤 「뒤로」 = 목록(앞 층이 아님)`, moved && home, `${moved} ${await phone.evaluate(() => location.hash)}`);
+  await phone.evaluate((h) => (location.hash = h), `#/p/${PID}`);
+  await phone.getByTestId('prior-strip').waitFor();
+  await phone.getByRole('tab', { name: /^1층/ }).click();
+}
 
 console.log('②-2 지난번 지적이 있는 집에서도 핀 놓을 때 도면이 그대로');
 await phone.evaluate((h) => (location.hash = h), '#/');

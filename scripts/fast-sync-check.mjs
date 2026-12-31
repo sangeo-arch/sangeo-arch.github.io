@@ -99,7 +99,7 @@ await btn(a, '기록하러 가기').click();
 await a.locator('.tab', { hasText: /^1층/ }).click();
 await a.getByTestId('capture-start').click();
 await shoot(a, 3);
-await btn(a, '이 사진에 핀').click();
+await btn(a, '이 사진에 핀 놓기').click();
 await a.locator('.cam-cover .plan').waitFor();
 await sleep(400);
 const box = await a.locator('.cam-cover .plan img.sheet').boundingBox();
@@ -205,7 +205,7 @@ await btn(b, '닫기').click();
 await b.locator('.sheet-panel').waitFor({ state: 'detached' });
 await b.locator('.field-screen .back').click();
 await b.getByTestId('leave-check').waitFor();
-await b.getByText('다른 분이 올린 사진까지 셌어요').waitFor();
+await b.getByText('다른 분이 올린 사진까지 센 거예요').waitFor();
 check('B 는 안 찍은 지하1층도 A 사진까지 세어 「없어요」', /없어요/.test(await b.getByTestId('leave-floors').textContent()), await b.getByTestId('leave-floors').textContent());
 await btn(b, '나중에 보고 목록으로').click();
 

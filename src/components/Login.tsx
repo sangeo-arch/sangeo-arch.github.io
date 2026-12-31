@@ -26,8 +26,8 @@ export function Login(props: { back?: string }) {
       await login(id, pw);
       // PC(넓은 화면)는 올라간 점검 목록으로, 휴대폰은 처음 화면으로
       const dest = back ?? (window.matchMedia('(min-width: 900px)').matches ? '/d' : '/');
-      // 사무실 화면으로 가면 현장 앱 안내(와이파이에서 올라감)는 맞지 않으므로 뺀다(2026-12-19 60대 재검토)
-      toast(dest.startsWith('/d') ? '들어갔어요.' : '들어갔어요. 와이파이에서 기록이 저절로 올라가요.');
+      // 사무실로 가면 알리지 않는다 — 화면이 열린 것으로 알 수 있고, 알림이 도면과 사진을 가린다(2026-12-31)
+      if (!dest.startsWith('/d')) toast('로그인했어요. 찍은 사진은 와이파이에서 저절로 올라가요.');
       go(dest);
     } catch (err) {
       setError(err instanceof LoginError ? err.message : '들어가지 못했어요. 잠시 뒤에 다시 해 주세요.');

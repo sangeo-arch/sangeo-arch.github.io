@@ -189,7 +189,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
           </button>
         )}
         <button class="btn btn-secondary" type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
-          전체 받기 <span class="num">({total}장)</span>
+          전체 받기 <span class="num">(<span class="dash-wide-only">사진 </span>{total}장)</span>
         </button>
         <button class="btn btn-secondary" type="button" data-testid="add-photos" onClick={() => setAdding(true)}>
           사진 넣기
@@ -439,7 +439,7 @@ function FloorPlan(props: {
           {sheet.name} {sheet.kind === 'plan' ? '도면' : ''}
         </h2>
         <button class="btn btn-secondary dash-wide-only" type="button" disabled={!any && !placed.length} onClick={props.onReceive}>
-          이 층 받기 {floor.photos.length > 0 && <span class="num">({floor.photos.length}장)</span>}
+          이 층 받기 {floor.photos.length > 0 && <span class="num">(사진 {floor.photos.length}장)</span>}
         </button>
       </div>
       {sheet.kind === 'noplan' ? (
@@ -465,7 +465,7 @@ function FloorPlan(props: {
             width={plan.width}
             height={plan.height}
             label={`${sheet.name} 도면`}
-            under={{ testid: 'floor-plan', note: placed.length ? '핀을 누르면 사진이 보여요.' : props.spots.length ? '네모를 누르면 360 사진이 열려요.' : '이 층에는 핀이 없어요.' }}
+            under={{ testid: 'floor-plan', note: placed.length ? (props.spots.some((s) => s.photos.some((p) => p.uploaded)) ? '핀·네모를 누르면 사진이 보여요.' : '핀을 누르면 사진이 보여요.') : props.spots.length ? '네모를 누르면 360 사진이 열려요.' : '이 층에는 핀이 없어요.' }}
             pins={[
               ...props.spots.map((s) => ({ id: s.pin.id, number: s.pin.number, label: s.label, x: s.pin.x, y: s.pin.y, hasPhoto: s.photos.some((p) => p.uploaded), kind: 'pano' as const })),
               ...placed.map((g) => ({ id: g.pin.id, number: g.pin.number, label: g.label, x: g.pin.x, y: g.pin.y, hasPhoto: g.photos.length > 0 })),

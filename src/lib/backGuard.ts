@@ -51,6 +51,19 @@ export function swapUnderMark(fn: () => void): void {
   if (!backPending) ourBack();
 }
 
+/** 제 기록을 따로 두는 창(지난 점검 보기)을 닫으면서 다른 층으로 갈 때: 그 기록이 빠진 뒤에 한다(먼저 가면 「뒤로」가 앞 층으로 간다) */
+export function afterPop(fn: () => void): void {
+  const once = () => {
+    window.removeEventListener('popstate', once);
+    clearInterval(t);
+    fn();
+  };
+  // 「뒤로」가 늦는 휴대폰: 창의 기록이 아직 맨 위에 있으면 더 기다린다(5초까지). 이미 빠졌으면 바로 한다
+  let left = 5;
+  const t = setInterval(() => (--left <= 0 || !(history.state as { priorViewer?: unknown } | null)?.priorViewer) && once(), 1000);
+  window.addEventListener('popstate', once);
+}
+
 if (typeof window !== 'undefined')
   window.addEventListener('popstate', () => {
     if (backPending) {

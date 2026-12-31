@@ -1,12 +1,15 @@
 /**
  * 사무실 화면 여러 곳이 같이 쓰는 것: 받기 주소(15분) 묶음 받기, 작은 그림 고르기, 내려받기 폴더로 저장.
  */
+import { formatDate, todayIso } from '../lib/naming';
 import { officeClient, sendTags, type TagOp } from '../lib/officeUpload';
 import { api } from '../lib/sync/api';
 import { URLS_MAX, type FileKind, type ViewDocPage, type ViewPhoto } from '../shared/sync-model';
 
 /** 「오전 10:14」 */
 export const clock = (ms: number) => new Date(ms).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+/** 「2026.12.31 오후 11:05」 — 화면에서만. 파일에 적는 때는 formatDateTime 그대로 */
+export const dayClock = (ms: number) => `${formatDate(todayIso(new Date(ms)))} ${clock(ms)}`;
 
 export type UrlMap = Map<string, string | null>;
 export const ukey = (kind: FileKind, id: string) => `${kind}|${id}`;
