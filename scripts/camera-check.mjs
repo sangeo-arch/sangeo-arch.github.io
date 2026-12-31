@@ -94,7 +94,7 @@ const saved = await page.evaluate(async (pinId) => {
   const pin = await d.get('pins', pinId);
   return { count: photos.length, sizes, parts: pin.parts };
 }, ids.pinId);
-const thumbs = await page.locator('.thumbs .thumb').count();
+const thumbs = await page.locator('.thumbs .thumb:not(.thumb-add)').count();
 await page.screenshot({ path: 'test-output/camera-check-after.png' });
 
 // ④ 저장 실패 → 안내 → 닫히지 않음 → 다시 저장
@@ -124,7 +124,7 @@ const trackLive = await page.evaluate(() => !!document.querySelector('.cam video
 const dl = page.waitForEvent('download', { timeout: 10000 });
 await page.getByRole('button', { name: '휴대폰에 내려받기' }).click();
 const dlName = (await dl.then((d) => d.suggestedFilename(), () => '')) || '';
-await page.getByRole('button', { name: '닫기', exact: true }).click();
+await page.getByRole('dialog', { name: '저장 못 한 사진' }).getByRole('button', { name: '닫기', exact: true }).click();
 const secondStep = await page.getByRole('button', { name: '받은 1장을 휴대폰에서 확인했어요 — 닫기' }).isVisible();
 const stillOpen = await page.locator('.cam').isVisible();
 await page.screenshot({ path: 'test-output/camera-check-stuck.png' });

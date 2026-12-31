@@ -39,8 +39,8 @@ await p.getByRole('button', { name: '다 찍었어요' }).click();
 await p.locator('.cam').waitFor({ state: 'detached' });
 await p.touchscreen.tap(box.x + box.width * 0.5, box.y + box.height * 0.5);
 await p.getByText('핀 1', { exact: false }).first().waitFor();
-await p.getByPlaceholder('예: 남자 화장실 천장').fill('로비 바닥');
-await p.getByPlaceholder('예: 천장 마감재 얼룩, 누수 흔적 의심').fill('타일 들뜸');
+await p.getByPlaceholder('예: 남자 화장실 천정').fill('로비 바닥');
+await p.getByPlaceholder('예: 천정 마감재 얼룩, 누수 흔적 의심').fill('타일 들뜸');
 // 사진(카메라 입력에 파일 넣기 — 실제 휴대폰에서는 카메라가 열린다)
 const jpg = await p.evaluate(async () => {
   const c = document.createElement('canvas');
@@ -62,7 +62,7 @@ await p.getByRole('button', { name: '+ 균열폭(mm)' }).click();
 await p.getByLabel('균열폭 값').fill('0.3');
 await p.getByLabel('균열폭 값').blur();
 log('더 적기:', await p.locator('.chip[aria-pressed="true"]').allTextContents());
-await p.getByRole('button', { name: '도면으로' }).click();
+await p.locator('.sheet-head').getByRole('button', { name: '닫기' }).click();
 await p.getByRole('button', { name: '메뉴' }).click();
 await p.getByRole('button', { name: /PC로 보내기/ }).click();
 await p.getByRole('button', { name: 'PC로 보낼 파일 만들기' }).click();

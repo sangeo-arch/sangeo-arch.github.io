@@ -212,7 +212,7 @@ await a.locator('[data-testid="dash-photo"] img').first().waitFor();
 await sleep(500);
 const heads = await a.locator('.dash h2').allTextContents();
 const pinHeads = await a.locator('[data-testid="dash-pin"] h3').allTextContents();
-check('층 → 기록(번호·위치 이름) 순서', heads.filter((h) => h !== '건물 정보').slice(0, 2).join('|') === '지하1층|옥상' && pinHeads.join('|') === '1. 집수정|2. 기계실 벽|1. 방수층', `${heads.join(',')} / ${pinHeads.join(',')}`);
+check('층 → 기록(번호·위치 이름) 순서', heads.filter((h) => h !== '건물 정보').slice(0, 2).join('|') === '지하1층|옥상' && pinHeads.join('|') === '핀 1 · 집수정|핀 2 · 기계실 벽|기록 1 · 방수층', `${heads.join(',')} / ${pinHeads.join(',')}`);
 const loaded = await a.locator('[data-testid="dash-photo"] img').evaluateAll((els) => els.filter((e) => e.complete && e.naturalWidth > 0).length);
 check('작은 그림 6장이 보임', loaded === 6, `${loaded}장`);
 await a.screenshot({ path: resolve(out, 'p2-1366.png'), fullPage: true });
@@ -285,7 +285,7 @@ await a.getByRole('dialog').getByRole('button', { name: '그만두기' }).click(
 await a.getByTestId('trash-selected').click();
 check('지우기 확인 창에도 알림', /안 보이는 사진 1장도 함께 지워요/.test(await a.getByRole('alertdialog').textContent()));
 await a.getByRole('alertdialog').getByRole('button', { name: '그대로 두기' }).click();
-await a.getByRole('button', { name: '고르기 취소' }).last().click();
+await a.getByRole('button', { name: '모두 취소' }).click();
 await a.getByTestId('tag-floors').getByRole('button', { name: /^모든 층/ }).click();
 
 console.log('P4 녹음 듣기');
@@ -350,10 +350,15 @@ await a.locator('[data-testid="order-item"]').nth(1).getByRole('button', { name:
 await a.getByText('설명을 복사했어요. 세움터에 붙여 넣으세요.').waitFor();
 const clip = await a.evaluate(() => navigator.clipboard.readText());
 check('「설명 복사」', clip === '집수정 현황(위치: 지하)(균열폭: 0.3mm)', clip);
+const doneText = () => a.locator('[data-testid="order-item"]').nth(1).getByTestId('order-done').textContent();
+check('어디까지 복사했는지', (await doneText()).trim() === '설명 3장 중 1장 복사함', await doneText());
 const got = [];
 a.on('download', (d) => got.push(d));
 await a.locator('[data-testid="order-item"]').nth(1).getByRole('button', { name: '사진 받기' }).click();
 await a.getByText('사진 3장을 받았어요.').waitFor({ timeout: 30000 });
+await a.getByRole('tab', { name: '층별로 보기' }).click();
+await a.getByRole('tab', { name: '세움터 순서로 받기' }).click();
+check('다른 탭에 다녀와도 복사·받은 표시가 남음', (await doneText()).trim() === '설명 3장 중 1장 복사함 · ✓ 사진 받음', await doneText());
 await sleep(500);
 const gotNames = [];
 const gotHashes = [];

@@ -8,11 +8,11 @@ import { imageSize } from '../lib/images';
 import { formatBytes, formatDuration } from '../lib/naming';
 import { EXPORT_MAX_BYTES, buildExport, planExport, type ExportScope } from '../lib/officeExport';
 import { findFloor, newFloor } from '../lib/officePhotos';
-import { officeClient } from '../lib/officeUpload';
+import { officeClient, type TagOp } from '../lib/officeUpload';
 import { api, fetchFile } from '../lib/sync/api';
 import { AuthError, NetError } from '../lib/sync/http';
 import type { ViewAudio, ViewSheet, WireSheet } from '../shared/sync-model';
-import { saveBlob } from './dashUtil';
+import { patchTags, saveBlob } from './dashUtil';
 import { BottomSheet, confirmDialog, runBusy, toast, useBackToClose } from './ui';
 
 /** 서버 오류를 쉬운 말로 바꿔 다시 던진다(runBusy 가 알림으로 보여 준다) */
@@ -24,6 +24,44 @@ export async function friendly<T>(fn: () => Promise<T>): Promise<T> {
     if (e instanceof NetError) throw new Error('서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');
     throw e;
   }
+}
+
+/** 고른 사진이 아래에 뜨는 단추 줄에 가리지 않게 그만큼만 올린다(여백은 dashboard.css 의 scroll-margin) */
+export function keepSeen(el: HTMLElement): void {
+  setTimeout(() => el.scrollIntoView({ block: 'nearest' }), 60);
+}
+
+/** 「모두 고르기」를 누른 묶음의 첫 사진이 보이게 */
+export function keepFirst(btn: HTMLElement): void {
+  const first = btn.closest('[data-testid="dash-pin"], [data-testid="photo-group"]')?.querySelector<HTMLElement>('.dash-photo .thumb');
+  if (first) keepSeen(first);
+}
+
+/**
+ * 항목 붙이기. 알림의 「되돌리기」는 방금 붙인 것만 뺀다 — 붙이기 직전에 다시 읽어, 그사이 다른 PC가 붙인 항목은 우리 것으로 치지 않는다.
+ * onChanged = 다시 읽기. 많이 붙이다 끊기면 앞부분만 붙었을 수 있어 실패해도 부른다.
+ */
+export async function attachTags(pid: string, want: TagOp[], text: string, onChanged: () => void | Promise<void>): Promise<boolean> {
+  const add = await runBusy('항목 붙이는 중', () =>
+    friendly(async () => {
+      const now = (await api.get(pid)).view;
+      const has = new Map([...now.photos, ...(now.docs ?? []).flatMap((d) => d.pages)].map((x) => [x.id, x.tags]));
+      const left = want.filter((w) => !has.get(w.photoId)?.includes(w.tag));
+      if (left.length) await patchTags(pid, { add: left });
+      return left;
+    }),
+  );
+  if (!add) {
+    await onChanged();
+    return false;
+  }
+  const undo = async () => {
+    const ok = await runBusy('되돌리는 중', () => friendly(async () => (await patchTags(pid, { remove: add }), true)));
+    toast(ok ? '방금 붙인 항목을 뺐어요.' : '되돌리지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.', !ok, ok ? undefined : { label: '되돌리기', run: undo });
+    await onChanged();
+  };
+  toast(text, false, add.length ? { label: '되돌리기', run: undo } : undefined);
+  return true;
 }
 
 /** 「지하2층으로」·「외부로」 */
@@ -76,6 +114,14 @@ export function BigPhoto(props: { pid: string; at: BigItem; list?: readonly BigI
     if (e.key === 'ArrowRight') step(1);
   };
   useBackToClose(true, props.onClose);
+  /** 더 크게 볼 때의 그림 폭(px). null = 화면에 맞춤 */
+  const [wide, setWide] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => setWide(null), [at.id]);
+  useEffect(() => {
+    const el = box.current;
+    if (wide && el) el.scrollTo((el.scrollWidth - el.clientWidth) / 2, (el.scrollHeight - el.clientHeight) / 2);
+  }, [wide]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => keys.current(e);
     window.addEventListener('keydown', onKey);
@@ -115,9 +161,9 @@ export function BigPhoto(props: { pid: string; at: BigItem; list?: readonly BigI
           닫기
         </button>
       </div>
-      <div class="vimg">
+      <div class={`vimg${wide ? ' big' : ''}`} ref={box}>
         {url && !error ? (
-          <img src={url} alt={at.name} onError={() => setError('이 화면에서 열 수 없는 사진이에요(아이폰 사진 형식). 「이 사진 받기」로 받아서 보세요.')} />
+          <img src={url} alt={at.name} style={wide ? { width: `${wide}px` } : undefined} onError={() => setError('이 화면에서 열 수 없는 사진이에요(아이폰 사진 형식). 「이 사진 받기」로 받아서 보세요.')} />
         ) : (
           <p style="color:#f8f7f2">{error || '불러오는 중…'}</p>
         )}
@@ -135,13 +181,16 @@ export function BigPhoto(props: { pid: string; at: BigItem; list?: readonly BigI
           </button>
         </div>
       )}
-      {props.onTrash && (
-        <div class="vdel">
+      <div class="vdel">
+        {props.onTrash && (
           <button type="button" onClick={() => props.onTrash!(at)}>
             이 사진 지우기
           </button>
-        </div>
-      )}
+        )}
+        <button class="vbig" type="button" disabled={!url || !!error} onClick={() => setWide(wide ? null : (box.current?.querySelector('img')?.clientWidth ?? 0) * 2.5 || null)}>
+          {wide ? '화면에 맞추기' : '더 크게 보기'}
+        </button>
+      </div>
     </div>
   );
 }

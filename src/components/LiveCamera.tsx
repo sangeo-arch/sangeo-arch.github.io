@@ -875,6 +875,7 @@ export function LiveCamera(props: Props) {
             {!range.hw && zoom > 1 ? ' 화면 확대' : ''}
           </span>
         )}
+        {state === 'ready' && !range.hw && zoom > 1 && <span class="cam-warn">화면 확대는 사진이 작아져요</span>}
         {flash > 0 && <div key={flash} class="cam-flash" />}
         {/* 갈 곳이 바뀌면 크게 한 번 보여 준다(어느 층에 들어가는지 헷갈리지 않게) */}
         {state === 'ready' && !covered && (
@@ -942,14 +943,14 @@ export function LiveCamera(props: Props) {
         <button class="cam-shutter" type="button" aria-label="찍기" onClick={shoot} disabled={state !== 'ready' || closing}>
           <span />
         </button>
-        <span class="cam-side">{props.side}</span>
+        <span class="cam-side">
+          <button class="cam-link cam-app" type="button" onClick={openPhoneCamera} disabled={pending > 0 || failed > 0 || closing || state === 'opening'}>
+            휴대폰 카메라 앱으로
+          </button>
+        </span>
       </div>
-      <div class="cam-foot">
-        {!range.hw && zoom > 1 && <span class="cam-warn">화면 확대는 사진이 작아져요</span>}
-        <button class="cam-link cam-app" type="button" onClick={openPhoneCamera} disabled={pending > 0 || failed > 0 || closing || state === 'opening'}>
-          휴대폰 카메라 앱으로
-        </button>
-      </div>
+      {/* 층 바꾸기는 셔터 옆이 아니라 맨 아래 줄에 — 셔터를 누르려다 층이 바뀌면 사진이 다른 층에 들어간다(2026-12-31 평가) */}
+      <div class="cam-foot">{props.side}</div>
     </div>
     {props.cover}
     </>

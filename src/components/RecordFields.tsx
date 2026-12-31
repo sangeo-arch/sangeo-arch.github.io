@@ -44,9 +44,9 @@ export function RecordFields(props: { pin: Pin; sheetName: string; compact?: boo
     <div class="record-fields">
       <div class="field-group">
         <span class="group-label" id={`place-${pin.id}`}>
-          위치 낱말 <span class="cap">세움터 글에 「(위치: {pin.place || words[0]})」처럼 붙어요</span>
+          보고서에 쓸 위치 <span class="cap">「위치: {pin.place || words[0]}」로 들어가요</span>
         </span>
-        <div class="chips" role="group" aria-labelledby={`place-${pin.id}`}>
+        <div class="chips three" role="group" aria-labelledby={`place-${pin.id}`}>
           {words.map((w) => (
             <button
               key={w}
@@ -65,7 +65,7 @@ export function RecordFields(props: { pin: Pin; sheetName: string; compact?: boo
         <span class="group-label" id={`method-${pin.id}`}>
           확인 방법
         </span>
-        <div class="chips" role="group" aria-labelledby={`method-${pin.id}`}>
+        <div class="chips three" role="group" aria-labelledby={`method-${pin.id}`}>
           {CHECK_METHODS.map((m) => (
             <button key={m.value} type="button" class="chip" aria-pressed={method === m.value} onClick={() => updatePin(pin.id, { method: m.value })}>
               {m.label}
@@ -133,7 +133,7 @@ export function RecordFields(props: { pin: Pin; sheetName: string; compact?: boo
             </button>
           </div>
         ))}
-        <div class="chips">
+        <div class="chips two">
           {QUICK_MEASURES.map((q) => (
             <button key={q.name} type="button" class="chip" onClick={() => changeMeasures([...measures, { name: q.name, value: '', unit: q.unit }], true)}>
               + {q.name}({q.unit})

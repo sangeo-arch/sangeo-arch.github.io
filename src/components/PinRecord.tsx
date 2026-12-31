@@ -23,6 +23,9 @@ import { LiveCamera } from './LiveCamera';
 import { askMotionPermission, canLiveCamera } from '../lib/camera';
 import { confirmDialog, errorText, toast } from './ui';
 
+/** 적은 것이 저장됐는지 */
+export type SaveState = 'saved' | 'saving' | 'failed';
+
 interface Props {
   pin: Pin;
   sheet: Sheet;
@@ -31,6 +34,8 @@ interface Props {
   locationSuggestions: string[];
   /** 녹음·받아쓰기가 진행 중인지 알려 준다(닫기 전에 멈추려고) */
   onBusyChange?(busy: boolean): void;
+  /** 적은 것이 저장됐는지(창 제목 옆에 보인다) */
+  onSaving?(state: SaveState): void;
   registerStop?(fn: () => Promise<'ok' | 'error' | 'slow'>): void;
 }
 
@@ -218,6 +223,9 @@ export function PinRecord(props: Props) {
   };
 
   const saving = location.trim() !== pin.location.trim() || memoBox.memo !== pin.memo;
+  useEffect(() => {
+    props.onSaving?.(!saving ? 'saved' : saveErr ? 'failed' : 'saving');
+  }, [saving, saveErr]);
   const more = [
     classOf(pin) ? `분류 「${classOf(pin)!.name}」` : pin.parts?.length ? '부위' : '',
     pin.method && pin.method !== 'direct' ? methodLabel(pin.method) : '',
@@ -250,13 +258,14 @@ export function PinRecord(props: Props) {
       )}
       {/* 1. 사진 — 가장 먼저, 가장 크게 */}
       {/* 사진을 찍은 뒤에는 「저장하고 닫기」가 주 단추가 된다(한 화면에 주 단추 하나) */}
-      <button class={`btn ${props.photos.length ? 'btn-secondary' : 'btn-primary'} btn-block btn-big`} type="button" onClick={startCamera}>
-        {props.photos.length ? '사진 더 찍기' : '사진 찍기'}
-      </button>
       {props.photos.length > 0 ? (
         <>
-        <p class="cap" style="margin:12px 0 0">찍은 사진 <strong class="num">{props.photos.length}장</strong></p>
+        <p class="cap" style="margin:0">찍은 사진 <strong class="num">{props.photos.length}장</strong></p>
         <div class="thumbs">
+          {/* 사진과 같은 크기의 첫 칸으로(2026-12-31 평가) — 한 줄을 통째로 쓰면 메모가 화면 아래로 밀린다 */}
+          <button class="thumb thumb-add" type="button" onClick={startCamera}>
+            사진 더 찍기
+          </button>
           {props.photos.map((p, i) => (
             <button key={p.id} type="button" class="thumb" onClick={() => setViewer(i)} aria-label={`사진 ${i + 1} 크게 보기`}>
               <img src={blobUrl(`thumb:${p.id}`, p.thumb)} alt={`사진 ${i + 1}`} loading="lazy" />
@@ -266,7 +275,12 @@ export function PinRecord(props: Props) {
         </div>
         </>
       ) : (
+        <>
+        <button class="btn btn-primary btn-block btn-big" type="button" onClick={startCamera}>
+          사진 찍기
+        </button>
         <p class="cap" style="margin:8px 0 0">휴대폰을 가로로 눕혀, 멀리서 한 장 → 가까이 한 장.</p>
+        </>
       )}
       <div class="link-row">
         <button class="link" type="button" onClick={() => openPicker(albumRef.current, false)}>
@@ -318,7 +332,7 @@ export function PinRecord(props: Props) {
           class="input"
           value={location}
           list={listId}
-          placeholder="예: 남자 화장실 천장"
+          placeholder="예: 남자 화장실 천정"
           enterKeyHint="done"
           onInput={(e) => {
             const v = e.currentTarget.value;
@@ -371,7 +385,7 @@ export function PinRecord(props: Props) {
       {/* 6. 더 적기 — 세움터용 칸은 필요할 때만 펼친다(위치 낱말은 층 이름으로 이미 골라져 있음) */}
       <details class="record-more field-more" open={moreOpen}>
         <summary>
-          더 적기 <span class="cap">못 본 곳 · 잰 값 · 위치 낱말{moreSummary ? ` — ${moreSummary}` : ''}</span>
+          더 적기 <span class="cap">못 본 곳 · 잰 값 · 보고서 위치{moreSummary ? ` — ${moreSummary}` : ''}</span>
         </summary>
         <RecordFields pin={pin} sheetName={sheet.name} />
       </details>

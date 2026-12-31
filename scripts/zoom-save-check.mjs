@@ -5,7 +5,7 @@
 //      0.6~ 기기는 「0.6×」 넓게 단추, 카메라가 확대를 거절하면 화면 확대로
 //   ③ 렌즈 바꾸기(뒤쪽 렌즈 둘을 흉내): 「렌즈 1/2」 → 「렌즈 2/2 넓게」, 바꾼 뒤에도 찍힘
 //   ④ 저장 표시: 빈 기록 안내 → 위치 적기 → 「저장하는 중…」→ 「✓ 이 휴대폰에 저장됨」, 적자마자 「저장하고 닫기」해도 저장됨·알림,
-//      사진이 생기면 「저장하고 닫기」가 주 단추, 위 「목록으로」로 닫아도 알림
+//      사진이 생기면 「저장하고 닫기」가 주 단추, 위 「닫기」로 닫아도 알림
 //   ⑤ 375px: 카메라 아래 줄·기록 창이 옆으로 넘치지 않고 13px 미만 글자 없음
 // 사용: npm run dev (다른 창, 5180) → node scripts/zoom-save-check.mjs [주소]
 // 실제 휴대폰 확대 화질·렌즈 이름은 이 스크립트로 대신할 수 없다.
@@ -113,7 +113,7 @@ const layout = (page, sel) =>
   await shoot(page, 1);
   // 2× → 미리 보기 2배, 사진은 보이는 만큼
   await page.getByRole('button', { name: '2× 확대' }).click();
-  const hint2 = await page.locator('.cam-foot').textContent();
+  const hint2 = await page.locator('.cam-warn').textContent();
   ok('① 화면 확대 중엔 「사진이 작아져요」 안내', hint2.includes('화면 확대는 사진이 작아져요'), hint2);
   ok('① 2× 누르면 미리 보기 2배·배율 표시 「2× 화면 확대」', (await videoTransform(page)) === 'scale(2)' && (await zoomNow(page)) === '2× 화면 확대' && JSON.stringify(await pressed(page)) === '["2×"]', {
     t: await videoTransform(page),
@@ -161,7 +161,8 @@ const layout = (page, sel) =>
   const state = await page.locator('[data-testid="save-state"]').textContent();
   ok('④ 저장 상태 줄: 사진 2장·위치 이름', /✓ 이 휴대폰에 저장됨 — 사진 2장 · 위치 「정문」/.test(state ?? ''), state);
   const saveBtnPrimary = await page.locator('[data-testid="pin-save"]').evaluate((b) => b.classList.contains('btn-primary'));
-  const camBtnSecondary = await page.locator('.sheet-panel').getByRole('button', { name: /^사진 (더 )?찍기/ }).evaluate((b) => b.classList.contains('btn-secondary'));
+  // 사진이 있으면 「사진 더 찍기」는 사진들 옆 첫 칸(2026-12-31)
+  const camBtnSecondary = await page.locator('.sheet-panel').getByRole('button', { name: /^사진 (더 )?찍기/ }).evaluate((b) => !b.classList.contains('btn-primary'));
   ok('④ 사진이 있으면 「저장하고 닫기」가 주 단추(사진 찍기는 보조)', saveBtnPrimary && camBtnSecondary);
   await page.screenshot({ path: `${outDir}/4-record-saved.png`, fullPage: false });
   await page.locator('[data-testid="pin-save"]').scrollIntoViewIfNeeded();
@@ -339,13 +340,13 @@ const hwInit = {
   const toast = await page.locator('.toast').first().textContent({ timeout: 5000 }).catch(() => '');
   const pin = await page.evaluate(async (id) => (await import('/src/lib/db.ts')).getPin(id), ids.pinId);
   ok('④ 적자마자 닫아도 메모가 저장되고 알림', pin?.memo === '천장 얼룩' && toast === '기록 1번 저장됨 — 사진 0장 · 남자 화장실 천장', { memo: pin?.memo, toast });
-  // 위 「목록으로」로 닫아도 알림
+  // 위 「닫기」로 닫아도 알림
   await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.sid}&pin=${ids.pinId}`);
   await st.waitFor();
   await page.locator('.toast').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {});
-  await page.getByRole('button', { name: '목록으로', exact: true }).click();
+  await page.locator('.sheet-head').getByRole('button', { name: '닫기', exact: true }).click();
   const toast2 = await page.locator('.toast').first().textContent({ timeout: 5000 }).catch(() => '');
-  ok('④ 위 「목록으로」로 닫아도 저장 알림', toast2 === '기록 1번 저장됨 — 사진 0장 · 남자 화장실 천장', toast2);
+  ok('④ 위 「닫기」로 닫아도 저장 알림', toast2 === '기록 1번 저장됨 — 사진 0장 · 남자 화장실 천장', toast2);
   // 빈 기록을 닫으면 「비어 있어요」
   const ids2 = await seed(page, '');
   await page.goto(`${url}#/p/${ids2.pid}?sheet=${ids2.sid}&pin=${ids2.pinId}`);

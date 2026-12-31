@@ -9,6 +9,8 @@ import { markExported, summarizeProject, type ProjectSummary } from '../lib/db';
 import { formatBytes, formatDateTime } from '../lib/naming';
 import { exportProjectPackage, type ExportResult } from '../lib/pkg';
 import type { ProjectData } from '../lib/types';
+import { isLoggedIn } from '../lib/sync/auth';
+import { SYNC } from '../lib/sync/config';
 import { go } from '../hooks';
 import { errorText, runBusy, toast } from './ui';
 
@@ -67,9 +69,11 @@ export function SendView({ data }: { data: ProjectData }) {
         <span class="title">{project.name}</span>
       </div>
       <h1>PC로 보내기</h1>
+      {/* 들어가 쓰는 휴대폰은 사진이 저절로 올라간다 → 언제 쓰는 화면인지 먼저(2026-12-31) */}
+      {SYNC && isLoggedIn() && <p class="lead">보통은 안 해도 돼요. 사진이 사무실로 안 올라갈 때만 쓰세요.</p>}
       {summary && (
         <p class="lead num">
-          층 {summary.sheets} · 핀 {summary.pins}개{summary.panos ? ` · 360 자리 ${summary.panos}곳` : ''} · 사진 {summary.photos}장 · 녹음 {summary.audios}개 · 약 {formatBytes(summary.bytes)}
+          층 {summary.sheets} · 핀 {summary.pins}개{summary.panos ? ` · 360 자리 ${summary.panos}곳` : ''} · 사진 {summary.photos}장{summary.audios ? ` · 녹음 ${summary.audios}개` : ''}
         </p>
       )}
       <p style="margin:0 0 16px">
@@ -93,7 +97,7 @@ export function SendView({ data }: { data: ProjectData }) {
           <strong>3.</strong> PC에서 이 앱을 열고 처음 화면의 「그 밖의 기능」 → 「점검 파일 열기」로 그 파일을 고르세요. 사진 수가 맞는지 확인해 주세요.
         </p>
       </div>
-      <p class="field-note">압축을 풀지 않고 그대로 옮겨 주세요. 카카오톡은 큰 파일이 안 갈 수 있어요. 휴대폰의 기록은 그대로 남아요.</p>
+      <p class="field-note">파일을 열거나 풀지 말고 그대로 옮겨 주세요. 카카오톡은 큰 파일이 안 갈 수 있어요. 휴대폰의 기록은 그대로 남아요.</p>
 
       {made && (
         <div style="margin-top:24px">

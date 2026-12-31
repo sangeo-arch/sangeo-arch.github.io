@@ -57,7 +57,7 @@ export function PanoSpotPicker(props: {
         {/* 작은 그림이 늦게 떠도 칸을 미리 잡아 둔다 — 도면은 처음 크기에 한 번만 맞추므로, 칸이 줄면 아래 네모가 가려진다 */}
         {props.image ? <img src={props.image} alt="자리를 고를 360 사진" /> : <span class="pano-pick-wait" />}
         <span>
-          <strong>이 사진을 찍은 자리를 누르세요</strong>
+          <strong>찍은 곳을 도면에서 누르세요</strong>
           {props.note && <span class="cap pano-note">{props.note}</span>}
         </span>
       </div>

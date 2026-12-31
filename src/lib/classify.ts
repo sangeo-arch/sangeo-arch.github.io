@@ -122,6 +122,9 @@ export function shortAddress(address: string): string {
   return a;
 }
 
+/** 화면에 보일 주소 — 「예시대로 123」의 번호만 다음 줄로 떨어지지 않게 붙인다(2026-12-31) */
+export const keepNumber = (address: string): string => address.replace(/ (?=\d[\d-]*$)/, '\u00a0');
+
 /** 찾을 때 견주는 글 — 화면에는 「서울 중구 …」로 줄여 보이므로 보이는 대로 적어도, 원래 주소대로 적어도 나오게 */
 export const findText = (name: string, address: string): string => norm(`${name} ${address}|${name} ${shortAddress(address)}`);
 

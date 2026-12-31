@@ -214,7 +214,7 @@ ok('⑥ 한 번 더 「뒤로」면 카메라를 닫고 층 화면', page.url().
 await page.waitForTimeout(400);
 await pic('10-floor');
 const head = await page.getByTestId('strip-head').textContent();
-ok('⑦ 「사진 N장 · 핀 2곳」', /사진 9장 · 핀 2곳/.test(head), head);
+ok('⑦ 「사진 N장 · 핀 2개」', /사진 9장 · 핀 2개/.test(head), head);
 await page.locator('.strip-row .thumb').first().click();
 await pic('11-viewer');
 await btn('이 사진에 핀').click();
@@ -350,7 +350,7 @@ await page.locator('.field-screen .back').click();
 await page.getByTestId('leave-check').waitFor();
 ok('⑩ 나중에 보기로 나가면 다음에 또 나옴, 답은 그대로', (await pressed('lift', '이 건물에 없음')) === 'true');
 const leaveDone = page.getByTestId('leave-done');
-ok('⑩ 안 본 것이 남았으면 「다 확인했어요」 대신 몇 개 남았는지', /^아직 안 본 것 8개 보기$/.test((await leaveDone.textContent()).trim()) && (await page.getByRole('button', { name: '다 확인했어요' }).count()) === 0, await leaveDone.textContent());
+ok('⑩ 안 본 것이 남았으면 「다 확인했어요」 대신 몇 개 남았는지', /^아직 안 누른 것 보기 \(8개\)$/.test((await leaveDone.textContent()).trim()) && (await page.getByRole('button', { name: '다 확인했어요' }).count()) === 0, await leaveDone.textContent());
 await leaveDone.click();
 await page.waitForTimeout(300);
 const firstLeft = await page.evaluate(() => {

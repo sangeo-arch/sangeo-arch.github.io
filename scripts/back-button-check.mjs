@@ -198,11 +198,11 @@ const errors = [];
   // ⑨ 사진 크게 보기·확인 창
   await toFloor();
   await tapPin();
-  await pg.locator('.sheet-panel .thumb').first().click();
+  await pg.locator('.sheet-panel .thumb:not(.thumb-add)').first().click();
   await pg.locator('.viewer').waitFor();
   await back();
   ok('⑨ 사진 크게 보기에서 「뒤로」 → 사진만 닫히고 기록 창 그대로', (await pg.locator('.viewer').count()) === 0 && (await sheetOpen()) === 1, await where());
-  await pg.locator('.sheet-panel .thumb').first().click();
+  await pg.locator('.sheet-panel .thumb:not(.thumb-add)').first().click();
   await pg.locator('.viewer').getByRole('button', { name: '사진 지우기' }).click();
   await pg.locator('.dialog').waitFor();
   await back();

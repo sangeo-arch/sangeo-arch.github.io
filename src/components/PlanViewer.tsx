@@ -35,7 +35,14 @@ interface Props {
   /** 이 값이 바뀌면 도면 전체가 보이게 다시 맞춤 */
   resetKey?: string;
   hint?: string;
+  /** hint 가 「여기를 누르세요」면 도면 위쪽에 크게 붙인다(도면은 움직이지 않는다) */
+  asking?: boolean;
   label: string;
+  /**
+   * 사무실 화면: 도면 칸을 도면 비율대로 스스로 만들고, 확대 단추는 칸 아래 줄에 둔다 — 도면·핀을 가리지 않게.
+   * note = 단추 왼쪽에 쓰는 짧은 안내
+   */
+  under?: { testid?: string; note?: string };
 }
 
 interface View {
@@ -57,6 +64,9 @@ function Fan(props: { deg: number; wide: number; left: number; top: number }) {
   );
 }
 
+/** 확대·축소·전체 보기 단추가 차지하는 자리: 아래 한 줄이면 높이, 오른쪽 한 줄이면 폭 */
+const CTL_ROW = 56;
+const CTL_COL = 72;
 const TAP_SLOP = 10;
 const PIN_HIT = 24;
 
@@ -68,6 +78,8 @@ export function PlanViewer(props: Props) {
   const fitted = useRef<string | null>(null);
   /** 「전체 보기」 그대로인가(확대하거나 끌지 않음) */
   const whole = useRef(true);
+  /** 확대 단추를 오른쪽에 세로로 놓았는지(전체로 맞출 때 정한다) */
+  const ctlCol = useRef(false);
   const [, setTick] = useState(0);
   const raf = useRef(0);
   const propsRef = useRef(props);
@@ -84,7 +96,19 @@ export function PlanViewer(props: Props) {
   const fitScale = () => {
     const { w, h } = size.current;
     if (!w || !h || !W || !H) return 1;
-    return Math.min(w / W, h / H) * 0.96;
+    const r = room();
+    return Math.min((w - r.w) / W, (h - r.h) / H) * 0.96;
+  };
+  /**
+   * 전체 보기에서 확대 단추에 비켜 주는 자리 — 단추가 방이나 핀을 덮으면 그 핀을 누를 수 없다(2026-12-31 평가).
+   * 아래에 눕힌 것과 오른쪽에 세운 것 가운데 도면이 더 크게 나오는 쪽
+   */
+  const room = () => {
+    const { w, h } = size.current;
+    if (props.under) return { w: 0, h: 0 };
+    const row = Math.min(w / W, (h - CTL_ROW) / H);
+    const col = Math.min((w - CTL_COL) / W, h / H);
+    return col > row ? { w: CTL_COL, h: 0 } : { w: 0, h: CTL_ROW };
   };
   const limits = () => {
     const f = fitScale();
@@ -94,7 +118,9 @@ export function PlanViewer(props: Props) {
   const fit = useCallback(() => {
     const { w, h } = size.current;
     const s = fitScale();
-    view.current = { s, tx: (w - W * s) / 2, ty: (h - H * s) / 2 };
+    const r = room();
+    ctlCol.current = r.w > 0;
+    view.current = { s, tx: (w - r.w - W * s) / 2, ty: (h - r.h - H * s) / 2 };
     whole.current = true;
     render();
   }, [W, H, render]);
@@ -285,7 +311,7 @@ export function PlanViewer(props: Props) {
 
   const v = view.current;
   const center = () => ({ x: size.current.w / 2, y: size.current.h / 2 });
-  return (
+  const plan = (
     <>
       <div ref={boxRef} class={`plan${props.placing ? ' placing' : ''}`} role="application" aria-label={props.label}>
         <img
@@ -307,18 +333,38 @@ export function PlanViewer(props: Props) {
           </span>
         ))}
       </div>
-      {props.hint && <div class="plan-hint">{props.hint}</div>}
-      <div class="zoom-ctl">
-        <button type="button" aria-label="확대" onClick={() => zoomAt(center().x, center().y, 1.6)}>
-          +
-        </button>
-        <button type="button" aria-label="축소" onClick={() => zoomAt(center().x, center().y, 1 / 1.6)}>
-          −
-        </button>
-        <button type="button" class="fit" aria-label="도면 전체 보기" onClick={fit}>
-          전체 보기
-        </button>
-      </div>
+      {props.hint && <div class={props.asking ? 'plan-say' : 'plan-hint'}>{props.hint}</div>}
+    </>
+  );
+  const ctl = (
+    <div class={`zoom-ctl${ctlCol.current ? ' col' : ''}`}>
+      <button type="button" aria-label="확대" onClick={() => zoomAt(center().x, center().y, 1.6)}>
+        +
+      </button>
+      <button type="button" aria-label="축소" onClick={() => zoomAt(center().x, center().y, 1 / 1.6)}>
+        −
+      </button>
+      <button type="button" class="fit" aria-label="도면 전체 보기" onClick={fit}>
+        전체 보기
+      </button>
+    </div>
+  );
+  if (props.under)
+    return (
+      <>
+        <div class="plan-wrap dash-plan" data-testid={props.under.testid} style={{ aspectRatio: `${W} / ${H}` }}>
+          {plan}
+        </div>
+        <div class="plan-under">
+          <p>{props.under.note}</p>
+          {ctl}
+        </div>
+      </>
+    );
+  return (
+    <>
+      {plan}
+      {ctl}
     </>
   );
 }

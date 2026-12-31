@@ -314,8 +314,20 @@ async function run(label, ctxOpts, phone) {
   const sheetOv = await pg.getByRole('dialog').evaluate((e) => e.scrollWidth - e.clientWidth);
   check(`[${label}] 항목 고르기 칸이 옆으로 넘치지 않음`, sheetOv <= 0 && (await overflow(pg)) <= 0, `${sheetOv}`);
   await shot('project-items');
-  await pg.getByRole('dialog').locator('.dash-groups').getByRole('button', { name: /3\.1\.2 옥상의조경/ }).click();
-  check(`[${label}] 항목 붙이기 됨`, await seen(pg.getByText(/사진 2장에 「3\.1\.2 옥상의조경」을 붙였어요/)));
+  // 앞 크기에서 같은 두 사진에 이미 붙였으면: 알려 주고 창은 그대로 → 다른 항목
+  const itemBtn = (name) => pg.getByRole('dialog').locator('.dash-groups').getByRole('button', { name });
+  const already = (await itemBtn(/3\.1\.2 옥상의조경/).textContent()).includes('✓ 붙음');
+  await itemBtn(/3\.1\.2 옥상의조경/).click();
+  if (already) {
+    check(`[${label}] 이미 붙은 항목을 누르면 알려 주고 창은 그대로`, (await seen(pg.getByText('고른 사진에 이미 붙어 있는 항목이에요.'))) && (await pg.getByRole('dialog').count()) === 1);
+  }
+  let picked = '3.1.2 옥상의조경';
+  if (already) {
+    const free = itemBtn(/^3\.1\./).filter({ hasNotText: '붙음' }).first();
+    picked = (await free.textContent()).trim();
+    await free.click();
+  }
+  check(`[${label}] 항목 붙이기 됨`, await seen(pg.getByText(`사진 2장에 「${picked}」을 붙였어요.`)), picked);
   // 크게 보기
   await pg.locator('.dash-photo').first().getByRole('button', { name: '크게 보기' }).click();
   await pg.locator('.viewer .vimg img').waitFor({ timeout: 10000 });

@@ -60,14 +60,18 @@ export function SheetManager({ data }: { data: ProjectData }) {
   };
 
   /** 도면 없는 곳 더하기 — 같은 이름이 있으면 「외부 2」처럼 */
+  const nextName = (base: string) => {
+    const names = new Set(sheets.map((s) => s.name));
+    let name = base;
+    for (let k = 2; names.has(name); k++) name = `${base} ${k}`;
+    return name;
+  };
   const addingNoPlan = useRef(false);
   const addNoPlan = async (base: string) => {
     if (addingNoPlan.current) return;
     addingNoPlan.current = true;
     setTimeout(() => (addingNoPlan.current = false), 600);
-    const names = new Set(sheets.map((s) => s.name));
-    let name = base;
-    for (let k = 2; names.has(name); k++) name = `${base} ${k}`;
+    const name = nextName(base);
     const now = Date.now();
     await putSheet({ id: newId(), projectId: project.id, name, order: sheets.length, kind: 'noplan', blob: new Blob([]), mime: '', width: 0, height: 0, createdAt: now, updatedAt: now });
     toast(`「${name}」을 더했어요`);
@@ -177,8 +181,15 @@ export function SheetManager({ data }: { data: ProjectData }) {
         </button>
         <span class="title">{project.name}</span>
       </div>
-      <h1>도면 넣기</h1>
-      <p class="lead">층별 평면도 PDF나 그림을 한꺼번에 골라 주세요. 층 이름은 도면에서 읽어 채우고, 못 읽은 것만 적으면 돼요.</p>
+      {/* 사무실에서 받은 점검은 있던 층을 여기서 못 고친다 → 들어오자마자 할 수 있는 것과 없는 것을 말한다(2026-12-31 평가 「고치러 들어왔는데 못 고친다」) */}
+      <h1>{pulled ? '층 더하기' : '도면 넣기'}</h1>
+      {pulled ? (
+        <p class="lead" data-testid="pulled-note">
+          도면 없는 곳이나 새 도면을 더할 수 있어요. 사무실에서 받은 층의 이름·순서·그림은 사무실 화면에서 고쳐요.
+        </p>
+      ) : (
+        <p class="lead">층별 평면도 PDF나 그림을 한꺼번에 골라 주세요. 층 이름은 도면에서 읽어 채우고, 못 읽은 것만 적으면 돼요.</p>
+      )}
       <button class="btn btn-secondary btn-block" type="button" onClick={() => fileRef.current?.click()}>
         도면 파일 고르기
       </button>
@@ -205,11 +216,6 @@ export function SheetManager({ data }: { data: ProjectData }) {
               </button>
             )}
           </h2>
-          {pulled && (
-            <p class="notice" data-testid="pulled-note" style="margin:0 0 8px">
-              사무실(서버)에서 받은 점검이에요. 받은 층의 이름·순서·그림은 여기서 고치지 않아요. 고칠 것이 있으면 사무실 화면에서 고쳐 주세요. 새 도면·도면 없는 곳은 더할 수 있어요.
-            </p>
-          )}
           {sheets.some(needsName) && (
             <p class="notice" data-testid="check-names" style="margin:0 0 8px">
               층 이름을 적어야 할 도면이 {sheets.filter(needsName).length}장 있어요.
@@ -239,7 +245,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
                     </span>
                   )}
                   <span class="cap num">
-                    {[contents(s).text || '아직 기록 없음', locked ? '사무실에서 받음' : ''].filter(Boolean).join(' · ')}
+                    {[contents(s).text || '아직 기록 없음', !locked && pulled ? '이 휴대폰에서 더함' : ''].filter(Boolean).join(' · ')}
                   </span>
                 </div>
                 {(!pulled || !locked) && (
@@ -278,7 +284,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
       <div class="bottombar">
         <div class="inner">
           <button class="btn btn-primary" type="button" disabled={!sheets.length} onClick={() => void leave()}>
-            {sheets.length ? '기록하러 가기' : '도면이나 도면 없는 곳을 먼저 더해 주세요'}
+            {!sheets.length ? '도면이나 도면 없는 곳을 먼저 더해 주세요' : '기록하러 가기'}
           </button>
         </div>
       </div>

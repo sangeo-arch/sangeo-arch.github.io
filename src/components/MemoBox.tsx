@@ -84,7 +84,7 @@ export function MemoBox(props: { state: MemoState; onSaveError(e: unknown): void
           class="textarea"
           value={m.memo}
           rows={props.rows ?? 3}
-          placeholder="예: 천장 마감재 얼룩, 누수 흔적 의심"
+          placeholder="예: 천정 마감재 얼룩, 누수 흔적 의심"
           onInput={(e) => m.type(e.currentTarget.value)}
           onBlur={() => void m.flush().catch(props.onSaveError)}
         />

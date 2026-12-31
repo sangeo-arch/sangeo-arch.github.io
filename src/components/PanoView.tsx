@@ -165,7 +165,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
       <div class={`pano-two${sheetId && planFloors.has(sheetId) ? '' : ' noplan'}`}>
         <div class="pano-plan">
           {sheetId && planFloors.has(sheetId) ? (
-            <div class="plan-wrap dash-plan" style={plan && plan !== 'error' ? { aspectRatio: `${plan.width} / ${plan.height}` } : undefined}>
+            <div>
               {plan === 'error' ? (
                 <p class="empty">도면을 불러오지 못했어요.</p>
               ) : plan ? (
@@ -175,6 +175,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
                   width={plan.width}
                   height={plan.height}
                   label={`${spot.sheet?.name ?? ''} 도면`}
+                  under={{}}
                   resetKey={sheetId}
                   pins={[
                     ...(floor?.groups.filter((g) => g.placed) ?? []).map((g) => ({ id: g.pin.id, number: g.pin.number, label: g.label, x: g.pin.x, y: g.pin.y, hasPhoto: g.photos.length > 0 })),

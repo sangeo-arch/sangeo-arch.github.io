@@ -3,6 +3,7 @@
  * 사람이 확인한 뒤 「저장」한다. 스캔·사진 파일은 글자를 못 읽어 칸을 직접 적는다. 파일은 서버에 같이 둔다.
  */
 import { useState } from 'preact/hooks';
+import { keepNumber } from '../lib/classify';
 import { newId } from '../lib/db';
 import { readLedgerPdf } from '../lib/ledger';
 import { api, fetchFile, putFile } from '../lib/sync/api';
@@ -102,7 +103,7 @@ export function BuildingPanel(props: { pid: string; view: ProjectView; onChanged
           {filled.map((f) => (
             <div key={f.key}>
               <dt>{f.label}</dt>
-              <dd>{building[f.key]}</dd>
+              <dd>{keepNumber(String(building[f.key] ?? ''))}</dd>
             </div>
           ))}
         </dl>

@@ -102,7 +102,7 @@ export function ClassPicker(props: { pin: Pin; big?: boolean }) {
       <div class="class-head">
         <strong>{c.name}</strong>
         <button class="btn btn-secondary btn-sm" type="button" onClick={() => setChoosing(true)}>
-          다른 분류로
+          분류 바꾸기
         </button>
       </div>
       {c.details.length > 0 && (

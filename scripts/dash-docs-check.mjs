@@ -346,7 +346,7 @@ await phone.getByTestId('prior-strip').click();
 const pItems = phone.getByTestId('prior-item');
 check('목록에 3줄', (await pItems.count()) === 3);
 await pItems.nth(0).click();
-check('고른 지적이 위에 보이고 도면에서 자리를 고르라고 함', (await seen(phone.getByTestId('prior-pending'), 3000)) && (await phone.getByText('지난번 지적을 기록할 자리를 누르세요').isVisible()));
+check('고른 지적이 위에 보이고 도면에서 자리를 고르라고 함', (await seen(phone.getByTestId('prior-pending'), 3000)) && (await phone.getByText('지난번 지적이 있는 곳을 도면에서 누르세요').isVisible()));
 // 층을 바꿨다 돌아와도 이어짐
 await phone.getByRole('tab', { name: /옥상/ }).click();
 check('도면 없는 곳으로 가면 「여기에 기록 더하기」', await seen(phone.getByRole('button', { name: '여기에 기록 더하기' }), 3000));
@@ -358,7 +358,7 @@ check('현장에서 항목을 고르는 칸은 없음(항목은 따라옴)', (aw
 await putFiles(phone, '[data-testid="album-input"]', [{ name: 'IMG_0001.jpg', type: 'image/jpeg', w: 640, h: 480, label: 'SEPTIC' }]);
 await phone.getByText('사진 1장 저장됨').waitFor({ timeout: 20000 });
 await phone.screenshot({ path: resolve(out, '5-phone-record.png') });
-await phone.getByRole('button', { name: '도면으로' }).click();
+await phone.locator('.sheet-head').getByRole('button', { name: '닫기' }).click();
 // 도면 없는 곳: 3.2.9
 await phone.getByRole('tab', { name: /옥상/ }).click();
 await phone.getByTestId('prior-strip').click();
@@ -367,7 +367,7 @@ await phone.getByRole('button', { name: '여기에 기록 더하기' }).click();
 check('도면 없는 곳에서도 그 지적으로 기록 시작', await seen(phone.getByTestId('prior-banner').filter({ hasText: '3.2.9' }), 5000));
 await putFiles(phone, '[data-testid="album-input"]', [{ name: 'IMG_0002.jpg', type: 'image/jpeg', w: 640, h: 480, label: 'ELEVATOR' }]);
 await phone.getByText('사진 1장 저장됨').waitFor({ timeout: 20000 });
-await phone.getByRole('button', { name: '목록으로', exact: true }).click();
+await phone.locator('.sheet-head').getByRole('button', { name: '닫기', exact: true }).click();
 const v2 = await until(async () => {
   const v = await getView(PID);
   return v.pins.filter((p) => p.prior).length === 2 && v.photos.length === 2 && v.photos.every((p) => p.uploaded) ? v : null;

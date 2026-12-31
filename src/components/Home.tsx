@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { inAppBrowserName, isIos, isPersisted, isStandalone, requestPersistentStorage, storageEstimate } from '../lib/browser';
 import { createProject, deleteProject, listProjects, onDbChange, summarizeProject, type ProjectSummary } from '../lib/db';
 import { formatBytes, formatDate, formatDateTime, todayIso } from '../lib/naming';
-import { listPath, shortAddress } from '../lib/classify';
+import { keepNumber, listPath, shortAddress } from '../lib/classify';
 import { importProjectPackage } from '../lib/pkg';
 import { isLoggedIn, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
@@ -171,7 +171,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
       </header>
       {props.updateReady && <UpdateBar onUpdate={props.onUpdate} />}
       <h1>현장 점검 기록</h1>
-      <p class="lead">{syncOn ? `점검할 집을 누르세요.${rows?.some((r) => r.sync && !r.sync.allUp && hasRecord(r.summary)) ? ' 찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : ''}` : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.'}</p>
+      <p class="lead">{syncOn ? `점검할 집을 누르세요.${rows?.some((r) => r.sync && !r.sync.allUp && hasRecord(r.summary)) ? ' 찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : ''}` : SYNC ? `층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 「들어가기」를 하면 찍은 사진이 사무실로 저절로 올라가요.` : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.'}</p>
       {inApp ? (
         <p class="notice" style="margin-bottom:16px">
           지금은 {inApp} 안의 브라우저예요. 여기서 남긴 기록은 크롬·사파리에서 보이지 않고 지워질 수 있어요. 오른쪽 위(또는 아래) 메뉴에서 「다른 브라우저로 열기」를 눌러 주세요.
@@ -233,7 +233,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                 <button class="row-btn" type="button" onClick={() => open(id, !!local)}>
                   <span class="main">
                     <span class="name">{name}</span>
-                    <span class="sub num">{[!summary?.lastFloor && formatDate(date), shortAddress(address)].filter(Boolean).join(' · ') || formatDate(date)}</span>
+                    <span class="sub num">{[!summary?.lastFloor && formatDate(date), keepNumber(shortAddress(address))].filter(Boolean).join(' · ') || formatDate(date)}</span>
                     {has && (
                       <span class="sub num">
                         핀 {summary!.pins}{summary!.panos ? ` · 360 자리 ${summary!.panos}` : ''} · 사진 {summary!.photos}장

@@ -67,12 +67,12 @@ for (const pin of pins) {
   await p.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
   const box = await p.locator('.plan').boundingBox();
   await p.touchscreen.tap(box.x + box.width * pin.at[0], box.y + box.height * pin.at[1]);
-  await p.getByPlaceholder('예: 남자 화장실 천장').waitFor();
-  await p.getByPlaceholder('예: 남자 화장실 천장').fill(pin.location);
-  await p.getByPlaceholder('예: 천장 마감재 얼룩, 누수 흔적 의심').fill(pin.memo);
+  await p.getByPlaceholder('예: 남자 화장실 천정').waitFor();
+  await p.getByPlaceholder('예: 남자 화장실 천정').fill(pin.location);
+  await p.getByPlaceholder('예: 천정 마감재 얼룩, 누수 흔적 의심').fill(pin.memo);
   await p.locator('[data-testid="album-input"]').setInputFiles(pin.photos);
   await p.getByText(`사진 ${pin.photos.length}장 저장됨`).waitFor({ timeout: 60000 });
-  await p.getByRole('button', { name: '도면으로' }).click();
+  await p.locator('.sheet-head').getByRole('button', { name: '닫기' }).click();
   log('핀:', pin.floor, pin.location, '사진', pin.photos.length);
 }
 
@@ -90,6 +90,7 @@ const q = await pc.newPage();
 await q.goto(url);
 await q.locator('[data-testid="import-input"]').setInputFiles(pkgPath);
 await q.waitForURL(/office/);
+await q.getByText('하나씩 따로 받기').click();
 for (const name of ['한글 사진대지', '보고서 자료 전부 받기']) {
   const [d] = await Promise.all([q.waitForEvent('download', { timeout: 120000 }), q.getByRole('button', { name }).click()]);
   await d.saveAs(resolve(out, d.suggestedFilename()));

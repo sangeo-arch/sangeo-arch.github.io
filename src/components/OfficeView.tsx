@@ -44,6 +44,14 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
     document.getElementById(`pin-${selected}`)?.scrollIntoView({ behavior: lessMotion() ? 'auto' : 'smooth', block: 'nearest' });
   }, [selected]);
 
+  // 고른 층이 화면 밖에 있지 않게(층이 많은 건물)
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = tabsRef.current;
+    const tab = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (box && tab) box.scrollLeft = tab.offsetLeft - box.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2;
+  }, [current?.sheet.id]);
+
   const download = async (kind: 'all' | 'photos' | 'plans' | 'hwpx' | 'docx' | 'csv') => {
     if (kind === 'csv') {
       saveFile(buildCsv(report), names.csv);
@@ -112,7 +120,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
       <header class="topbar topbar-nav" style="padding-left:0;padding-right:0">
         <Logo />
         <button class="btn btn-secondary btn-sm" type="button" onClick={() => go(`/p/${project.id}?sheet=${current.sheet.id}`)}>
-          현장 화면 ›
+          현장 앱 ›
         </button>
       </header>
       <div class="office-head">
@@ -121,7 +129,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
           <div class="kv num">
             <ProjectFields id={project.id} name={project.name} date={project.date} />
             <span>
-              {formatDate(project.date)} · 층 {sheets.length} · 핀 {totals.pins}곳 · 사진 {totals.photos}장 · 녹음 {totals.audios}개
+              {formatDate(project.date)} · 층 {sheets.length} · 핀 {totals.pins}개 · 사진 {totals.photos}장{totals.audios ? ` · 녹음 ${totals.audios}개` : ''}
             </span>
           </div>
         </div>
@@ -130,6 +138,11 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
         <button class="btn btn-primary" type="button" onClick={() => download('all')}>
           보고서 자료 전부 받기
         </button>
+      </div>
+      {/* 받기 단추 일곱 개가 한꺼번에 보여 무엇을 누를지 몰랐다 → 하나만 두고 나머지는 접는다(2026-12-31) */}
+      <details class="record-more office-each">
+        <summary>하나씩 따로 받기</summary>
+        <div class="downloads" role="group" aria-label="하나씩 따로 받기">
         <button class="btn btn-secondary" type="button" onClick={() => download('photos')}>
           원본 사진만
         </button>
@@ -148,12 +161,13 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
         <button class="btn btn-secondary" type="button" onClick={() => copy()}>
           표 복사
         </button>
-      </div>
-      <p class="field-note" style="margin:-8px 0 16px">
-        한글 사진대지는 한글에서 바로 열려요(층마다 핀 평면도와 사진 표). 사진 파일 이름은 「층_핀번호_위치_순번」이에요(예: 1층_03_남자화장실천장_1.jpg). 한글에서 「그림 넣기」로 여러 장을 한꺼번에 고르면 돼요.
+        </div>
+      <p class="field-note" style="margin:0 0 16px">
+        한글 사진대지는 한글에서 바로 열려요(층마다 핀 평면도와 사진 표). 사진 파일 이름은 「층_핀번호_위치_순번」이에요(예: 1층_03_남자화장실천정_1.jpg). 한글에서 「그림 넣기」로 여러 장을 한꺼번에 고르면 돼요.
       </p>
 
-      <div class="tabs office-tabs" role="tablist" aria-label="층" style="padding-left:0;padding-right:0">
+      </details>
+      <div class="tabs office-tabs" role="tablist" aria-label="층" ref={tabsRef} style="padding-left:0;padding-right:0">
         {report.map((r) => (
           <button
             key={r.sheet.id}
@@ -360,7 +374,7 @@ function PinCard(props: { row: ReportRow; selected: boolean; onSelect(): void; o
         }}
       />
       <details class="record-more" open={moreOpen}>
-        <summary>위치 낱말·확인 방법·잰 값{recordSummary(pin) ? ` — ${recordSummary(pin)}` : ''}</summary>
+        <summary>보고서 위치·확인 방법·잰 값{recordSummary(pin) ? ` — ${recordSummary(pin)}` : ''}</summary>
         <RecordFields pin={pin} sheetName={props.row.sheet.name} />
       </details>
       {photos.length > 0 ? (

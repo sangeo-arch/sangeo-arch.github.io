@@ -28,17 +28,22 @@ export function createStore<T>(initial: T) {
 }
 
 // ── 알림(글 길이만큼, 4~12초) ──────────────────────────────────────────
-const toastStore = createStore<{ id: number; text: string; error: boolean } | null>(null);
+export interface ToastAction {
+  label: string;
+  run(): void;
+}
+const toastStore = createStore<{ id: number; text: string; error: boolean; action?: ToastAction } | null>(null);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 /** 알림이 떠 있는 시간 — 글이 길수록 길게(2026-12-19 60대 재검토: 3초는 다 읽기 전에 사라졌다). 오류는 더 길게 */
 export function toastMs(text: string, error = false): number {
   const n = text.length;
   return error ? Math.min(12000, Math.max(7000, 2500 + n * 110)) : Math.min(9000, Math.max(4000, 1500 + n * 90));
 }
-export function toast(text: string, error = false): void {
+/** action = 알림 안의 단추(「되돌리기」). 누를 겨를이 있게 12초 둔다 */
+export function toast(text: string, error = false, action?: ToastAction): void {
   clearTimeout(toastTimer);
-  toastStore.set({ id: Date.now(), text, error });
-  toastTimer = setTimeout(() => toastStore.set(null), toastMs(text, error));
+  toastStore.set({ id: Date.now(), text, error, action });
+  toastTimer = setTimeout(() => toastStore.set(null), action ? 12000 : toastMs(text, error));
 }
 export function ToastHost() {
   const t = toastStore.use();
@@ -46,6 +51,18 @@ export function ToastHost() {
   return (
     <div class={`toast${t.error ? ' error' : ''}`} role="status" aria-live="polite" key={t.id}>
       {t.text}
+      {t.action && (
+        <button
+          type="button"
+          onClick={() => {
+            clearTimeout(toastTimer);
+            toastStore.set(null);
+            t.action!.run();
+          }}
+        >
+          {t.action.label}
+        </button>
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { directionAfter, nextFloor, type Direction } from '../lib/floorNext';
 import { useOnHidden } from '../hooks';
 import { savePhotoFiles } from '../lib/savePhotos';
 import { isNoPlan, type Pin, type ProjectData, type Sheet } from '../lib/types';
+import type { ProjectView } from '../shared/sync-model';
 import { ClassPicker } from './ClassPicker';
 import { LiveCamera, type Shot } from './LiveCamera';
 import { MemoBox, useMemoBox } from './MemoBox';
@@ -184,7 +185,8 @@ export function FastCapture(props: {
 }
 
 /** 어느 층인가요? */
-export function FloorCover(props: { data: ProjectData; currentId: string; title?: string; onPick(id: string): void; onBack(): void }) {
+/** view = 서버에 올라온 점검(있으면 다른 분이 올린 사진도 층마다 따로 적는다 — 나가기 전 확인과 수가 달라 보이지 않게, 2026-12-31) */
+export function FloorCover(props: { data: ProjectData; view?: ProjectView | null; currentId: string; title?: string; onPick(id: string): void; onBack(): void }) {
   const { sheets, pins, photos } = props.data;
   const sheetOfPin = new Map(pins.map((p) => [p.id, p.sheetId]));
   const n = new Map<string, number>();
@@ -192,6 +194,19 @@ export function FloorCover(props: { data: ProjectData; currentId: string; title?
     const s = sheetOfPin.get(p.pinId);
     if (s) n.set(s, (n.get(s) ?? 0) + 1);
   }
+  const mine = new Set(photos.map((p) => p.id));
+  const theirPin = new Map((props.view?.pins ?? []).map((p) => [p.id, p.sheetId]));
+  const theirs = new Map<string, number>();
+  for (const p of props.view?.photos ?? []) {
+    const s = mine.has(p.id) ? undefined : theirPin.get(p.pinId);
+    if (s) theirs.set(s, (theirs.get(s) ?? 0) + 1);
+  }
+  const count = (id: string) => {
+    const a = n.get(id);
+    const b = theirs.get(id);
+    if (b) return a ? `${a}장 · 다른 분 ${b}장` : `다른 분 ${b}장`;
+    return a ? `사진 ${a}장` : '아직 없음';
+  };
   return (
     <div class="cam-cover" role="dialog" aria-modal="true" aria-label="층 고르기">
       <div class="topbar">
@@ -201,11 +216,12 @@ export function FloorCover(props: { data: ProjectData; currentId: string; title?
         <span class="title">{props.title ?? '어느 층인가요?'}</span>
       </div>
       <div class="cover-body">
+        <p class="cap floor-note">{theirs.size ? '「다른 분」은 이 휴대폰에 없는 사진이에요' : '이 휴대폰으로 찍은 사진 수예요'}</p>
         <div class="floor-grid">
           {sheets.map((s) => (
             <button key={s.id} type="button" class="chip" aria-pressed={s.id === props.currentId} onClick={() => props.onPick(s.id)}>
               <span>{s.name}</span>
-              <span class="cap num">사진 {n.get(s.id) ?? 0}장</span>
+              <span class="cap num">{count(s.id)}</span>
             </button>
           ))}
         </div>
@@ -236,7 +252,7 @@ export function PlaceCover(props: {
       </div>
       <div class="cover-lead">
         {props.thumb && <img src={props.thumb} alt="핀을 찍을 사진" />}
-        <strong>이 사진을 찍은 자리를 누르세요</strong>
+        <strong>찍은 곳을 도면에서 누르세요</strong>
       </div>
       <div class="plan-wrap">
         <PlanViewer

@@ -93,7 +93,7 @@ await page.getByTestId('dash-row').first().waitFor({ timeout: 15000 });
 await page.getByTestId('dash-row').first().click();
 await page.getByRole('tab', { name: '사진에 항목 붙이기' }).click();
 await page.getByTestId('dash-pin').first().waitFor({ timeout: 8000 });
-check('부위가 기록 제목에 보임', await page.getByText('1. 로비 (벽·천정)').isVisible());
+check('부위가 기록 제목에 보임', await page.getByText('기록 1 · 로비 (벽·천정)').isVisible());
 await page.getByRole('tab', { name: '건물 정보·서류' }).click();
 await page.getByRole('heading', { name: '건물 정보' }).waitFor();
 
@@ -147,7 +147,7 @@ await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-p
 check('사진 지우기 → 화면에서 빠짐', (await page.getByTestId('dash-photo').count()) === 2);
 const lastPin = page.getByTestId('dash-pin').last();
 for (const t of await lastPin.locator('.dash-photo .thumb').all()) await t.click();
-await lastPin.getByRole('button', { name: '이 기록 지우기' }).click();
+await lastPin.getByRole('button', { name: /통째로 지우기/ }).click();
 await page.getByRole('button', { name: '휴지통으로' }).click();
 await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-pin"]').length === 1, null, { timeout: 10000 });
 check('기록 지우기 → 화면에서 빠짐', (await page.getByTestId('dash-pin').count()) === 1);

@@ -11,27 +11,52 @@
 .dash-check { position: absolute; right: 4px; top: 4px; background: var(--brand); color: #fff; font-size: 14px; font-weight: 700; padding: 2px 8px; border-radius: 4px; }
 .dash-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .dash-tag {
-  min-height: 44px; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-btn);
+  display: flex; align-items: center; min-height: 44px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-btn); line-height: 1.3;
   background: var(--paper-2); color: var(--ink); font: inherit; font-size: 16px; text-align: left; cursor: pointer;
 }
+/* 붙인 항목은 누르면 빠진다 — 그렇게 보이게 × 를 둔다 */
+.dash-tag::after { content: '×'; content: '×' / ''; margin-left: 4px; color: var(--ink-2); font-weight: 600; }
 .dash-photo .link { align-self: flex-start; min-height: 44px; }
 .dash-audio { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 8px; }
 .dash-audio audio { height: 44px; max-width: 100%; }
 .dash-filter { display: flex; align-items: center; gap: 12px; min-height: 52px; font-size: 17px; cursor: pointer; }
 .dash-filter input { width: 24px; height: 24px; }
-.dash-groups h3 { margin: 20px 0 8px; color: var(--brand); }
+.dash-groups h3 { margin: 24px 0 8px; font-size: 18px; font-weight: 700; color: var(--ink); }
 .dash-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px; }
-.dash-items .btn { justify-content: flex-start; text-align: left; }
+.btn.dash-item { justify-content: flex-start; flex-wrap: wrap; gap: 0 8px; text-align: left; border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
+.dash-item .code { color: var(--ink-2); font-weight: 400; }
+.dash-item .on { color: var(--brand); font-weight: 700; white-space: nowrap; }
+/* 고른 사진 — 창이 뒤 화면을 덮어도 무엇에 붙이는지 보이게 */
+.dash-peek { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; }
+.dash-peek img, .dash-peek .noimg { flex: 0 1 72px; min-width: 0; width: 72px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 4px; background: var(--paper-2); }
+.dash-peek .cap { flex: none; font-size: 16px; }
+.dash-jump { display: flex; flex-wrap: wrap; gap: 0 20px; margin-top: 4px; }
+.dash-jump .link { min-height: 44px; }
+.dash-groups section { scroll-margin-top: 88px; }
+.btn.dash-item:has(.on) { background: var(--paper-2); border-color: var(--brand); }
+.dash-find { display: block; }
+.dash-find span { display: block; margin: 0 0 8px; font-size: 16px; color: var(--ink-2); }
 .dash-item-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 32px 0 8px; }
 .dash-item-head h2 { margin: 0; }
 .dash-order { list-style: none; padding: 0; margin: 0; }
-.dash-order li { display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.dash-order img, .dash-order .noimg { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--paper-2); border-radius: var(--r-btn); display: flex; align-items: center; justify-content: center; }
+.dash-order { counter-reset: n; }
+.dash-order li { position: relative; counter-increment: n; display: grid; grid-template-columns: 128px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.dash-order img, .dash-order .noimg { align-self: start; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--paper-2); border-radius: var(--r-btn); display: flex; align-items: center; justify-content: center; }
+.dash-order li::before { content: counter(n); position: absolute; left: 4px; top: 16px; min-width: 24px; height: 24px; padding: 0 4px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: rgba(23, 53, 65, 0.8); color: #fff; font-size: 15px; font-weight: 600; }
+.dash-order-done { margin: -4px 0 4px; font-size: 16px; color: var(--ink-2); }
 .dash-caption { margin: 0 0 4px; font-size: 17px; }
 .dash-file { margin: 0; font-size: 16px; color: var(--ink-2); word-break: break-all; }
+.dash-order li > .btn { min-width: 104px; }
+.dash-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin: 0; font-size: 17px; }
+.dash-left .link { min-height: 48px; }
+/* 넓은 화면: 설명과 「설명 복사」가 화면 양 끝으로 벌어지던 것 → 두 줄로 나란히 */
+@media (min-width: 1000px) { .dash-order { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; } }
 @media (max-width: 600px) {
-  .dash-order li { grid-template-columns: 96px minmax(0, 1fr); }
-  .dash-order li > .btn { grid-column: 1 / -1; }
+  .dash-order li { grid-template-columns: 96px minmax(0, 1fr); gap: 4px 12px; }
+  .dash-order img, .dash-order .noimg { grid-row: 1 / span 2; }
+  .dash-order li > .btn { grid-column: 2; justify-self: start; }
+  /* 받은 사진 파일 이름은 PC 에서 세움터에 올릴 때만 쓴다 */
+  .dash-file { display: none; }
 }
 
 /* 건물 정보·휴지통 (2026-12-09) */
@@ -112,6 +137,12 @@
 .dash-check-edit .field { flex: 1 1 220px; margin-bottom: 8px; }
 .dash-check-edit .link { min-height: 52px; }
 
+/* 도면 아래 줄: 왼쪽 안내, 오른쪽 확대 단추 — 도면 위에 얹으면 방과 핀을 가린다(2026-12-31 평가) */
+.plan-under { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.plan-under p { flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 1.4; color: var(--ink-2); }
+.plan-under .zoom-ctl { position: static; flex: none; }
+.plan-blank { margin: 4px 0 0; }
+
 /* 층별로 보기 (2026-12-15) — 왼쪽 층 · 가운데 도면 · 오른쪽 사진. 좁으면 위아래로 */
 .dash-tabs { flex-wrap: wrap; overflow: visible; }
 .dash-office { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; }
@@ -123,22 +154,23 @@
 }
 .dash-floors button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
 .dash-floors .cnt { font-size: 16px; font-weight: 400; color: var(--ink-2); white-space: nowrap; }
-.dash-floors .cnt.none { color: var(--danger); font-weight: 600; }
+.dash-floors .cnt.none { color: var(--danger); }
 .dash-floors button[aria-pressed="true"] .cnt { color: #fff; }
-.dash .dash-plan { margin: 0; min-height: 240px; max-height: 70vh; aspect-ratio: 4 / 3; }
-.dash-plan .pin.selected { width: 52px; height: 52px; margin: -26px 0 0 -26px; background: var(--danger); color: #fff; border-color: #fff; font-size: 20px; box-shadow: 0 0 0 3px var(--danger); z-index: 1; }
-.dash-pin-card { margin-top: 12px; padding: 12px 16px; border: 2px solid var(--danger); border-radius: var(--r-btn); background: var(--surface); }
+.dash .dash-plan { margin: 0; border-width: 1px; border-radius: var(--r-btn); min-height: 240px; max-height: 70vh; aspect-ratio: 4 / 3; }
+.dash-plan .pin.selected { width: 52px; height: 52px; margin: -26px 0 0 -26px; background: var(--ink); color: #fff; border-color: #fff; font-size: 20px; box-shadow: 0 0 0 5px var(--brand-bright); z-index: 1; }
+.dash-pin-card { margin-top: 12px; padding: 12px 16px; border: 2px solid var(--ink); border-radius: var(--r-btn); background: var(--surface); }
 .dash-pin-card p { margin: 0; }
 .dash-pin-card .t { font-size: 18px; font-weight: 700; }
 .dash-pin-card .dash-memo { margin-top: 4px; }
 .dash-group { margin: 0 0 16px; padding: 12px 16px 16px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
-.dash-group.hot { border: 2px solid var(--danger); padding: 11px 15px 15px; }
-/* 도면이 없는 곳은 짝지을 「빨간 핀」이 없다 → 잘못된 것처럼 보이지 않게 바다색 테두리 */
-.dash-group.picked { border: 2px solid var(--brand); padding: 11px 15px 15px; }
-.dash-hot-label { display: inline-block; margin-left: 8px; color: var(--danger); font-size: 16px; font-weight: 700; }
+/* 도면에 짚은 핀의 묶음 = 도면의 고른 핀과 같은 먹색(파란 테두리는 「고른 사진」) */
+.dash-group.hot, .dash-group.picked { border: 2px solid var(--ink); padding: 11px 15px 15px; }
+.dash-hot-label { display: inline-block; margin-left: 8px; color: var(--ink); font-size: 16px; font-weight: 700; }
 .dash-group .link-row { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .dash-group .link { min-height: 44px; }
 .dash-floor-photos { min-width: 0; }
+.dash-floor-photos > .dash-item-head { margin-bottom: 0; }
+.dash-floor-photos > .small { margin: 0 0 12px; }
 .dash-floor-plan { min-width: 0; }
 .dash-floor-photos .dash-thumbs { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .dash-moved { margin-top: 16px; }
@@ -147,8 +179,11 @@
 .dash-floor-pick .btn { justify-content: space-between; white-space: normal; text-align: left; }
 .bottombar.dash-bar .inner { max-width: 1240px; flex-wrap: wrap; }
 .bottombar.dash-bar .inner > .btn-primary { flex: 0 1 auto; }
-.bottombar.dash-bar .hint { flex: 1 1 200px; }
+.bottombar.dash-bar .hint { flex: 0 1 auto; }
+.bottombar.dash-bar .link { min-height: 48px; margin: 0 auto 0 8px; }
 .dash-bar-space { height: 24px; }
+.dash-photo .thumb { scroll-margin: 16px 0 112px; }
+.dash-next-floor { margin: 24px 0 8px; }
 .dash-bundle-floor { margin-top: 4px; }
 .dash-not-yet { margin-left: 12px; color: var(--danger); font-size: 16px; font-weight: 600; }
 .dash .dash-small-thumbs { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); margin-top: 12px; }
@@ -161,9 +196,11 @@
 .dash-mini-plan img { display: block; max-width: 100%; max-height: 420px; width: auto; height: auto; }
 .dash-mini-plan .pin { background: var(--danger); }
 @media (max-width: 600px) {
-  .bottombar.dash-bar .inner > .btn { flex: 1 1 45%; padding: 0 8px; }
-  .bottombar.dash-bar .inner > .btn-primary { flex: 1 1 100%; order: 3; }
-  .bottombar.dash-bar .hint { flex: 1 1 100%; }
+  .bottombar.dash-bar .inner > .btn { flex: 1 1 40%; padding: 0 8px; }
+  .bottombar.dash-bar .inner > .btn-primary { flex: 1 1 40%; order: 3; }
+  .bottombar.dash-bar.wide-main .inner > .btn-primary { flex: 1 1 100%; }
+  .dash-photo .thumb { scroll-margin-bottom: 212px; }
+  .bottombar.dash-bar .hint { flex: 1 1 60%; }
   .dash-bar-space { height: 140px; }
   .dash-tools .btn { width: 100%; }
 }
@@ -171,7 +208,7 @@
   .dash-office { grid-template-columns: 168px minmax(0, 1fr) minmax(340px, 0.8fr); gap: 24px; align-items: start; }
   .dash-floors { flex-direction: column; overflow: visible; }
   .dash-floor-plan { position: sticky; top: 16px; }
-  .dash .dash-plan { min-height: 320px; max-height: calc(100vh - 200px); }
+  .dash .dash-plan { min-height: 320px; max-height: calc(100vh - 260px); }
   .dash-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
 }
 
@@ -192,6 +229,11 @@
 .dash-setup-link p { margin: 0; flex: 1; min-width: 220px; }
 @media (max-width: 640px) {
   .dash-setup-link .btn { width: 100%; }
+}
+@media (min-width: 641px) { .dash-setup-link .btn { min-width: 208px; } }
+/* PC: 아래에서 올라오는 창은 화면 가운데에 — 넓은 화면 맨 아래에 붙어 있으면 눈이 멀리 간다 */
+@media (min-width: 1000px) {
+  .sheet-panel:not(:has(.dash-groups)), .sheet-ghost:not(:has(.dash-groups)) { left: calc(50% - 380px); right: auto; width: 760px; bottom: auto; top: 12vh; max-height: 76vh; border-radius: var(--r-card); padding-bottom: 24px; }
 }
 
 /* 360 사진: 사진 모으기 · 돌려 보고 자르기 (2026-12-30) */
@@ -292,33 +334,45 @@
 .dash-stage span { flex: none; }
 .dash-stage .select { width: auto; min-width: 168px; }
 .dash-head h1 { margin-bottom: 4px; }
-/* 휴대폰: 탭 네 개를 두 줄 두 칸으로 · PC: 밑줄 탭 */
-.dash .dash-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.dash-tabs .tab { padding: 0 8px; white-space: normal; word-break: keep-all; line-height: 1.3; }
+/* 밑줄 탭 — 채운 단추로 두면 고른 층·거르기·큰 단추와 같아 보인다. 휴대폰은 두 줄 두 칸 */
+.dash .dash-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; padding: 0; }
+.dash-tabs .tab { min-height: 48px; padding: 0; border: 0; border-bottom: 1px solid var(--line-strong); border-radius: 0; background: transparent; white-space: normal; word-break: keep-all; line-height: 1.3; }
+.dash-tabs .tab[aria-selected="true"] { background: transparent; border-bottom: 3px solid var(--brand); color: var(--brand); --press: rgba(0, 111, 149, 0.14); }
 @media (min-width: 700px) {
-  .dash .dash-tabs { display: flex; gap: 32px; padding: 0; border-bottom: 1px solid var(--line-strong); }
-  .dash-tabs .tab { min-height: 56px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; font-size: 18px; }
-  .dash-tabs .tab[aria-selected="true"] { background: transparent; border-color: var(--brand); color: var(--brand); --press: rgba(0, 111, 149, 0.14); }
+  .dash .dash-tabs { display: flex; gap: 32px; border-bottom: 1px solid var(--line-strong); }
+  .dash-tabs .tab { min-height: 56px; margin-bottom: -1px; border-bottom: 3px solid transparent; font-size: 18px; }
 }
 /* 층 고르기: 넓으면 단추, 좁으면 고르기 칸 하나 */
 .dash-floor-nav { min-width: 0; }
 .dash-floor-select { display: none; }
 .dash-floors { flex-wrap: wrap; overflow: visible; }
+@media (min-width: 700px) { .dash .dash-narrow-only { display: none; } }
 @media (max-width: 699px) {
+  .dash .dash-wide-only, .dash-jump .dash-wide-only { display: none; }
+  .dash-jump { gap: 0 16px; }
+  .dash-tag-lead { margin: 12px 0 0; }
   .dash-floor-nav .dash-floors { display: none; }
   .dash-floor-select { display: block; width: 100%; font-weight: 600; }
 }
 .dash-tag-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .dash-tag-cols h2:first-child { margin-top: 16px; }
+.lead.dash-tag-lead { margin: 16px 0 8px; }
 .dash-tag-tools { margin-top: 0; justify-content: space-between; }
 @media (min-width: 1000px) {
   .dash-tag-cols { grid-template-columns: 200px minmax(0, 1fr); gap: 32px; align-items: start; }
   .dash-tag-cols .dash-floor-nav { position: sticky; top: 16px; max-height: calc(100vh - 120px); overflow-y: auto; }
 }
 .dash-pin-head .link-row { flex: none; }
+/* 지우기는 다른 단추에서 한 칸 떨어뜨린다 */
+.bottombar.dash-bar .btn-danger { margin-right: 16px; }
+@media (max-width: 600px) { .bottombar.dash-bar .btn-danger { margin-right: 0; } }
 .dash-used { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-.dash-used h3 { margin: 12px 0 8px; color: var(--brand); }
+.dash-used h3 { margin: 20px 0 8px; font-size: 18px; font-weight: 700; color: var(--ink); }
 .dash-used > div { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) {
+  /* 파일 이름이 「…」로 잘리지 않게 두 줄까지 */
+  .dash .viewer .vbar .name { white-space: normal; word-break: break-all; line-height: 1.3; }
+}
 .viewer .vpos { align-self: center; min-width: 72px; text-align: center; color: #f8f7f2; font-size: 16px; }
 .viewer .vnav button:disabled { opacity: 0.45; cursor: default; }
 @media (max-width: 600px) {
@@ -336,21 +390,32 @@
   .dash-office.noplan > .dash-floor-plan { position: static; }
 }
 @media (max-width: 699px) {
-  /* 휴대폰: 층 고르기 칸 바로 아래에 도면이 오게. 층 이름은 고르기 칸에 이미 있다 */
-  .dash-floor-plan { display: flex; flex-direction: column; }
-  .dash-floor-plan > .dash-item-head { order: 1; margin: 12px 0 0; }
-  .dash-floor-plan > .dash-item-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .dash-floor-plan > .dash-item-head .btn { width: 100%; }
-  .dash-floor-plan > .dash-plan { flex: none; }
+  /* 휴대폰: 탭 바로 아래에 층 → 도면 → 사진. 받기·넣기는 사진 뒤로 — 휴대폰에서는 보는 일이 먼저다(2026-12-31 평가) */
+  .dash-floor-tab { display: flex; flex-direction: column; }
+  .dash-floor-tab > .dash-tools { order: 1; padding-top: 16px; border-top: 1px solid var(--line); }
+  .dash-floor-tab > .dash-bar-space { order: 2; }
+  .dash-office { grid-template-columns: minmax(0, 1fr); }
+  .dash-floor-plan > .dash-item-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .dash-head h1 { margin-top: 4px; }
   /* 항목 47개가 한 줄에 하나씩이면 여덟 화면을 밀어야 했다 → 두 줄 두 칸 */
   .dash-groups .dash-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dash-groups .dash-items .btn { min-height: 56px; padding: 4px 12px; white-space: normal; line-height: 1.3; }
+  /* 번호는 윗줄, 이름은 아랫줄로 모두 같게 */
+  .btn.dash-item { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; align-content: center; justify-items: start; min-height: 60px; padding: 4px 12px; white-space: normal; line-height: 1.3; }
+  .dash-item > span:nth-child(2) { grid-area: 2 / 1 / auto / span 2; }
+  .dash-item .on { grid-area: 1 / 2; }
+  .dash-used > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* 항목 붙이기 아래 줄: 지우기와 붙이기를 한 줄에 */
+  .bottombar.dash-bar.one-row .inner > .btn { flex: 0 0 auto; padding: 0 12px; }
+  .bottombar.dash-bar.one-row .inner > .btn-primary { flex: 1 1 0; }
   /* 고른 사진 바가 떠 있으면 알림은 그 위로 */
   body:has(.dash-bar) .toast { bottom: calc(216px + var(--safe-b)); }
 }
 /* 항목 고르기 창: PC 에서는 넓게 펴서 덜 내려가게 */
 .sheet-panel .inner:has(.dash-groups), .sheet-ghost .inner:has(.dash-groups) { max-width: 1240px; }
+@media (min-width: 1200px) {
+  /* 항목 붙이기: 오른쪽 절반이 비던 것 → 기록을 두 줄로 나란히 */
+  .dash-pins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; align-items: start; }
+}
 @media (min-width: 1000px) {
   .dash-title { margin-top: 12px; }
   .dash-groups .dash-items { grid-template-columns: repeat(4, minmax(0, 1fr)); }

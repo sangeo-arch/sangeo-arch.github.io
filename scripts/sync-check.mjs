@@ -181,7 +181,7 @@ await p.getByRole('button', { name: '기록하러 가기' }).click();
 await p.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
 const box = await p.locator('.plan').boundingBox();
 await p.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.5);
-await p.getByPlaceholder('예: 남자 화장실 천장').fill('로비 기둥');
+await p.getByPlaceholder('예: 남자 화장실 천정').fill('로비 기둥');
 const photoHashes = await putFiles(p, '[data-testid="album-input"]', photoSpec(30, 1));
 await p.getByText('사진 30장 저장됨').waitFor({ timeout: 60000 });
 // 몇 장 올라가기 시작하면 와이파이를 끊는다
@@ -279,7 +279,7 @@ await T('access-ttl?ms=2500');
 await p.reload();
 await p.locator('h1', { hasText: '현장 점검 기록' }).waitFor();
 await openPin();
-const memoBox = p.getByPlaceholder('예: 천장 마감재 얼룩, 누수 흔적 의심');
+const memoBox = p.getByPlaceholder('예: 천정 마감재 얼룩, 누수 흔적 의심');
 await memoBox.fill('기둥 균열');
 await sleep(4000); // 이때 받은 사용 토큰(2.5초)이 끝나게
 await memoBox.fill('기둥 균열 0.3mm');

@@ -219,7 +219,7 @@ check('B 로그인 전: 집 목록 없음, 주 단추는 「들어가기」 하�
 await login(b);
 const rowOf = (pg, name) => pg.locator('[data-testid="project-row"]', { hasText: name });
 const row = rowOf(b, '받기 확인 빌딩');
-check('B: 들어가면 바로 집 목록 — 등록한 집이 점검일·주소와 함께', (await seen(row, 10000)) && /12.*15/.test(await row.first().textContent()) && /시험로 12/.test(await row.first().textContent()), await row.first().textContent().catch(() => ''));
+check('B: 들어가면 바로 집 목록 — 등록한 집이 점검일·주소와 함께', (await seen(row, 10000)) && /12.*15/.test(await row.first().textContent()) && /시험로\s12/.test(await row.first().textContent()), await row.first().textContent().catch(() => ''));
 check('B: 납품 완료한 집은 목록에 없음', (await rowOf(b, '납품 끝난 빌딩').count()) === 0);
 check('B: 점검일이 늦은 집이 위', /푸른상가/.test(await b.getByTestId('project-row').first().textContent()));
 check('B: 첫 화면에 「새 점검 만들기」·「서버에서 점검 받기」 없음', (await b.getByRole('button', { name: /새 점검|점검 받기/ }).count()) === 0);
@@ -258,13 +258,13 @@ console.log('3 휴대폰 B: 1층에 기록 + 사진 2장 → 모두 올라감, �
 await b.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
 let box = await b.locator('.plan').boundingBox();
 await b.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.5);
-await b.getByPlaceholder('예: 남자 화장실 천장').fill('로비 기둥');
+await b.getByPlaceholder('예: 남자 화장실 천정').fill('로비 기둥');
 await putFiles(b, '[data-testid="album-input"]', photoSpec(2, 1));
 await b.getByText('사진 2장 저장됨').waitFor({ timeout: 30000 });
 await home(b);
 check('B: 「모두 올라갔어요」', await waitAllUp(b), await b.locator('[data-testid="sync-line"]').first().textContent());
 
-check('B: 받아 둔 집 줄에 핀·사진 수, 주소는 그대로', /핀 1 · 사진 2장/.test(await row.textContent()) && /시험로 12/.test(await row.textContent()), await row.textContent());
+check('B: 받아 둔 집 줄에 핀·사진 수, 주소는 그대로', /핀 1 · 사진 2장/.test(await row.textContent()) && /시험로\s12/.test(await row.textContent()), await row.textContent());
 
 console.log('3-1 휴대폰 B: 인터넷이 끊기면');
 await seen(rowOf(b, '푸른상가'), 10000);
@@ -292,7 +292,7 @@ await c.waitForURL(new RegExp(`#/p/${pid}`), { timeout: 20000 });
 await c.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
 box = await c.locator('.plan').boundingBox();
 await c.touchscreen.tap(box.x + box.width * 0.6, box.y + box.height * 0.55);
-await c.getByPlaceholder('예: 남자 화장실 천장').fill('계단실 벽');
+await c.getByPlaceholder('예: 남자 화장실 천정').fill('계단실 벽');
 await putFiles(c, '[data-testid="album-input"]', photoSpec(1, 10));
 await c.getByText('사진 1장 저장됨').waitFor({ timeout: 30000 });
 await home(c);
@@ -326,7 +326,7 @@ check('B 저장소: 그대로(층 3개)', lb2.sheets.length === 3);
 
 console.log('7 받은 층은 휴대폰에서 고치지 못함(사무실 도면이 옛 그림으로 되돌아가지 않게) · 새로 더한 곳은 고침');
 await c.evaluate((h) => (location.hash = h), `#/p/${pid}/sheets`);
-await c.locator('h1', { hasText: '도면 넣기' }).waitFor();
+await c.locator('h1', { hasText: '층 더하기' }).waitFor();
 check('C 도면 화면: 사무실에서 받은 집 안내', await seen(c.locator('[data-testid="pulled-note"]'), 5000));
 const rowsC = c.locator('[data-testid="sheet-row"]');
 check('C: 받은 층 3개는 이름 칸·지우기·그림 바꾸기 없음', (await c.locator('[data-testid="sheet-name-locked"]').count()) === 3 && (await rowsC.getByRole('button', { name: '지우기' }).count()) === 0 && (await rowsC.getByRole('button', { name: /그림 (바꾸기|넣기)/ }).count()) === 0);
