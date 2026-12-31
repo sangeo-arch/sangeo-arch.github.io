@@ -1,6 +1,6 @@
 // 바로 찍기 → 서버 → 사무실 화면 · 두 번째 휴대폰 (2026-12-16) 확인: 실제 Edge, 가짜 카메라, 가짜 서버.
 //   ① 휴대폰 A: 핀 없이 찍은 사진과 핀 사진이 서버에  ② 사무실: 층 사진 따로, 항목 제안 → 「맞아요」는 그 핀 사진에만
-//   ③ 나중에 올라온 사진은 다시 여쭘  ④ 휴대폰 B: 비슷한 점검 알림 → 받기 → 같은 층 사진 묶음으로 모임
+//   ③ 나중에 올라온 사진은 다시 여쭘  ④ PC: 같은 건물을 또 등록하려 하면 알림 / 휴대폰 B: 첫 화면에서 그 집을 받아 찍음 → 같은 층 사진 묶음으로 모임
 //   ⑤ 나가기 전 확인은 다른 휴대폰 사진까지 셈  ⑥ 핀을 지워도 사진은 서버에 남음  ⑦ 「아니요, 새로 만들기」·인터넷 없음
 // 사용: FAKE_PORT=5191 npm run fake-server · FAKE_PORT=5191 npx vite --mode fake --port 5184 --host 127.0.0.1 --strictPort 를 켠 뒤
 //       FAKE_PORT=5191 node scripts/fast-sync-check.mjs http://127.0.0.1:5184/
@@ -115,7 +115,13 @@ let v = await until(async () => {
   return x.photos.length === 3 && x.photos.every((p) => p.uploaded) && loose(x).length === 2 ? x : null;
 });
 check('서버: 사진 3장, 층 사진 2장 + 핀 1장', !!v, JSON.stringify((await viewOf(pid)).photos.map((p) => p.pinId)));
-const pin = v?.pins.find((p) => !p.id.startsWith('floor-'));
+// 핀은 자리를 누른 순간 한 번, 분류를 고른 뒤 또 한 번 올라간다 — 두 번째가 올 때까지 기다린다(늦어도 꼭 와야 한다)
+const pinOf = (x) => x.pins.find((p) => !p.id.startsWith('floor-'));
+v = (await until(async () => {
+  const x = await viewOf(pid);
+  return pinOf(x)?.parts?.length === 2 ? x : null;
+})) ?? (await viewOf(pid));
+const pin = pinOf(v);
 check('서버: 핀에 분류가 그대로', pin?.parts?.join() === '설비,승강기', JSON.stringify(pin));
 
 console.log('② 사무실 화면');
@@ -162,15 +168,14 @@ check('나중 사진 1장만 다시 여쭘', /항목 없는 사진 1장/.test(aw
 check('층 사진에는 제안 없음', (await pc.getByTestId('suggest').count()) === 1);
 await pc.screenshot({ path: resolve(out, '2-항목-탭.png') });
 
-console.log('④ 휴대폰 B: 휴대폰에서 사무실 화면을 열어 같은 건물을 또 등록하려 하면');
+console.log('④ PC에서 같은 건물을 또 등록하려 하면 · 휴대폰 B는 등록 없이 첫 화면에서 그 집을 연다');
+await registerHouse(pc, { name: '261216 한빛 빌딩 정기점검' });
+await pc.getByTestId('similar-list').waitFor();
+check('「이 집인가요?」에 이미 있는 집', /한빛빌딩/.test(await pc.getByTestId('similar-list').textContent()), await pc.getByTestId('similar-list').textContent());
+await pc.screenshot({ path: resolve(out, '3-이-집인가요.png') });
+await pc.getByTestId('similar-list').getByRole('button').first().click();
+await pc.waitForURL(new RegExp(`#/d/${pid}`));
 const b = await phone('B');
-await registerHouse(b, { name: '261216 한빛 빌딩 정기점검' });
-await b.getByTestId('similar-list').waitFor();
-check('「이 집인가요?」에 이미 있는 집', /한빛빌딩/.test(await b.getByTestId('similar-list').textContent()), await b.getByTestId('similar-list').textContent());
-await b.screenshot({ path: resolve(out, '3-이-집인가요.png') });
-await b.getByTestId('similar-list').getByRole('button').first().click();
-await b.waitForURL(new RegExp(`#/d/${pid}`));
-await btn(b, '현장 앱 ›').click();
 await openRow(b, '한빛빌딩');
 await b.waitForURL(new RegExp(`#/p/${pid}`));
 await b.getByTestId('capture-start').waitFor();

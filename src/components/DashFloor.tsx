@@ -22,7 +22,7 @@ import { setupPath } from './DashRegister';
 import { PlanViewer } from './PlanViewer';
 import { SuggestTags } from './SuggestTags';
 import { patchTags, thumbFile, ukey, type UrlMap } from './dashUtil';
-import { BottomSheet, confirmDialog, runBusy, toast } from './ui';
+import { BottomSheet, confirmDialog, isTouchOnly, runBusy, toast } from './ui';
 
 interface Moved {
   plan: MovePlan;
@@ -226,10 +226,12 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
       )}
       {!floor ? (
         <div class="empty">
-          <p>{view.sheets.length ? '아직 도면이나 사진이 없어요. 휴대폰에서 사진을 찍으면 여기에 보여요.' : '아직 도면이 없어요.'}</p>
-          <button class="btn btn-primary" type="button" onClick={() => go(setupPath(pid))}>
-            도면 넣기
-          </button>
+          <p>{view.sheets.length ? '아직 도면이나 사진이 없어요. 휴대폰에서 사진을 찍으면 여기에 보여요.' : `아직 도면이 없어요.${isTouchOnly() ? ' 도면은 사무실 PC에서 넣어요.' : ''}`}</p>
+          {!isTouchOnly() && (
+            <button class="btn btn-primary" type="button" onClick={() => go(setupPath(pid))}>
+              도면 넣기
+            </button>
+          )}
         </div>
       ) : (
         <div class="dash-office">

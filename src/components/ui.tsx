@@ -258,9 +258,11 @@ export function SwitchButton(props: { to: 'field' | 'office'; onClick(): void })
 
 /**
  * 휴대폰·태블릿처럼 손가락으로만 쓰는 기기. 이런 기기에는 로그아웃 단추를 두지 않는다 — 현장 앱과 로그인을 같이 써서
- * 사무실 화면에서 나가면 안 올라간 사진도 멈춘다(현장 앱은 1년 유지, `auth.ts`).
+ * 사무실 화면에서 나가면 안 올라간 사진도 멈춘다(현장 앱은 1년 유지, `auth.ts`). 집 등록·도면 넣기도 두지 않는다(PC 에서만).
+ * 일부 갤럭시는 마우스가 있는 것처럼 답해서(hover: hover) 기기 이름도 같이 본다.
  */
 export const isTouchOnly = (): boolean => {
+  if (/Android|iPhone|iPod/i.test(navigator.userAgent)) return true;
   try {
     return window.matchMedia('(hover: none) and (pointer: coarse)').matches;
   } catch {

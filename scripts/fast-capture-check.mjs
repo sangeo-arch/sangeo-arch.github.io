@@ -8,6 +8,8 @@
 //   ⑦ 층 화면 사진 줄에서 나중에 핀, 핀 지우기 → 사진이 남는지
 //   ⑧ 핀 놓고 사진 찍기 → 바로 카메라(핀 모드)
 //   ⑩ 「목록」을 누르면 나가기 전 확인: 사진 없는 층, 열 가지, 「지금 찍기」, 다 확인하면 다시 안 뜸
+//   ⑪ 찍다가 화면이 꺼졌다(다른 앱에 갔다) 돌아오면 찍던 층·덮은 화면 그대로 카메라가 다시 켜짐, 잇달아 눌러도 다 저장
+//   ⑫ 찍다가 휴대폰이 앱을 꺼 버려도 다시 열면 찍던 층
 //   ⑨ 저장이 실패한 사진을 층을 바꾼 뒤 다시 저장해도 찍은 층으로
 // 사용: npm run dev (다른 창, 5180) → node scripts/fast-capture-check.mjs [주소] [그림 폴더]
 // 휴대폰 실제 기기 확인(카메라 화질·방향·아이폰에서 말로 적은 뒤 카메라)은 이 스크립트로 대신할 수 없다.
@@ -357,7 +359,169 @@ await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}`);
 await page.locator('.field-screen .back').click();
 await page.waitForTimeout(400);
 ok('⑩ 다 확인했으면 다시 안 뜸', (await page.getByTestId('leave-check').count()) === 0 && !page.url().includes(ids.pid), page.url());
+
+// ⑪ 화면을 끄고 켠 것처럼
+await page.evaluate(() => {
+  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  window.__tracks = [];
+  window.__busy = 0;
+  navigator.mediaDevices.getUserMedia = async (c) => {
+    if (window.__hang) return new Promise(() => {});
+    if (window.__busy > 0) {
+      window.__busy -= 1;
+      throw new DOMException('Could not start video source', 'NotReadableError');
+    }
+    const s = await real(c);
+    window.__tracks.push(...s.getVideoTracks());
+    return s;
+  };
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__vis ?? 'visible' });
+});
+const setVis = (v) => page.evaluate((v) => ((window.__vis = v), document.dispatchEvent(new Event('visibilitychange'))), v);
+const live = () => page.evaluate(() => window.__tracks.filter((t) => t.readyState === 'live').length);
+await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}`);
+await page.getByTestId('capture-start').click();
+await ready();
+const before8 = onFloor(await load(), ids.s8);
+for (let i = 0; i < 6; i += 1) {
+  await page.evaluate(() => document.querySelector('.cam-shutter').click());
+  await page.waitForTimeout(150);
+}
+await saved('6장 저장됨');
+ok('⑪ 0.15초마다 여섯 번 눌러도 여섯 장 다 저장', onFloor(await load(), ids.s8) === before8 + 6);
+await setVis('hidden');
+await page.waitForTimeout(200);
+ok('⑪ 화면이 꺼지면 카메라도 꺼짐', (await live()) === 0);
+await setVis('visible');
+await ready();
+ok('⑪ 켜면 찍던 층 그대로 카메라가 다시 켜짐', /^8층 · 6장 저장됨/.test((await page.locator('.cam-title').textContent()).trim()) && (await live()) === 1, await page.locator('.cam-title').textContent());
+await shutter.click();
+await saved('7장 저장됨');
+ok('⑪ 바로 이어 찍힘', onFloor(await load(), ids.s8) === before8 + 7);
+// 껐다 켰다를 빨리 되풀이해도 켜진 카메라는 하나
+for (const v of ['hidden', 'visible', 'hidden', 'visible']) await setVis(v);
+await ready();
+await page.waitForTimeout(400);
+ok('⑪ 빨리 껐다 켰다 해도 켜진 카메라는 하나', (await live()) === 1, String(await live()));
+await btn('이 사진에 핀').click();
+await page.locator('.cam-cover .plan').waitFor();
+await setVis('hidden');
+await page.waitForTimeout(100);
+await setVis('visible');
+await page.waitForTimeout(300);
+ok('⑪ 도면에서 자리를 고르다 다녀와도 그 도면 그대로', (await page.locator('.cam-cover .plan').count()) === 1);
+await page.goBack({ waitUntil: 'commit' }).catch(() => {});
+await page.locator('.cam-cover').waitFor({ state: 'detached' });
+await ready();
+await page.waitForTimeout(600);
+ok('⑪ 도면을 닫으면 카메라가 켜져 있음', (await live()) === 1 && (await page.locator('.cam-shutter').isEnabled()));
+await setVis('hidden');
+await page.evaluate(() => (window.__busy = 1));
+await setVis('visible');
+await ready();
+ok('⑪ 다른 앱이 카메라를 막 놓아 한 번 못 켜도 스스로 다시 켬', (await live()) === 1);
+await page.locator('.cam-chip', { hasText: '2×' }).click();
+await setVis('hidden');
+await setVis('visible');
+await ready();
+ok('⑪ 확대해 둔 배율도 그대로', (await page.locator('.cam-chip', { hasText: '2×' }).getAttribute('aria-pressed')) === 'true');
+await page.locator('.cam-chip', { hasText: '1×' }).click();
+// 미리 보기가 멈춘 채로는 찍지 않는다
+const nBefore = onFloor(await load(), ids.s8);
+await page.evaluate(() => document.querySelector('.cam video').pause());
+await page.evaluate(() => document.querySelector('.cam-shutter').click());
+await page.getByText('카메라가 멈춰 있어 다시 켜요').waitFor();
+await ready();
+ok('⑪ 멈춘 화면은 찍지 않고 카메라를 다시 켬', onFloor(await load(), ids.s8) === nBefore && (await live()) === 1);
+await page.evaluate(() => document.querySelector('.cam video').pause());
+await page.evaluate(() => document.querySelector('.cam-shutter').click());
+await btn('카메라 다시 켜기').click();
+await ready();
+await shutter.click();
+await page.waitForFunction(() => !/저장 중/.test(document.querySelector('.cam-title').textContent));
+ok('⑪ 또 멈추면 「카메라 다시 켜기」 → 다시 찍힘', onFloor(await load(), ids.s8) === nBefore + 1);
+// 켜 달라고 했는데 답이 없으면
+await setVis('hidden');
+await page.evaluate(() => (window.__hang = true));
+await setVis('visible');
+await btn('카메라 다시 켜기').waitFor({ timeout: 13000 });
+await page.evaluate(() => (window.__hang = false));
+await btn('카메라 다시 켜기').click();
+await ready();
+ok('⑪ 카메라가 10초 넘게 안 켜지면 「카메라 다시 켜기」', (await live()) === 1);
+await setVis('hidden');
+await page.evaluate(() => {
+  const now = Date.now;
+  Date.now = () => now() + 31 * 60_000;
+});
+await setVis('visible');
+await page.getByTestId('capture-start').waitFor();
+ok('⑪ 30분 넘게 비웠으면 카메라를 켜지 않고 층 화면으로', (await page.locator('.cam').count()) === 0 && (await live()) === 0);
+
+// ⑫ 카메라 안에서 층을 바꿔 찍다가 휴대폰이 뒤에서 앱을 꺼 버림 → 다시 열면(주소에는 처음 층) 찍던 층으로
+await page.goto('about:blank');
+await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.s8}`);
+await page.getByTestId('capture-start').click();
+await ready();
+await btn('다른 층').click();
+await page.locator('.floor-grid').getByRole('button', { name: /^지하1층/ }).click();
+await saved('지하1층');
+ok('⑫ 카메라 안에서 층을 바꿔도 주소는 처음 층(그래서 따로 적어 둠)', page.url().includes(ids.s8), page.url());
+await page.reload();
+await page.getByTestId('capture-start').waitFor();
+await page.waitForTimeout(500);
+const tabNow = () => page.locator('.tab[aria-selected="true"]').textContent();
+ok('⑫ 다시 열면 찍던 층', /^지하1층/.test(await tabNow()) && page.url().includes(ids.b1), `${await tabNow()} ${page.url()}`);
+ok('⑫ 카메라가 넣어 둔 「뒤로」 기록은 걷어 냄', !(await page.evaluate(() => history.state?.liveCamera)));
+await page.getByRole('tab', { name: /^8층/ }).click();
+await page.waitForTimeout(300);
+await page.reload();
+await page.getByTestId('capture-start').waitFor();
+await page.waitForTimeout(400);
+ok('⑫ 한 번만 — 그 뒤 고른 층은 그대로', /^8층/.test(await tabNow()), await tabNow());
+await page.getByTestId('capture-start').click();
+await ready();
+await btn('다 찍었어요').click();
+await page.getByTestId('capture-start').waitFor();
+ok('⑫ 제대로 닫으면 적어 둔 층이 남지 않음', (await page.evaluate(() => sessionStorage.getItem('inspect-shooting'))) === null);
+// 핀에 넣다가 꺼지면 그 핀의 기록 창으로
+await page.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
+await page.waitForTimeout(200);
+await tapPlan(0.2, 0.75);
+await ready();
+const pinTitle = (await page.locator('.cam-title').textContent()).trim();
+await page.reload();
+await page.getByTestId('pin-save').waitFor();
+const recTitle = await page.locator('.sheet-panel h2').first().textContent();
+ok('⑫ 핀에 넣다가 꺼지면 다시 열 때 그 핀의 기록 창', recTitle.includes(pinTitle.match(/핀 \d+/)[0]) && (await btn('사진 찍기').or(btn('사진 더 찍기')).count()) > 0, `${pinTitle} → ${recTitle}`);
+await page.getByTestId('pin-save').click();
+await page.locator('.sheet-panel').waitFor({ state: 'detached' });
+// 저장이 멈추면 닫기 전에도 알리고, 그대로 꺼지면 다시 열 때 알린다
+await page.getByTestId('capture-start').click();
+await ready();
+await page.evaluate(() => {
+  // 저장을 시작만 하고 답이 오지 않게(camera-check ⑤ 와 같은 방법)
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (...a) {
+    return this.name === 'photos' ? new Promise(() => {}) : put.apply(this, a);
+  };
+});
+await shutter.click();
+await page.waitForTimeout(1500);
+ok('⑫ 저장이 잠깐 걸리는 동안에는 알리지 않음', (await page.locator('.cam-fail').count()) === 0);
+await page.evaluate(() => {
+  const now = Date.now;
+  Date.now = () => now() + 21_000;
+});
+await page.locator('.cam-fail').waitFor();
+ok('⑫ 저장이 20초 넘게 멈추면 닫지 않아도 바로 알림', /아직 저장 중이에요/.test(await page.locator('.cam-fail').textContent()) && !/저절로 닫혀요/.test(await page.locator('.cam-fail').textContent()) && (await btn('휴대폰에 내려받기').isVisible()));
+await page.reload();
+await page.getByText('마지막 사진 1장이 저장되지 않았을 수 있어요').waitFor();
+ok('⑫ 저장 못 하고 꺼졌으면 다시 열 때 몇 장인지 알림', true);
+
 d = await load();
+const thumbs = await page.evaluate(async (pid) => (await (await import('/src/lib/db.ts')).loadProjectData(pid)).photos.map((p) => [p.size, p.thumb.size]), ids.pid);
+ok('찍은 사진마다 작은 그림이 따로', thumbs.every(([a, b]) => b > 500 && b < a), JSON.stringify(thumbs));
 ok('사진은 모두 원본 그림(jpeg)', d.photos.every((p) => p.mime === 'image/jpeg' && p.size > 1000));
 ok('화면 오류 없음', errors.length === 0, errors.join(' | '));
 console.log(`\n${pass}/${pass + fail} 통과`);

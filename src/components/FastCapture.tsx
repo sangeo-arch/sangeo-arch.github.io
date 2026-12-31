@@ -8,6 +8,7 @@ import { blobUrl } from '../lib/browser';
 import { pinPhoto, putPhotoInPin, type PhotoTarget } from '../lib/db';
 import { isUnplaced } from '../lib/floorPin';
 import { directionAfter, nextFloor, type Direction } from '../lib/floorNext';
+import { useOnHidden } from '../hooks';
 import { savePhotoFiles } from '../lib/savePhotos';
 import { isNoPlan, type Pin, type ProjectData, type Sheet } from '../lib/types';
 import { ClassPicker } from './ClassPicker';
@@ -120,7 +121,7 @@ export function FastCapture(props: {
       sub={pin ? sheet.name : undefined}
       target={target}
       onShot={async (s) => {
-        await savePhotoFiles([s.file], s.to, [s.id]);
+        await savePhotoFiles([s.file], s.to, [s.id], [s.thumb]);
       }}
       onClose={(n) => props.onClose(sheet.id, n)}
       onFallback={() => props.onFallback(target)}
@@ -301,6 +302,8 @@ export function ClassCover(props: {
     }
   };
   const back = () => void leave(props.onDone);
+  // 말로 적는 중에 화면이 꺼지면 마지막 말까지 저장한다(닫지는 않는다)
+  useOnHidden(() => void memo.stopAndWait().then(memo.flush).catch(onSaveError));
   const openedAt = useRef(performance.now());
   const ignoreEarly = (e: Event) => {
     if (!props.fromPlan || performance.now() - openedAt.current > OPEN_GUARD_MS) return;

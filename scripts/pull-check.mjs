@@ -235,7 +235,7 @@ check('B 찾기: 주소 일부로 그 집만', (await b.getByTestId('project-row
 await search.fill('푸른 상');
 check('B 찾기: 띄어쓰기가 달라도 이름으로', (await b.getByTestId('project-row').count()) === 1 && (await rowOf(b, '푸른상가').count()) === 1);
 await search.fill('없는집');
-check('B 찾기: 없으면 쉬운 안내(등록은 사무실 화면)', (await b.getByTestId('project-row').count()) === 0 && (await seen(b.getByText('없는 집은 사무실 화면에서 등록해요.'), 2000)));
+check('B 찾기: 없으면 쉬운 안내(등록은 사무실 PC)', (await b.getByTestId('project-row').count()) === 0 && (await seen(b.getByText('없는 집은 사무실 PC에서 등록해요.'), 2000)));
 await b.screenshot({ path: resolve(out, 'b-search-none.png') });
 await search.fill('');
 await openRow(b, '받기 확인 빌딩');

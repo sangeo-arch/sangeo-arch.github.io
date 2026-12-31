@@ -4,8 +4,9 @@
  * 층 바꾸기·이 사진에 핀·핀 끝내기 같은 「바로 찍기」 동작은 FastCapture 가 정하고, 이 화면은 자리와 단추만 내준다.
  * 방향·화질 판단은 lib/camera.ts 맨 위 설명. 카메라를 못 열면 휴대폰 카메라 앱으로 찍는 길을 보여 준다.
  * 저장에 실패한 사진(또는 20초 넘게 저장이 안 끝나는 사진)은 버리지 않고 들고 있다가 「다시 저장」·「휴대폰에 내려받기」를 고르게 한다.
- * 그 전에는 「다 찍었어요」·안드로이드 「뒤로」·다른 앱으로 넘어가기 어느 것으로도 그냥 닫히지 않고, 버리려면 두 번 눌러야 한다
+ * 그 전에는 「다 찍었어요」·안드로이드 「뒤로」 어느 것으로도 그냥 닫히지 않고, 버리려면 두 번 눌러야 한다
  * (내려받기를 눌러도 다 받아졌는지 앱은 모르므로 같음).
+ * 화면이 꺼지거나 다른 앱에 다녀오면 카메라만 껐다가 돌아올 때 다시 켠다 — 찍던 층·핀·덮은 화면이 그대로(2026-12-31).
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -36,6 +37,7 @@ import {
 } from '../lib/camera';
 import { useOnHidden } from '../hooks';
 import { keepAwake } from '../lib/keepAwake';
+import { clearShooting, markShooting } from '../lib/lastFloor';
 import { newId, type PhotoTarget } from '../lib/db';
 import { phoneSavePlace, saveFilesToPhone } from '../lib/phoneSave';
 import { errorText, toast } from './ui';
@@ -45,6 +47,8 @@ export interface Shot {
   id: string;
   to: PhotoTarget;
   file: File;
+  /** 찍을 때 같이 만든 작은 그림(못 만들었으면 null) */
+  thumb: Blob | null;
 }
 
 interface Props {
@@ -79,6 +83,15 @@ let signScoreNow = 0;
 /** 불을 켠 채 카메라를 닫았다 다시 열면 이어서 켠다(지하·기계실에서 핀마다 다시 누르지 않게). 오래 지난 것은 잊는다 */
 let torchOnAt = 0;
 const TORCH_KEEP_MS = 20 * 60_000;
+/** 이보다 오래 자리를 비웠다 돌아오면 카메라를 다시 켜지 않고 닫는다(다음 날 열었는데 카메라가 켜지지 않게) */
+const AWAY_MAX_MS = 30 * 60_000;
+/** 켜 달라고 했는데 이만큼 답이 없으면 「다시 켜기」를 보인다(늦게라도 켜지면 그대로 쓴다) */
+const OPEN_WAIT_MS = 10_000;
+/** 1초마다 보아 이만큼 잇달아 새 장면이 없으면 멈춘 것으로 본다(검거나 멈춘 화면을 찍지 않게). 시각 차이로 재면 큰 사진을 뜨느라 잠깐 버벅인 것도 멈춘 것이 된다 */
+const FROZEN_TICKS = 3;
+/** 한꺼번에 뜨는 사진(큰 그림이 메모리에 있는 동안)과 저장을 기다리는 사진까지 — 이보다 밀리면 잠깐 쉬었다 받는다 */
+const MAX_GRABBING = 3;
+const MAX_WAITING = 10;
 /** 저장이 이만큼 넘게 안 끝나면 「저장 못 한 사진」처럼 내려받기를 보여 준다 */
 const SAVE_WAIT_MS = 20_000;
 
@@ -87,6 +100,23 @@ const spotKey = (to: PhotoTarget): string => `${to.sheetId}|${to.pinId ?? ''}`;
 export function LiveCamera(props: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  /** 카메라를 켤 때마다 하나씩 는다 — 늦게 켜진 옛 카메라를 가려 끄려고 */
+  const openNo = useRef(0);
+  /** 화면이 꺼지거나 다른 앱으로 간 시각(보고 있으면 0) */
+  const awayAt = useRef(0);
+  /** 켜는 중(「한 번 더」를 기다리는 동안도) */
+  const openingRef = useRef(false);
+  /** 돌아오면 되돌릴 확대 배율 */
+  const keepZoom = useRef<number | null>(null);
+  /** 새 장면이 온 수와, 잇달아 안 온 횟수(0 이하 = 아직 모름) */
+  const frames = useRef(0);
+  const noFrame = useRef(0);
+  /** 멈춘 화면이라 다시 켠 때 */
+  const thawAt = useRef(-Infinity);
+  /** 저장이 마지막으로 나아간 때 */
+  const progressAt = useRef(0);
+  /** 닫지 않았는데도 저장이 SAVE_WAIT_MS 넘게 멈춰 있음 */
+  const [slow, setSlow] = useState(false);
   /** 몸체 각도(센서 값이 아직 없으면 null = 화면 그대로 찍음) */
   const bodyRef = useRef<Quarter | null>(null);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
@@ -107,6 +137,8 @@ export function LiveCamera(props: Props) {
   propsRef.current = props;
   const [pending, setPending] = useState(0);
   const pendingRef = useRef(0);
+  /** 그림을 뜨는 중인 수(저장을 기다리는 수는 pendingRef 에 같이 든다) */
+  const grabbing = useRef(0);
   const [lastUrl, setLastUrl] = useState<string | null>(null);
   const [flash, setFlash] = useState(0);
   const [torch, setTorch] = useState<boolean | null>(null);
@@ -145,8 +177,8 @@ export function LiveCamera(props: Props) {
   };
 
   /** 연 카메라를 화면에 붙인다(처음·렌즈 바꿀 때). 이미 닫혔으면 끄고 false. */
-  const attach = async (stream: MediaStream): Promise<boolean> => {
-    if (!aliveRef.current || closedRef.current) {
+  const attach = async (stream: MediaStream, no: number): Promise<boolean> => {
+    if (!aliveRef.current || closedRef.current || no !== openNo.current) {
       stream.getTracks().forEach((t) => t.stop());
       return false;
     }
@@ -193,13 +225,53 @@ export function LiveCamera(props: Props) {
     if (!v) return false;
     v.srcObject = stream;
     await v.play().catch(() => undefined);
+    // 돌아온 직후에는 켜졌어도 장면이 안 오는 휴대폰이 있다(아이폰) — 잠깐 기다린다
+    for (let i = 0; i < 30 && track?.muted && streamRef.current === stream; i += 1) await new Promise((r) => setTimeout(r, 100));
+    // 켜지는 사이에 화면이 꺼졌거나 다른 카메라로 바뀌었다
+    if (streamRef.current !== stream) return false;
+    openingRef.current = false;
+    if (track?.muted || v.paused) {
+      frozen();
+      return false;
+    }
+    watchFrames(v, stream);
     // 화면 확대 범위는 영상 크기를 알고 나서(사진이 너무 작아지지 않게)
-    if (!hw && streamRef.current === stream) {
+    if (!hw) {
       rangeRef.current = digitalZoom(v.videoWidth, v.videoHeight);
       setRange(rangeRef.current);
     }
     setState('ready');
+    const z = keepZoom.current;
+    keepZoom.current = null;
+    if (z !== null) zoomToRef.current(z);
     return true;
+  };
+
+  /** 켜졌는데 장면이 안 온다 → 다시 켜는 단추(그 누름 안에서는 켜지는 휴대폰이 많다) */
+  const frozen = () => {
+    stop();
+    setState('error');
+    setMessage('카메라 화면이 멈췄어요.');
+  };
+  /** 새 장면이 오는지 센다(못 세는 브라우저면 0 그대로) */
+  const watchFrames = (v: HTMLVideoElement, stream: MediaStream) => {
+    frames.current = noFrame.current = 0;
+    if (!('requestVideoFrameCallback' in v)) return;
+    const on = () => {
+      if (streamRef.current !== stream) return;
+      frames.current += 1;
+      noFrame.current = 0;
+      v.requestVideoFrameCallback(on);
+    };
+    v.requestVideoFrameCallback(on);
+    const t = setInterval(() => {
+      if (streamRef.current !== stream) return clearInterval(t);
+      if (frames.current) noFrame.current += 1;
+    }, 1000);
+  };
+  const isFrozen = (v: HTMLVideoElement) => {
+    const t = streamRef.current?.getVideoTracks()[0];
+    return !t || t.readyState !== 'live' || v.paused || (frames.current ? noFrame.current >= FROZEN_TICKS : t.muted);
   };
 
   /** 카메라 자체 확대를 차례로(손가락을 움직이는 동안 마지막 값만) */
@@ -276,41 +348,59 @@ export function LiveCamera(props: Props) {
   const switchLens = async () => {
     if (state !== 'ready' || closing || closedRef.current || lenses.length < 2) return;
     const next = (lensIdx + 1) % lenses.length;
+    let no = ++openNo.current;
     setState('opening');
     stop();
     try {
-      await attach(await openCameraById(lenses[next].id));
-      setLensIdx(next);
+      if (await attach(await openCameraById(lenses[next].id), no)) setLensIdx(next);
     } catch {
-      // 그사이 닫았으면 카메라를 다시 켜지 않는다
-      if (!aliveRef.current || closedRef.current) return;
+      // 그사이 닫았거나 화면이 꺼졌으면 카메라를 다시 켜지 않는다
+      if (!aliveRef.current || closedRef.current || no !== openNo.current) return;
       toast('그 렌즈를 열지 못했어요. 처음 렌즈로 돌아가요.', true);
       // 못 여는 렌즈는 목록에서 뺀다(다음 렌즈로 넘어갈 수 있게)
       const rest = lenses.filter((_, i) => i !== next);
+      no = ++openNo.current;
       try {
         const s = await openBackCamera();
-        if (await attach(s)) {
+        if (await attach(s, no)) {
           const curId = (s.getVideoTracks()[0]?.getSettings?.() as { deviceId?: string } | undefined)?.deviceId;
           setLenses(rest.length > 1 ? rest : []);
           setLensIdx(Math.max(0, rest.findIndex((l) => l.id === curId)));
         }
       } catch (e) {
-        if (!aliveRef.current || closedRef.current) return;
+        if (!aliveRef.current || closedRef.current || no !== openNo.current) return;
         setState('error');
         setMessage(cameraErrorText(e));
       }
     }
   };
 
-  /** 카메라 켜기(처음, 꺼진 뒤 「카메라 다시 켜기」) */
-  const open = () => {
+  /** 카메라 켜기(처음, 꺼진 뒤 「카메라 다시 켜기」, 돌아왔을 때). again = 못 켜면 잠깐 뒤 한 번 더(방금까지 다른 앱이 카메라를 쓰고 있었으면 바로는 안 열린다) */
+  const open = (again = false) => {
+    const no = ++openNo.current;
+    openingRef.current = true;
     setState('opening');
-    openBackCamera()
+    // 답이 없으면 기다리기만 하지 않게(처음 허락 창을 읽는 동안에도 뜰 수 있지만, 허락하면 바로 켜진다)
+    setTimeout(() => {
+      if (no !== openNo.current || !openingRef.current || !aliveRef.current || closedRef.current) return;
+      setState('error');
+      setMessage('카메라를 여는 데 오래 걸려요.');
+    }, OPEN_WAIT_MS);
+    // 돌아온 것이면 쓰던 렌즈로
+    const lens = again && lenses.length > 1 ? lenses[lensIdx]?.id : undefined;
+    (lens ? openCameraById(lens).catch(openBackCamera) : openBackCamera())
       .then(async (stream) => {
-        if (await attach(stream)) void findLenses(stream);
+        if (await attach(stream, no)) void findLenses(stream);
       })
       .catch((e) => {
-        if (!aliveRef.current || closedRef.current) return;
+        if (!aliveRef.current || closedRef.current || no !== openNo.current) return;
+        if (again) {
+          setTimeout(() => {
+            if (aliveRef.current && !closedRef.current && no === openNo.current) open();
+          }, 800);
+          return;
+        }
+        openingRef.current = false;
         setState('error');
         setMessage(cameraErrorText(e));
       });
@@ -324,7 +414,7 @@ export function LiveCamera(props: Props) {
     wasCovered.current = covered;
     if (!back) return;
     const t = setTimeout(() => {
-      if (closedRef.current || !aliveRef.current) return;
+      if (closedRef.current || !aliveRef.current || awayAt.current || openingRef.current) return;
       const track = streamRef.current?.getVideoTracks()[0];
       if (!track || track.readyState === 'ended' || track.muted) {
         stop();
@@ -408,12 +498,39 @@ export function LiveCamera(props: Props) {
   const finishRef = useRef(finish);
   finishRef.current = finish;
 
-  // 다른 앱으로 넘어가면 카메라를 끄고 닫는다(찍은 사진은 저장을 마저 끝냄, 실패한 사진이 있으면 돌아왔을 때 고르게)
+  // 화면이 꺼지거나 다른 앱으로 넘어가면 카메라만 끄고 이 화면은 둔다(찍은 사진은 저장을 마저 끝냄).
+  // 예전에는 여기서 닫아 버려, 주머니에 넣었다 꺼낼 때마다 「사진 찍기」를 다시 눌러야 했다
   useOnHidden(() => {
-    void finishRef.current();
+    if (closedRef.current || awayAt.current) return;
+    awayAt.current = Date.now();
+    openNo.current += 1;
+    openingRef.current = false;
+    keepZoom.current = streamRef.current && zoomRef.current !== 1 ? zoomRef.current : keepZoom.current;
+    stop();
+    setState('opening');
   });
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    const onBack = () => {
+      const at = awayAt.current;
+      if (!at || document.visibilityState !== 'visible') return;
+      awayAt.current = 0;
+      // 자리를 비운 동안은 저장도 멈춰 있었을 수 있다 — 지금부터 다시 센다
+      progressAt.current = Date.now();
+      if (closedRef.current || !aliveRef.current) return;
+      if (Date.now() - at > AWAY_MAX_MS && !propsRef.current.cover) void finishRef.current();
+      else openRef.current(true);
+    };
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('pageshow', onBack);
+    return () => {
+      document.removeEventListener('visibilitychange', onBack);
+      window.removeEventListener('pageshow', onBack);
+    };
+  }, []);
 
-  // 찍는 동안 화면이 저절로 꺼지지 않게(꺼지면 카메라가 닫힌다)
+  // 찍는 동안 화면이 저절로 꺼지지 않게
   useEffect(() => keepAwake(), []);
 
   // 안드로이드 「뒤로」 = 「다 찍었어요」(저장 못 한 사진이 있으면 닫히지 않음). 주소가 같은 기록을 하나 넣어 두고 그것이 빠질 때 잡는다.
@@ -492,13 +609,28 @@ export function LiveCamera(props: Props) {
   }, [stuck, pending, failed]);
 
   const begin = () => {
+    if (!pendingRef.current) progressAt.current = Date.now();
     pendingRef.current += 1;
     setPending(pendingRef.current);
   };
   const end = () => {
     pendingRef.current -= 1;
+    progressAt.current = Date.now();
+    setSlow(false);
     setPending(pendingRef.current);
   };
+  // 저장이 멈춰 있으면 닫을 때까지 기다리지 않고 바로 알린다(모르고 계속 찍다가 앱이 꺼지면 다 사라진다)
+  useEffect(() => {
+    if (!pending) return;
+    const t = setInterval(() => {
+      if (!awayAt.current && Date.now() - progressAt.current > SAVE_WAIT_MS) setSlow(true);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [pending > 0]);
+
+  // 찍는 곳을 적어 둔다 — 휴대폰이 뒤에서 앱을 꺼 버린 뒤 다시 열 때 쓴다(FieldView)
+  useEffect(() => markShooting({ ...props.target, waiting: pending + failed }), [here, pending, failed]);
+  useEffect(() => clearShooting, []);
 
   /** 저장은 한 줄로 차례차례(원본 먼저 → 작은 그림). 실패하면 들고 있는다. */
   const enqueue = (shot: Shot) => {
@@ -531,8 +663,17 @@ export function LiveCamera(props: Props) {
   const shoot = () => {
     const v = videoRef.current;
     if (!v || state !== 'ready' || closing || closedRef.current || covered) return;
-    if (pendingRef.current >= 3) {
+    if (grabbing.current >= MAX_GRABBING || pendingRef.current >= MAX_WAITING) {
       toast('저장하는 중이에요. 잠깐만 기다렸다 눌러 주세요.');
+      return;
+    }
+    if (isFrozen(v)) {
+      const again = performance.now() - thawAt.current < 15_000;
+      thawAt.current = performance.now();
+      if (again) return frozen();
+      toast('카메라가 멈춰 있어 다시 켜요. 켜지면 다시 찍어 주세요.', true);
+      stop();
+      open(true);
       return;
     }
     const ccw = shotRotation(bodyRef.current, screenAngle());
@@ -550,15 +691,18 @@ export function LiveCamera(props: Props) {
     } catch {
       /* 진동 없는 기기 */
     }
+    grabbing.current += 1;
     grabFrame(v, ccw, crop)
-      .then((blob) => {
-        const url = URL.createObjectURL(blob);
+      .finally(() => (grabbing.current -= 1))
+      .then(({ blob, thumb }) => {
+        // 구석의 작은 칸에는 작은 그림(큰 사진을 통째로 열지 않게)
+        const url = URL.createObjectURL(thumb ?? blob);
         if (lastUrlRef.current) URL.revokeObjectURL(lastUrlRef.current);
         lastUrlRef.current = url;
         setLastUrl(url);
         setLast({ id, to });
         // 위 begin() 은 저장이 끝날 때(enqueue 의 end) 함께 닫힌다
-        enqueue({ id, to, file: new File([blob], cameraFileName(at, n), { type: 'image/jpeg', lastModified: at }) });
+        enqueue({ id, to, file: new File([blob], cameraFileName(at, n), { type: 'image/jpeg', lastModified: at }), thumb });
       })
       .catch((e) => {
         end();
@@ -632,7 +776,7 @@ export function LiveCamera(props: Props) {
   };
 
   // 저장 안 된 사진 수(닫으려고 기다리는 중이면 아직 저장 중인 것도)
-  const waiting = stuck ? pending : 0;
+  const waiting = stuck || slow ? pending : 0;
   const unsaved = failed + waiting;
   const failBox =
     unsaved > 0 ? (
@@ -644,7 +788,7 @@ export function LiveCamera(props: Props) {
         )}
         {waiting > 0 && (
           <p>
-            <b>사진 {waiting}장이 아직 저장 중이에요.</b> 오래 걸리면 휴대폰에 내려받아 두세요. 저장이 끝나면 저절로 닫혀요.
+            <b>사진 {waiting}장이 아직 저장 중이에요.</b> 오래 걸리면 휴대폰에 내려받아 두세요.{stuck ? ' 저장이 끝나면 저절로 닫혀요.' : ''}
           </p>
         )}
         <div class="cam-fail-btns">
@@ -742,7 +886,7 @@ export function LiveCamera(props: Props) {
         {state === 'error' && (
           <div class="cam-msg">
             <p>{message}</p>
-            <button class="btn btn-primary" type="button" onClick={open} disabled={closing}>
+            <button class="btn btn-primary" type="button" onClick={() => open()} disabled={closing}>
               카메라 다시 켜기
             </button>
             <button class="btn btn-secondary" type="button" onClick={props.onFallback} disabled={pending > 0 || failed > 0}>

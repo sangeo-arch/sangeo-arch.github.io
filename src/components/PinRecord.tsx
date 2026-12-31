@@ -283,7 +283,7 @@ export function PinRecord(props: Props) {
           label={`${sheet.name} · 핀 ${pin.number}번`}
           target={target}
           onShot={async (s) => {
-            await savePhotoFiles([s.file], s.to, [s.id]);
+            await savePhotoFiles([s.file], s.to, [s.id], [s.thumb]);
           }}
           onClose={(n) => {
             setLive(false);

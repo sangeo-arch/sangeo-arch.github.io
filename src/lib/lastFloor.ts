@@ -16,3 +16,40 @@ export function lastFloor<S extends { id: string }>(
   const pin = pinId ? pins.find((p) => p.id === pinId) : undefined;
   return (pin && sheets.find((s) => s.id === pin.sheetId)) ?? null;
 }
+
+/**
+ * 카메라로 찍고 있는 곳. 카메라 안에서 층을 바꿔도 주소에는 처음 층이 남아 있어, 휴대폰이 뒤에서 앱을 꺼 버린 뒤
+ * 다시 열면 엉뚱한 층이 열린다 → 찍는 동안 적어 두고, 카메라를 닫으면 지운다. 남아 있으면 닫지 못하고 꺼진 것.
+ */
+const SHOOTING = 'inspect-shooting';
+export interface Shooting {
+  sheetId: string;
+  /** 넣고 있던 핀(층 사진이면 null) */
+  pinId: string | null;
+  /** 그때 아직 저장되지 않은 사진 수 */
+  waiting: number;
+}
+export function markShooting(s: { sheetId: string; pinId?: string | null; waiting: number }): void {
+  try {
+    sessionStorage.setItem(SHOOTING, JSON.stringify({ sheetId: s.sheetId, pinId: s.pinId ?? null, waiting: s.waiting, at: Date.now() }));
+  } catch {
+    /* 저장 못 해도 찍기는 계속 */
+  }
+}
+export function clearShooting(): void {
+  try {
+    sessionStorage.removeItem(SHOOTING);
+  } catch {
+    /* 무시 */
+  }
+}
+/** 찍다가 꺼진 곳(한 번만 돌려주고 지운다). 그 점검의 층인지는 부르는 쪽이 본다 */
+export function takeShooting(now = Date.now()): Shooting | null {
+  try {
+    const m = JSON.parse(sessionStorage.getItem(SHOOTING) ?? 'null') as (Shooting & { at: number }) | null;
+    clearShooting();
+    return m?.sheetId && now - m.at < RESUME_MS ? { sheetId: m.sheetId, pinId: m.pinId ?? null, waiting: Number(m.waiting) || 0 } : null;
+  } catch {
+    return null;
+  }
+}

@@ -386,7 +386,8 @@ for (const [W, H, touch] of [
   await login(pg);
   await pg.getByTestId('dash-row').first().waitFor({ timeout: 15000 });
   await measure(pg, `${tag}-목록`);
-  await safe(`${tag} 집 등록하기`, async () => {
+  // 집 등록은 PC 에서만
+  if (!touch) await safe(`${tag} 집 등록하기`, async () => {
     await pg.getByRole('button', { name: '집 등록하기' }).click();
     await pg.getByLabel('건물 이름', { exact: true }).waitFor();
     await measure(pg, `${tag}-집등록`);

@@ -27,7 +27,7 @@ import { PhotoViewer } from './PhotoViewer';
 import { CAMERA_MARK, PinRecord } from './PinRecord';
 import { PlanViewer } from './PlanViewer';
 import { PriorDocViewer } from './PriorDocViewer';
-import { lastFloor } from '../lib/lastFloor';
+import { lastFloor, takeShooting } from '../lib/lastFloor';
 import { isLoggedIn } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
 import { BottomSheet, confirmDialog, errorText, toast, useBackToClose } from './ui';
@@ -101,6 +101,22 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
     let here = true;
     void refreshFloors(project.id, sheets.length ? 60_000 : 0).then((n) => here && n > 0 && toast(`사무실에서 넣은 층 ${n}개를 받았어요.`));
     return () => void (here = false);
+  }, [project.id]);
+  // 찍는 사이 휴대폰이 앱을 꺼 버렸으면 찍던 층으로, 핀에 넣던 중이면 그 핀의 기록 창(「사진 더 찍기」)까지.
+  // 카메라가 넣어 둔 「뒤로」 기록도 걷어 낸다
+  useEffect(() => {
+    const was = takeShooting();
+    const at = was && byId(was.sheetId);
+    const show = () => {
+      if (!was || !at) return;
+      if (at.id !== sheet?.id) go(`/p/${project.id}?sheet=${at.id}`, true);
+      const pin = was.pinId ? pins.find((p) => p.id === was.pinId && p.sheetId === at.id && !isUnplaced(p)) : undefined;
+      if (pin) setOpenPinId(pin.id);
+      if (was.waiting) toast(`앱이 꺼져서 마지막 사진 ${was.waiting}장이 저장되지 않았을 수 있어요. ${at.name} 사진을 확인해 주세요.`, true);
+    };
+    if (!(history.state as { liveCamera?: boolean } | null)?.liveCamera) return show();
+    window.addEventListener('popstate', show, { once: true });
+    history.back();
   }, [project.id]);
   const [mode, setMode] = useState<Mode>({ kind: 'view' });
   // 주소의 핀은 아래 효과가 주소에서 뺀 다음에 연다(먼저 열면 기록 창이 넣는 「뒤로」 기록 아래에 핀 주소가 남는다)

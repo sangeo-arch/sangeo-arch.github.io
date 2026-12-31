@@ -183,11 +183,14 @@ export function DashList(props: { query: string }) {
       </header>
       <div class="dash-title">
         <h1>점검 목록</h1>
-        <button class="btn btn-primary" type="button" onClick={() => setRegistering(true)}>
-          집 등록하기
-        </button>
+        {/* 집 등록은 PC 에서만(2026-12-31 사장님 「휴대폰에서는 집 등록 못함 대시보드에서만 하도록」) */}
+        {!touchOnly && (
+          <button class="btn btn-primary" type="button" onClick={() => setRegistering(true)}>
+            집 등록하기
+          </button>
+        )}
       </div>
-      <p class="lead">여기에 등록한 집이 휴대폰 첫 화면에 나와요.</p>
+      <p class="lead">{touchOnly ? '집 등록은 사무실 PC에서 해요.' : '여기에 등록한 집이 휴대폰 첫 화면에 나와요.'}</p>
       {registering && <RegisterSheet onClose={() => setRegistering(false)} />}
       {showTrash && (
         <div id="list-trash">
@@ -214,7 +217,7 @@ export function DashList(props: { query: string }) {
       )}
       {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
       {load.state === 'error' && <Retry message={load.message} onRetry={reload} />}
-      {load.state === 'ok' && rows.length === 0 && <p class="empty">{all.length === 0 ? '아직 등록한 집이 없어요. 「집 등록하기」로 시작하세요.' : f.q.trim() && !isFiltered({ ...f, q: '' }) ? '그 이름·주소의 건물이 없어요.' : '고른 조건에 맞는 점검이 없어요.'}</p>}
+      {load.state === 'ok' && rows.length === 0 && <p class="empty">{all.length === 0 ? `아직 등록한 집이 없어요.${touchOnly ? '' : ' 「집 등록하기」로 시작하세요.'}` : f.q.trim() && !isFiltered({ ...f, q: '' }) ? '그 이름·주소의 건물이 없어요.' : '고른 조건에 맞는 점검이 없어요.'}</p>}
       {rows.length > 0 && (
         <ul class="list" style="margin-top:8px">
           {rows.map((p) => (
@@ -429,12 +432,14 @@ export function DashProject(props: { pid: string }) {
           {tab === 'order' && <OrderTab pid={pid} view={view} urls={urls} />}
           {tab === 'info' && (
             <div style="margin-top:16px">
-              <section class="dash-setup-link">
-                <button class="btn btn-secondary" type="button" onClick={() => go(setupPath(pid))}>
-                  집 이름·도면 고치기
-                </button>
-                <p class="small muted">도면을 더 넣거나 층 이름을 고쳐요. 휴대폰에서 이 집을 다시 열면 저절로 들어가요.</p>
-              </section>
+              {!isTouchOnly() && (
+                <section class="dash-setup-link">
+                  <button class="btn btn-secondary" type="button" onClick={() => go(setupPath(pid))}>
+                    집 이름·도면 고치기
+                  </button>
+                  <p class="small muted">도면을 더 넣거나 층 이름을 고쳐요. 휴대폰에서 이 집을 다시 열면 저절로 들어가요.</p>
+                </section>
+              )}
               {view.docs !== undefined && (
                 <section class="dash-setup-link">
                   <DocUploadButton
@@ -485,8 +490,10 @@ export function DashSetup(props: { pid: string }) {
       return null;
     }
   }, [pid]);
+  // 주소를 바로 열거나 PC 에서 보낸 주소를 눌러도 휴대폰에서는 고치지 못한다
+  const touchOnly = useMemo(isTouchOnly, []);
   useEffect(() => {
-    if (loggedIn) void reload();
+    if (loggedIn && !touchOnly) void reload();
   }, [loggedIn, reload]);
   if (!SYNC || !loggedIn) return <Gate back={setupPath(pid)} />;
   return (
@@ -499,7 +506,11 @@ export function DashSetup(props: { pid: string }) {
           <SwitchButton to="field" onClick={() => go('/')} />
         </TopNav>
       </div>
-      {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
+      {touchOnly ? (
+        <p class="empty">집 등록과 도면 넣기는 사무실 PC에서 해요.</p>
+      ) : (
+        load.state === 'loading' && <p class="empty">불러오는 중…</p>
+      )}
       {load.state === 'error' && <Retry message={load.message} onRetry={() => void reload()} />}
       {load.state === 'ok' && (load.data.project ? <SetupPage pid={pid} view={load.data} reload={reload} /> : <p class="empty">서버에 없는 점검이에요.</p>)}
     </div>
@@ -840,6 +851,8 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap }) {
 
   const download = async (code: string, entries: OrderEntry[]) => {
     const ready = entries.map((x, i) => ({ x, name: seumteoFileName(code, x.caption, i + 1, x.ext) })).filter((r) => r.x.uploaded);
+    // 사진은 한 장씩 따로 받아진다 — 브라우저가 묻는 것은 두 장째부터라, 그때만 알린다
+    if (ready.length > 1) toast('「여러 파일 다운로드」를 물으면 「허용」을 눌러 주세요.');
     const res = await runBusy('사진 받는 중', async (progress) => {
       const u = await fetchUrls(
         pid,
@@ -866,8 +879,7 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap }) {
   return (
     <>
       <p class="lead" style="margin-top:12px">
-        세움터 항목 순서예요. 설명을 복사해 세움터에 붙이고, 사진은 항목마다 받으세요. 사무실에서 올린 자료는 현장 사진 뒤에 와요.
-        사진은 한 장씩 따로 받아져요 — 브라우저가 「여러 파일 다운로드」를 물으면 「허용」을 눌러 주세요.
+        설명은 복사해 세움터에 붙이고, 사진은 항목마다 받으세요.
       </p>
       {groups.map((g) => (
         <section key={g.item.code} data-testid="order-item">

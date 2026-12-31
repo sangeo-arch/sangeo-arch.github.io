@@ -242,7 +242,7 @@ export function lensName(label: string): string {
  * 미리 보기의 지금 장면을 그림으로(반시계 ccw 만큼 돌려서). JPEG 92%.
  * crop: 화면 확대일 때 가운데에서 잘라 낼 비율(digitalCrop) — 잘라 낸 그대로 저장(늘리지 않음).
  */
-export function grabFrame(video: HTMLVideoElement, ccw: Quarter, crop: { fx: number; fy: number } = { fx: 1, fy: 1 }): Promise<Blob> {
+export function grabFrame(video: HTMLVideoElement, ccw: Quarter, crop: { fx: number; fy: number } = { fx: 1, fy: 1 }): Promise<{ blob: Blob; thumb: Blob | null }> {
   const vw0 = video.videoWidth;
   const vh0 = video.videoHeight;
   if (!vw0 || !vh0) return Promise.reject(new Error('카메라 화면이 아직 준비되지 않았어요.'));
@@ -268,7 +268,8 @@ export function grabFrame(video: HTMLVideoElement, ccw: Quarter, crop: { fx: num
     ctx.rotate(Math.PI);
   }
   ctx.drawImage(video, sx, sy, w0, h0, 0, 0, w0, h0);
-  return new Promise((resolve, reject) => {
+  const thumb = smallCopy(canvas);
+  const photo = new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
       (b) => {
         // 큰 그림 메모리를 바로 돌려준다
@@ -281,6 +282,27 @@ export function grabFrame(video: HTMLVideoElement, ccw: Quarter, crop: { fx: num
       0.92,
     );
   });
+  return Promise.all([photo, thumb]).then(([blob, t]) => ({ blob, thumb: t }));
+}
+
+/**
+ * 찍은 그 자리에서 작은 그림도 같이 만든다(images.ts makeThumb 와 같은 크기). 저장한 큰 사진을 다시 열어 줄이면
+ * 느린 휴대폰에서 1초 가까이 걸려, 빨리 찍을 때 다음 사진이 밀렸다(2026-12-31). 못 만들면 null — 저장할 때 예전처럼 만든다.
+ */
+function smallCopy(from: HTMLCanvasElement): Promise<Blob | null> {
+  try {
+    const scale = Math.min(1, 480 / Math.max(from.width, from.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(from.width * scale));
+    c.height = Math.max(1, Math.round(from.height * scale));
+    const g = c.getContext('2d');
+    if (!g) return Promise.resolve(null);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(from, 0, 0, c.width, c.height);
+    return new Promise((resolve) => c.toBlob((b) => ((c.width = c.height = 0), resolve(b)), 'image/jpeg', 0.8));
+  } catch {
+    return Promise.resolve(null);
+  }
 }
 
 /** 저장할 파일 이름: IMG_20261209_143005_3.jpg */

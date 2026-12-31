@@ -1,6 +1,6 @@
 // 현장 앱 ⇄ 사무실 화면 바꾸기 + 사무실 화면을 휴대폰에서(2026-12-10 사장님) 확인 — 실제 Edge, 가짜 서버:
 //   ① PC(1366px)·휴대폰(375×812, 손가락) 두 화면 모두 머리 오른쪽 위 바꾸기 단추로 처음 화면 ⇄ #/d, #/d/{점검} → 현장 앱
-//   ② 휴대폰: 들어가지 않은 #/d 에서도 「현장 앱 ›」, 로그아웃 단추 없음 / PC: 「로그아웃(이 PC만)」 있음
+//   ② 휴대폰: 들어가지 않은 #/d 에서도 「현장 앱 ›」, 로그아웃·집 등록 단추 없음 / PC: 「로그아웃(이 PC만)」·「집 등록하기」 있음
 //   ③ 375px 에서 옆으로 넘치지 않음: 처음 화면·목록·목록 휴지통·점검 화면(건물 정보·사진·항목 붙이기 아래 줄·항목 고르기 칸·
 //      세움터 순서·점검 휴지통)·건물 정보 고치기 칸, 진행 상태·거르기 단추를 눌러 쓸 수 있음, 머리 단추 높이 48px 이상, 13px 미만 글자 없음
 // 사용: npm run fake-server · (vite --port 5186 --mode fake --strictPort) 를 켠 뒤
@@ -254,6 +254,9 @@ async function run(label, ctxOpts, phone) {
   const hasLogout = (await pg.getByRole('button', { name: '로그아웃(이 PC만)' }).count()) > 0;
   check(phone ? `[${label}] 휴대폰엔 로그아웃 단추 없음` : `[${label}] PC엔 「로그아웃(이 PC만)」이 바꾸기 단추 옆에`, phone ? !hasLogout : hasLogout && h.items.join('|') === '휴지통|로그아웃(이 PC만)|현장 앱 ›', h?.items.join('|'));
   check(`[${label}] 목록 아래 「처음 화면으로」 줄은 없앰`, (await pg.getByRole('button', { name: '처음 화면으로' }).count()) === 0);
+  // 집 등록은 PC 에서만(2026-12-31 사장님)
+  const reg = await pg.getByRole('button', { name: '집 등록하기' }).count();
+  check(phone ? `[${label}] 휴대폰엔 「집 등록하기」가 없고 PC에서 하라고 적힘` : `[${label}] PC엔 「집 등록하기」`, phone ? reg === 0 && (await pg.getByText('집 등록은 사무실 PC에서 해요.').isVisible()) : reg === 1);
   check(`[${label}] 목록에 점검 5건`, (await pg.getByTestId('dash-row').count()) === 5);
   await measure('list');
 
@@ -340,6 +343,15 @@ async function run(label, ctxOpts, phone) {
   check(`[${label}] 점검 화면 「현장 앱 ›」 → 처음 화면`, (await hashIs(pg, /^#\/?$/)) && (await seen(pg.getByRole('heading', { name: '현장 점검 기록' }))));
   await pg.getByTestId('mode-switch').click();
   check(`[${label}] 다시 「사무실 화면 ›」 → 점검 목록`, (await hashIs(pg, /^#\/d(\?|$)/)) && (await seen(pg.getByTestId('dash-row'), 15000)));
+  // 도면 넣기 주소를 바로 열어도 휴대폰에서는 고치는 칸이 없다
+  await pg.goto(`${APP}#/d/${PID}/setup`);
+  if (phone) {
+    check(`[${label}] 도면 넣기 주소를 바로 열어도 PC에서 하라고만`, (await seen(pg.getByText('집 등록과 도면 넣기는 사무실 PC에서 해요.'))) && (await pg.getByRole('button', { name: '도면 파일 고르기' }).count()) === 0);
+    await pg.goto(`${APP}#/d/${PID}`);
+    await pg.getByRole('tab', { name: '건물 정보·서류' }).click();
+    await pg.waitForTimeout(500);
+    check(`[${label}] 건물 정보에도 「집 이름·도면 고치기」 없음`, (await pg.getByRole('button', { name: '집 이름·도면 고치기' }).count()) === 0);
+  } else check(`[${label}] PC는 도면 넣기 화면이 열림`, await seen(pg.getByRole('button', { name: '도면 파일 고르기' }), 8000));
 
   const bad = Object.entries(ov).filter(([, v]) => v > 0);
   check(`[${label}] 옆으로 넘치지 않음(${Object.keys(ov).join('·')})`, bad.length === 0, JSON.stringify(ov));
@@ -350,6 +362,20 @@ async function run(label, ctxOpts, phone) {
 await run('PC 1366px', { viewport: { width: 1366, height: 860 } }, false);
 await run('휴대폰 375px', { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, true);
 await run('좁은 휴대폰 320px', { viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, true);
+
+// 마우스가 있는 것처럼 답하는 갤럭시(hover: hover)에서도 집 등록은 없어야 한다
+{
+  const ctx = await browser.newContext({ viewport: { width: 412, height: 860 }, userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S928N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' });
+  const pg = await ctx.newPage();
+  await pg.goto(`${APP}#/d`);
+  await pg.getByRole('button', { name: '들어가기' }).first().click();
+  await login(pg);
+  await pg.goto(`${APP}#/d`);
+  await pg.getByTestId('dash-row').first().waitFor({ timeout: 15000 });
+  const hover = await pg.evaluate(() => matchMedia('(hover: hover)').matches);
+  check('마우스가 있다고 답하는 휴대폰에도 「집 등록하기」·로그아웃 없음', hover && (await pg.getByRole('button', { name: /집 등록하기|로그아웃/ }).count()) === 0);
+  await ctx.close();
+}
 
 check('화면 오류 없음', errors.length === 0, errors.slice(0, 3).join(' / '));
 await browser.close();
