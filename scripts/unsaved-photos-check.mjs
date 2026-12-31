@@ -1,5 +1,5 @@
 // 「저장 못 한 사진」 창(2026-12-18 재검토) 확인: 진짜 Edge 로
-//   ① 핀 기록 창 「앨범에서 고르기」 2장 → 저장 공간이 찼다고 흉내(사진 저장소 put 실패) → 창이 뜨고 사진은 버리지 않음
+//   ① 핀 기록 창 「앨범에서 사진 넣기」 2장 → 저장 공간이 찼다고 흉내(사진 저장소 put 실패) → 창이 뜨고 사진은 버리지 않음
 //   ② 기록 창을 닫아도(다른 화면으로 가도) 창은 그대로
 //   ③ 「휴대폰에 내려받기」 → 2장이 원본 그대로 내려받아짐, 안내 글
 //   ④ 「다시 저장」(아직 실패) → 창 그대로 / 공간이 다시 생기면 「다시 저장」 → 2장 저장, 창 닫힘, 같은 번호라 두 벌 아님
@@ -87,9 +87,9 @@ const pick = async (button) => {
 
 // ① 핀 기록 창에서 앨범 2장 — 저장 실패
 await page.goto(`${url}#/p/${ids.pid}?sheet=${ids.sid}&pin=${ids.pin}`);
-await btn('앨범에서 고르기').waitFor();
+await btn('앨범에서 사진 넣기').waitFor();
 await page.evaluate(() => (window.__full = true));
-await pick(btn('앨범에서 고르기'));
+await pick(btn('앨범에서 사진 넣기'));
 await dialog.waitFor();
 await page.waitForTimeout(400); // 나타나는 0.18초 동안은 흐리게 보인다
 await pic('1-failed');

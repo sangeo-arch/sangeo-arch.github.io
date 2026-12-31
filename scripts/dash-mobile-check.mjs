@@ -188,7 +188,7 @@ const hashIs = (pg, re) => pg.waitForFunction((src) => new RegExp(src).test(loca
 );
 async function login(pg) {
   await pg.getByLabel('아이디').fill(USER);
-  await pg.getByLabel('비밀번호').fill(PASS);
+  await pg.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await pg.getByRole('button', { name: '들어가기' }).last().click();
 }
 
@@ -324,10 +324,10 @@ async function run(label, ctxOpts, phone) {
   let picked = '3.1.2 옥상의조경';
   if (already) {
     const free = itemBtn(/^3\.1\./).filter({ hasNotText: '붙음' }).first();
-    picked = (await free.textContent()).trim();
+    picked = (await free.textContent()).replace(/\d+장에 붙음$/, '').trim();
     await free.click();
   }
-  check(`[${label}] 항목 붙이기 됨`, await seen(pg.getByText(`사진 2장에 「${picked}」을 붙였어요.`)), picked);
+  check(`[${label}] 항목 붙이기 됨`, await seen(pg.getByText(new RegExp(`사진 2장에 「${picked}」[을를] 붙였어요`))), picked);
   // 크게 보기
   await pg.locator('.dash-photo').first().getByRole('button', { name: '크게 보기' }).click();
   await pg.locator('.viewer .vimg img').waitFor({ timeout: 10000 });
@@ -338,7 +338,7 @@ async function run(label, ctxOpts, phone) {
   await pg.getByRole('tab', { name: '건물 정보·서류' }).click();
   await pg.getByRole('heading', { name: '건물 정보' }).waitFor({ timeout: 15000 });
   await measure('project-info');
-  await pg.locator('.dash-building').getByRole('button', { name: '고치기' }).click();
+  await pg.locator('.dash-building').getByRole('button', { name: '건물 정보 고치기' }).click();
   await pg.getByRole('dialog').getByLabel('도로명주소').waitFor();
   const formOv = await pg.getByRole('dialog').evaluate((e) => e.scrollWidth - e.clientWidth);
   check(`[${label}] 건물 정보 고치기 칸이 옆으로 넘치지 않음`, formOv <= 0 && (await overflow(pg)) <= 0, `${formOv}`);

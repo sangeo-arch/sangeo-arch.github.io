@@ -130,7 +130,7 @@ export function ImportPanel(props: { pid: string; view: ProjectView; onChanged()
       <div class="dash-item-head">
         <h2>휴대폰 사진 넣기</h2>
         <button class="btn btn-secondary" type="button" onClick={close}>
-          ‹ 층별로 보기
+          ‹ 도면으로
         </button>
       </div>
       <input
@@ -287,7 +287,7 @@ function Result(props: { result: ImportResult; onRetry(): void; onMore(): void; 
           </button>
         ) : (
           <button class="btn btn-primary" type="button" onClick={props.onClose}>
-            층별로 보기
+            도면에서 보기
           </button>
         )}
         <button class="btn btn-secondary" type="button" onClick={props.onMore}>

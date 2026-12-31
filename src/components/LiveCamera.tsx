@@ -803,7 +803,7 @@ export function LiveCamera(props: Props) {
         </div>
         {downloaded && (
           <p class="small">
-            휴대폰({phoneSavePlace()})에 {unsaved}장이 다 있는지 확인해 주세요. 나중에 「앨범에서 고르기」로 이 기록에 넣을 수 있어요.
+            휴대폰({phoneSavePlace()})에 {unsaved}장이 다 있는지 확인해 주세요. 나중에 「앨범에서 사진 넣기」로 이 기록에 넣을 수 있어요.
           </p>
         )}
         {stuck &&
@@ -860,7 +860,7 @@ export function LiveCamera(props: Props) {
           </button>
         ) : (
           <button class="btn btn-primary" type="button" onClick={() => void finish()} disabled={closing}>
-            {closing ? '저장 중…' : '다 찍었어요'}
+            {closing ? '저장 중…' : pending || failed || Object.values(saved).some(Boolean) ? '다 찍었어요' : '닫기'}
           </button>
         )}
       </div>
@@ -945,7 +945,7 @@ export function LiveCamera(props: Props) {
         </button>
         <span class="cam-side">
           <button class="cam-link cam-app" type="button" onClick={openPhoneCamera} disabled={pending > 0 || failed > 0 || closing || state === 'opening'}>
-            휴대폰 카메라 앱으로
+            휴대폰 카메라{'\u00a0'}앱
           </button>
         </span>
       </div>

@@ -109,7 +109,7 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await page.goto(`${APP}#/d`);
 await page.getByRole('button', { name: '들어가기' }).first().click();
 await page.getByLabel('아이디').fill(USER);
-await page.getByLabel('비밀번호').fill(PASS);
+await page.getByLabel('비밀번호', { exact: true }).fill(PASS);
 await page.getByRole('button', { name: '들어가기' }).last().click();
 await page.getByTestId('dash-row').first().waitFor({ timeout: 15000 });
 
@@ -143,7 +143,7 @@ const stageBtn = (label) => page.getByTestId('stage-filter').getByRole('button',
 const optionText = (testid, value) => page.getByTestId(testid).locator(`option[value="${value}"]`).textContent();
 
 // ① 처음: 전체
-check(`처음엔 전체 ${N}건`, (await rows().count()) === N && (await countText()).startsWith(`${N}건`), await countText());
+check(`처음엔 전체 ${N}건`, (await rows().count()) === N && (await page.getByTestId('stage-filter').textContent()).replace(/\s/g, '').startsWith(`전체${N}건`), await page.getByTestId('stage-filter').textContent());
 for (const k of STAGE_KEYS) {
   const want = count((s) => s.stage === k);
   const txt = await stageBtn(STAGE_LABEL[k]).textContent();

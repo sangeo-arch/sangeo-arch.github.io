@@ -55,9 +55,9 @@ const watch = (p, who) => p.on('pageerror', (e) => errors.push(`${who}: ${e}`));
 const login = async (p, back = '/') => {
   await p.goto(`${APP}#/login?back=${encodeURIComponent(back)}`);
   await p.getByLabel('아이디').fill(USER);
-  await p.getByLabel('비밀번호').fill(PASS);
+  await p.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await p.getByRole('button', { name: '들어가기' }).click();
-  await p.getByLabel('비밀번호').waitFor({ state: 'detached' });
+  await p.getByLabel('비밀번호', { exact: true }).waitFor({ state: 'detached' });
 };
 const phone = async (who) => {
   const c = await browser.newContext({ viewport: { width: 375, height: 740 }, permissions: ['camera'], hasTouch: true });
@@ -199,7 +199,7 @@ await until(async () => ((await viewOf(pid)).photos.length === 7 ? true : null))
 await btn(b, '메뉴').click();
 await b.locator('.sheet-panel').waitFor();
 const menuFolded = (await b.locator('.sheet-panel .row-btn').count()) === 2 && (await b.getByRole('button', { name: /PC로 보내기/ }).count()) === 0;
-await btn(b, '그 밖의 기능 보기').click();
+await btn(b, '그 밖의 기능 ▾').click();
 check('로그인한 휴대폰 메뉴: 두 가지만 보이고 「PC로 보내기」는 펴야 나옴', menuFolded && (await b.getByRole('button', { name: /PC로 보내기/ }).count()) === 1);
 await btn(b, '닫기').click();
 await b.locator('.sheet-panel').waitFor({ state: 'detached' });

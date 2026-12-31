@@ -107,6 +107,10 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
   // 오늘 찍던 집이 맨 위(「이어 찍기」)
   const houses = useMemo(() => resumeFirst(joinHouses(rows ?? [], syncOn ? server.list : []), (h) => !!h.local?.summary.lastFloor), [rows, server.list, syncOn]);
   const shown = searchHouses(houses, q);
+  const today = todayIso();
+  /** 아직 도면을 안 받은 집이 보이면, 안내는 목록 바로 위 한 줄로 모은다 */
+  const toGet = syncOn && shown.some((h) => !h.local);
+  const lead = syncOn ? `${toGet ? '' : '점검할 집을 누르세요. '}${rows?.some((r) => r.sync && !r.sync.allUp && hasRecord(r.summary)) ? '찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : ''}` : SYNC ? `「들어가기」를 누르면 점검할 집이 나와요. 들어가면 찍은 사진이 사무실로 저절로 올라가요.` : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.';
   const waiting = rows === null || (syncOn && server.state === 'wait');
   // 늦게 온 서버 답이 위에 줄을 끼워 넣는 순간 누르면 다른 집이 열려 사진이 엉뚱한 건물로 간다 → 줄이 바뀐 직후의 누름은 받지 않는다
   const order = waiting ? '' : houses.map((h) => h.id).join();
@@ -170,8 +174,8 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         )}
       </header>
       {props.updateReady && <UpdateBar onUpdate={props.onUpdate} />}
-      <h1>현장 점검 기록</h1>
-      <p class="lead">{syncOn ? `점검할 집을 누르세요.${rows?.some((r) => r.sync && !r.sync.allUp && hasRecord(r.summary)) ? ' 찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : ''}` : SYNC ? `층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 「들어가기」를 하면 찍은 사진이 사무실로 저절로 올라가요.` : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.'}</p>
+      <h1 style={lead ? undefined : 'margin-bottom:16px'}>현장 점검 기록</h1>
+      {lead && <p class="lead">{lead}</p>}
       {inApp ? (
         <p class="notice" style="margin-bottom:16px">
           지금은 {inApp} 안의 브라우저예요. 여기서 남긴 기록은 크롬·사파리에서 보이지 않고 지워질 수 있어요. 오른쪽 위(또는 아래) 메뉴에서 「다른 브라우저로 열기」를 눌러 주세요.
@@ -206,7 +210,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
       )}
       {waiting ? (
         <p class="empty">집 목록 불러오는 중…</p>
-      ) : shown.length === 0 ? (
+      ) : shown.length === 0 && !houses.length && !syncOn && SYNC ? null : shown.length === 0 ? (
         <p class="empty">
           {houses.length
             ? syncOn && server.state !== 'ok'
@@ -216,13 +220,11 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
               ? server.state === 'ok'
                 ? '아직 등록한 집이 없어요. 집은 사무실 PC에서 등록해요.'
                 : '이 휴대폰에 받아 둔 집이 없어요. 인터넷이 되는 곳에서 「다시 불러오기」를 눌러 주세요. 급하면 휴대폰 카메라로 먼저 찍어 두세요. 나중에 사무실 화면의 「휴대폰 사진 넣기」로 넣을 수 있어요.'
-              : SYNC
-                ? '「들어가기」를 누르면 점검할 집이 나와요.'
-                : '아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.'}
+              : '아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.'}
         </p>
       ) : (
         <>
-        {syncOn && shown.some((h) => !h.local) && <p class="home-first">「받기」는 처음 한 번 도면을 받아요. 인터넷이 되는 곳에서 미리 눌러 두세요.</p>}
+        {toGet && <p class="home-first">점검할 집을 누르세요. 처음에는 인터넷이 되는 곳에서 눌러 도면을 받아 두세요.</p>}
         <ul class="list">
           {shown.map(({ id, name, date, address, local }) => {
             const { project, summary, sync } = local ?? {};
@@ -233,7 +235,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                 <button class="row-btn" type="button" onClick={() => open(id, !!local)}>
                   <span class="main">
                     <span class="name">{name}</span>
-                    <span class="sub num">{[!summary?.lastFloor && formatDate(date), keepNumber(shortAddress(address))].filter(Boolean).join(' · ') || formatDate(date)}</span>
+                    <span class="sub num">{[!summary?.lastFloor && (date === today ? '오늘' : formatDate(date)), keepNumber(shortAddress(address))].filter(Boolean).join(' · ') || formatDate(date)}</span>
                     {has && (
                       <span class="sub num">
                         핀 {summary!.pins}{summary!.panos ? ` · 360 자리 ${summary!.panos}` : ''} · 사진 {summary!.photos}장
@@ -262,7 +264,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                       <span class="sub">PC로 보낼 파일 만든 때 {formatDateTime(project.lastExportedAt)}</span>
                     ) : null}
                   </span>
-                  <span class="go">
+                  <span class={`go${local ? '' : ' get'}`}>
                     {!local ? '받기' : summary?.lastFloor ? '이어 찍기' : '열기'} ›{summary?.lastFloor && <span class="go-floor">{summary.lastFloor}부터</span>}
                   </span>
                 </button>

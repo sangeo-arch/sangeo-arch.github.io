@@ -64,6 +64,13 @@ export async function attachTags(pid: string, want: TagOp[], text: string, onCha
   return true;
 }
 
+/** 받침에 맞춰 「을」·「를」(숫자는 읽는 소리대로: 2·4·5·9 는 받침이 없다) */
+export function eul(word: string): string {
+  if (/\d$/.test(word.trim())) return /[2459]$/.test(word.trim()) ? '를' : '을';
+  const c = word.trim().charCodeAt(word.trim().length - 1) - 0xac00;
+  return c >= 0 && c <= 11171 && c % 28 === 0 ? '를' : '을';
+}
+
 /** 「지하2층으로」·「외부로」 */
 export function toPlace(name: string): string {
   const c = name.trim().charCodeAt(name.trim().length - 1) - 0xac00;
@@ -86,7 +93,10 @@ export function useLeaveGuard(on: boolean) {
 export interface BigItem {
   kind: 'photo' | 'page';
   id: string;
+  /** 받을 파일 이름 */
   name: string;
+  /** 화면에 보일 이름(「지하1층 · 핀 1 · 화장실 바닥」). 없으면 파일 이름 */
+  title?: string;
 }
 
 /** 크게 보기(원본) — 여기서 이 사진 하나 받기. 현장 사진(photo)·올린 자료의 쪽(page). list = 화면에 보이는 차례(닫지 않고 넘겨 본다) */
@@ -153,7 +163,7 @@ export function BigPhoto(props: { pid: string; at: BigItem; list?: readonly BigI
   return (
     <div class="viewer" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
       <div class="vbar">
-        <span class="name">{at.name}</span>
+        <span class="name">{at.title ?? at.name}</span>
         <button type="button" disabled={!blob} onClick={() => blob && saveBlob(blob, at.name)}>
           이 사진 받기
         </button>
@@ -174,7 +184,7 @@ export function BigPhoto(props: { pid: string; at: BigItem; list?: readonly BigI
             이전 사진
           </button>
           <span class="vpos num">
-            {i + 1} / {list.length}
+            {list.length}장 중 {i + 1}번째
           </span>
           <button type="button" disabled={i === list.length - 1} onClick={() => step(1)}>
             다음 사진

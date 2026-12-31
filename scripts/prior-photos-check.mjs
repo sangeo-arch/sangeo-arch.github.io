@@ -132,7 +132,7 @@ function netInit() {
 async function login(p) {
   await p.getByRole('button', { name: '들어가기' }).first().click();
   await p.getByLabel('아이디').fill(USER);
-  await p.getByLabel('비밀번호').fill(PASS);
+  await p.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await p.getByRole('button', { name: '들어가기' }).last().click();
 }
 
@@ -284,6 +284,20 @@ await viewer.waitFor();
 await phone.getByTestId('prior-viewer-record').click();
 check('「이 지적 기록하기」 → 보기 창 닫히고 기록할 자리 고르기', (await viewer.count()) === 0 && (await seen(phone.getByTestId('prior-pending').filter({ hasText: '배수배관 정기 관리' }), 3000)));
 await phone.screenshot({ path: resolve(out, '4-phone-pending.png') });
+
+console.log('②-2 지난번 지적이 있는 집에서도 핀 놓을 때 도면이 그대로');
+await phone.evaluate((h) => (location.hash = h), '#/');
+await phone.locator('h1', { hasText: '현장 점검 기록' }).waitFor();
+await phone.evaluate((h) => (location.hash = h), `#/p/${PID}`);
+await phone.getByTestId('prior-strip').waitFor();
+await phone.locator('.plan img.sheet').waitFor();
+await phone.waitForTimeout(500);
+const planTop = () => phone.evaluate(() => JSON.stringify(document.querySelector('.plan img.sheet').getBoundingClientRect()));
+const planWas = await planTop();
+await phone.getByRole('button', { name: '핀 놓고 사진 찍기' }).click();
+await phone.waitForTimeout(400);
+check('핀 놓을 자리를 물을 때 도면이 움직이지 않음', (await planTop()) === planWas && (await seen(phone.getByText('핀을 놓을 곳을 도면에서 누르세요').first())), `${planWas} → ${await planTop()}`);
+await phone.getByRole('button', { name: '그만두기' }).click();
 
 console.log('③ 인터넷이 끊겨도 보임');
 await phoneCtx.setOffline(true);

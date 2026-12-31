@@ -453,7 +453,7 @@ describe('점검 합치기', () => {
     const loose = officeFloors(v1)
       .find((f) => f.sheet.name === '8층')!
       .groups.filter((g) => !g.placed);
-    expect(loose.map((g) => g.title).sort()).toEqual(['층 사진', '핀 자리 모름 · 누수'].sort());
+    expect(loose.map((g) => g.title).sort()).toEqual(['층 사진', '층 사진 · 누수'].sort());
     expect(loose.find((g) => g.pin.memo)!.pin.memo).toBe('천장 얼룩');
     expect(isClean(leftBehind(from, v1))).toBe(true);
     expect(planMerge(from, v1, choose(v1, false), Date.now())).toMatchObject({ photos: [], pins: [], hides: [], moves: { photos: [], audios: [] } });

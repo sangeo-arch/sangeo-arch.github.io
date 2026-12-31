@@ -30,6 +30,8 @@ export function PanoSpotPicker(props: {
   note?: string;
   /** 먼저 골라 둘 자리 */
   near: string | null;
+  /** 이번에 다른 사진이 들어갈 자리 — 이미 사진이 있는 자리처럼 색을 채운다 */
+  taken?: ReadonlySet<string>;
   extra?: { label: string; run(): void };
   onPick(pinId: string): void;
   onClose(): void;
@@ -40,6 +42,7 @@ export function PanoSpotPicker(props: {
   const [floorId, setFloorId] = useState(spots.find((s) => s.pin.id === props.near)?.pin.sheetId ?? floors[0]?.id);
   const floor = floors.find((f) => f.id === floorId) ?? floors[0];
   const spot = spots.find((s) => s.pin.id === picked);
+  const has = (s: PanoSpot) => !!props.taken?.has(s.pin.id) || s.photos.some((p) => p.uploaded);
   const plan = floor && props.planFloors.has(floor.id) ? plans.plans.get(floor.id) : undefined;
   useBackToClose(true, props.onClose);
   useEffect(() => {
@@ -77,7 +80,8 @@ export function PanoSpotPicker(props: {
             width={plan.width}
             height={plan.height}
             resetKey={floor.id}
-            pins={floor.spots.map((s) => ({ id: s.pin.id, number: s.pin.number, label: s.label, x: s.pin.x, y: s.pin.y, hasPhoto: true, kind: 'pano' as const }))}
+            hint={floor.spots.some(has) ? '색이 찬 네모는 사진이 정해진 자리예요' : undefined}
+            pins={floor.spots.map((s) => ({ id: s.pin.id, number: s.pin.number, label: s.label, x: s.pin.x, y: s.pin.y, hasPhoto: has(s), kind: 'pano' as const }))}
             selectedId={picked}
             onPinTap={setPicked}
           />

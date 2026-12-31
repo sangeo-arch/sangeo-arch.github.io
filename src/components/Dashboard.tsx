@@ -7,7 +7,7 @@ import { go } from '../hooks';
 import { copyTable } from '../lib/browser';
 import { isPhoneFloorPin } from '../lib/floorPin';
 import { extFromMime, formatDate } from '../lib/naming';
-import { officeFloors, orderEntries, photoPlaces, type OrderEntry, type PinGroup } from '../lib/officePhotos';
+import { officeFloors, orderEntries, photoPlaces, photoTitles, type OrderEntry, type PinGroup } from '../lib/officePhotos';
 import { recordText } from '../lib/record';
 import { groupBySeumteo, seumteoFileName } from '../lib/seumteo';
 import { docPageName } from '../lib/docs';
@@ -35,7 +35,7 @@ import { DocUploadButton, DocsSection } from './DashDocs';
 import { SuggestTags } from './SuggestTags';
 import { TagPicker } from './TagPicker';
 import { FloorTab, Thumb } from './DashFloor';
-import { AudioPlay, BigPhoto, FloorNav, afterTrash, keepFirst, keepSeen, type BigItem } from './DashParts';
+import { AudioPlay, BigPhoto, FloorNav, afterTrash, eul, keepFirst, keepSeen, type BigItem } from './DashParts';
 import { PriorPanel } from './DashPrior';
 import { RegisterSheet, SetupPage, setupPath } from './DashRegister';
 import { CheckPanel } from './DashCheck';
@@ -207,8 +207,12 @@ export function DashList(props: { query: string; updateReady: boolean; onUpdate(
       {load.state === 'ok' && all.length > 0 && <ListFilters all={all} f={f} more={more} onChange={setFilter} />}
       {load.state === 'ok' && all.length > 0 && (
         <p class="dash-count" data-testid="dash-count" aria-live="polite">
-          <strong class="num">{rows.length}건</strong>
-          {filtered && <span class="num"> · 전체 {all.length}건</span>}
+          {filtered && (
+            <>
+              <strong class="num">{rows.length}건</strong>
+              <span class="num"> · 전체 {all.length}건</span>
+            </>
+          )}
           {!more && (
             <button class="link" type="button" aria-expanded={false} onClick={() => setMoreOpen(true)}>
               연도·지역·용도로 찾기
@@ -230,12 +234,14 @@ export function DashList(props: { query: string; updateReady: boolean; onUpdate(
             <li key={p.id} data-testid="dash-row">
               <button class="row-btn" type="button" onClick={() => go(`/d/${encodeURIComponent(p.id)}`)}>
                 <span class="main">
-                  <span class="name">{p.name || '(이름 없음)'}</span>
-                  <span class="sub num">
-                    {formatDate(p.date)} · {photoCountText(p)} ·{' '}
-                    <span class="keep" data-testid="row-stage">
+                  <span class="dash-row-top">
+                    <span class="name">{p.name || '(이름 없음)'}</span>
+                    <span class={`dash-row-stage ${stageOf(p.stage)}`} data-testid="row-stage">
                       {stageLabel(stageOf(p.stage))}
                     </span>
+                  </span>
+                  <span class="sub num">
+                    {formatDate(p.date)} · {photoCountText(p)}
                   </span>
                   {(p.address || p.use) && <span class="sub">{[keepNumber(shortAddress(p.address ?? '')), p.use].filter(Boolean).join(' · ')}</span>}
                 </span>
@@ -389,6 +395,7 @@ export function DashProject(props: { pid: string }) {
   const view = load.state === 'ok' ? load.data : null;
   /** 점검 목록과 같은 수로 — 목록은 서버가 세어 360 원본도 들어 있다 */
   const n360 = view?.panos?.photos.length ?? 0;
+  const untagged = view?.photos.filter((p) => p.tags.length === 0).length ?? 0;
   const sum = { photos: (view?.counts.photos ?? 0) + n360, photosUp: (view?.counts.photosUp ?? 0) + (view?.panos?.photos ?? []).filter((p) => p.uploaded).length };
   return (
     <div class="page wide dash">
@@ -409,9 +416,17 @@ export function DashProject(props: { pid: string }) {
             <div>
               <h1>{view.project.name || '(이름 없음)'}</h1>
               <p class="dash-sub num">
-                {formatDate(view.project.date)} · {photoCountText(sum)}
+                {formatDate(view.project.date)}
+                {' · '}
+                {photoCountText(sum)}
                 {sum.photos > 0 && sum.photosUp >= sum.photos && ' 모두 올라옴'}
-                {n360 > 0 && ` (360 사진 ${n360}장 포함)`}
+                {n360 > 0 && ` (360\u00a0사진 ${n360}장\u00a0포함)`}
+                {untagged > 0 && (
+                  <span class="dash-wide-only">
+                    {' · '}
+                    <span data-testid="head-left">항목 없는 사진 {untagged}장</span>
+                  </span>
+                )}
               </p>
             </div>
             <StagePicker
@@ -537,6 +552,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
   const docs = view.docs ?? [];
   const floors = useMemo(() => officeFloors(view), [view]);
   const names = useMemo(() => photoPlaces(view, floors), [view, floors]);
+  const titles = useMemo(() => photoTitles(floors), [floors]);
   const priorCodes = useMemo(() => new Set((view.prior?.items ?? []).flatMap(priorItemCodes)), [view.prior]);
   // 방금 올린 쪽은 골라 둔 채로 연다 → 아래 「항목 붙이기」 한 번으로 붙임
   const [selected, setSelected] = useState<Set<string>>(() => new Set(props.fresh?.pages));
@@ -568,7 +584,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
     });
 
   const removeTag = async (id: string, tag: string) => {
-    const ok = await confirmDialog({ title: `이 사진에서 「${tag}」을 뺄까요?`, message: '사진은 그대로 있어요. 항목만 빠져요.', confirmLabel: '이 항목 빼기' });
+    const ok = await confirmDialog({ title: `이 사진에서 「${tag}」${eul(tag)} 뺄까요?`, message: '사진은 그대로 있어요. 항목만 빠져요.', confirmLabel: '이 항목 빼기' });
     if (!ok) return;
     const done = await runBusy('항목 빼는 중', async () => {
       await patchTags(pid, { remove: [{ photoId: id, tag }] });
@@ -626,7 +642,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
   const viewDoc = viewing?.kind === 'page' ? docs.find((d) => d.pages.some((p) => p.id === viewing.id)) : undefined;
   const strip: BigItem[] = viewDoc
     ? viewDoc.pages.map((p, n) => ({ kind: 'page' as const, id: p.id, name: docPageName(viewDoc.title, n + 1, extFromMime(p.mime, '')), up: p.uploaded })).filter((x) => x.up)
-    : sections.flatMap((x) => x.groups.flatMap((g) => shownOf(g).filter((p) => p.uploaded).map((p) => ({ kind: 'photo' as const, id: p.id, name: names.get(p.id)?.name ?? '' }))));
+    : sections.flatMap((x) => x.groups.flatMap((g) => shownOf(g).filter((p) => p.uploaded).map((p) => ({ kind: 'photo' as const, id: p.id, name: names.get(p.id)?.name ?? '', title: titles.get(p.id) }))));
   /** 이 층을 다 붙였으면 다음에 갈 층 */
   const nowAt = navFloors.findIndex((f) => f.sheet.id === only);
   const nextLeft = only && leftOn(navFloors[nowAt]) === 0 ? [...navFloors.slice(nowAt + 1), ...navFloors.slice(0, nowAt)].find((f) => leftOn(f) > 0) : undefined;
@@ -634,12 +650,12 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
 
   return (
     <>
-      <p class="lead dash-tag-lead">{selected.size ? '이제 아래 「항목 붙이기」를 누르세요.' : '사진을 고르면 아래에 「항목 붙이기」가 나와요.'}</p>
+      <p class="lead dash-tag-lead">{selected.size ? '이제 아래 「항목\u00a0붙이기」를 누르세요.' : '사진을 누르면 아래에 「항목\u00a0붙이기」가 나와요.'}</p>
       <div class="dash-tools dash-tag-tools">
         <label class="dash-filter">
           <input type="checkbox" checked={onlyUntagged} onChange={(e) => setOnlyUntagged(e.currentTarget.checked)} />
           <span>
-            {only ? '이 층에서 항목 없는 사진만' : '항목 없는 사진만'} <span class="cap num">{floors.filter((f) => !only || f.sheet.id === only).reduce((n, f) => n + leftOn(f), 0)}장</span>
+            {only ? '이 층에서 항목 없는 사진만' : '항목 없는 사진만'} 보기 <span class="cap num">({floors.filter((f) => !only || f.sheet.id === only).reduce((n, f) => n + leftOn(f), 0)}장)</span>
           </span>
         </label>
         {docsShown && (
@@ -717,10 +733,11 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
                           {sel && <span class="dash-check">고름</span>}
                         </button>
                         <div class="link-row">
-                          <button class="link" type="button" disabled={!p.uploaded} onClick={() => setViewing({ kind: 'photo', id: p.id, name: names.get(p.id)?.name ?? '' })}>
+                          <button class="link" type="button" disabled={!p.uploaded} onClick={() => setViewing({ kind: 'photo', id: p.id, name: names.get(p.id)?.name ?? '', title: titles.get(p.id) })}>
                             크게 보기
                           </button>
                         </div>
+                        {p.tags.length === 0 && <p class="dash-no-tag">항목 없음</p>}
                         {p.tags.length > 0 && (
                           <div class="dash-tags">
                             {p.tags.map((t) => (
@@ -743,7 +760,8 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
                       if (await trashPin(pid, rawPin, g.photos)) props.onChanged();
                     }}
                   >
-                    {g.title.split(' · ')[0]} 통째로 지우기{g.photos.length > 0 && ` (사진 ${g.photos.length}장 포함)`}
+                    {g.placed ? g.title.split(' · ')[0] : '이 기록'}
+                    {g.photos.length > 0 ? ` · 사진 ${g.photos.length}장 모두 지우기` : ' 지우기'}
                   </button>
                 )}
               </div>
@@ -782,8 +800,9 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
             <button class="link" type="button" onClick={() => setSelected(new Set())}>
               모두 취소
             </button>
+            {/* 지우기는 큰 단추에서 떨어진 글자 단추로. 휴대폰의 오른쪽 끝은 늘 「모두 취소」(2026-12-31 채점) */}
             {pickedPhotos.length > 0 && (
-              <button class="btn btn-danger" type="button" data-testid="trash-selected" onClick={trashPicked}>
+              <button class="link danger" type="button" data-testid="trash-selected" onClick={trashPicked}>
                 사진 {pickedPhotos.length}장 지우기
               </button>
             )}
@@ -853,6 +872,8 @@ function saveOrderDone(pid: string, keys: ReadonlySet<string>): void {
 function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap; onTag(): void }) {
   const { pid, view, urls } = props;
   const groups = useMemo(() => groupBySeumteo(orderEntries(view)), [view]);
+  /** 어디서 찍은 사진인지(「1층 · 핀 1」) — 설명에는 층이 안 들어가 같은 이름의 자리를 가릴 수 없다. 복사하는 글에는 넣지 않는다 */
+  const fromOf = useMemo(() => new Map(officeFloors(view).flatMap((f) => f.groups.flatMap((g) => g.photos.map((p) => [p.id, `${f.sheet.name} · ${g.title.split(' · ')[0]}`] as const)))), [view]);
   /** 이미 복사한 설명·받은 항목 — 세움터를 오가다 돌아와도 어디까지 했는지 보이게 이 PC에 적어 둔다 */
   const [done, setDone] = useState<ReadonlySet<string>>(() => loadOrderDone(pid));
   const mark = (key: string) =>
@@ -914,14 +935,14 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap; onTag()
         설명은 복사해 세움터에 붙이고, 사진은 항목마다 받으세요.
       </p>
       {left > 0 && (
-        <p class="dash-left" data-testid="order-left">
-          <span>
-            항목 없는 사진 <strong class="num">{left}장</strong>은 여기에 없어요.
-          </span>
-          <button class="link" type="button" onClick={props.onTag}>
+        <div class="dash-group dash-left" data-testid="order-left">
+          <p>
+            사진 {view.photos.length}장 가운데 <strong class="num">{left}장</strong>은 항목이 없어 여기에 빠져 있어요.
+          </p>
+          <button class="btn btn-primary" type="button" onClick={props.onTag}>
             항목 붙이러 가기
           </button>
-        </p>
+        </div>
       )}
       {groups.map((g) => (
         <section key={g.item.code} data-testid="order-item">
@@ -945,6 +966,7 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap; onTag()
                 <li key={x.id} data-testid={x.kind === 'page' ? 'order-page' : 'order-photo'}>
                   {src ? <img src={src} alt="" loading="lazy" /> : <span class="noimg cap">{x.uploaded ? '' : '아직 안 올라옴'}</span>}
                   <div style="min-width:0">
+                    {fromOf.has(x.id) && !x.caption.startsWith(fromOf.get(x.id)!.replace(' · ', ' ')) && <p class="dash-from">{fromOf.get(x.id)}</p>}
                     <p class="dash-caption">{x.caption}</p>
                     <p class="dash-file">{seumteoFileName(g.item.code, x.caption, i + 1, x.ext)}</p>
                   </div>

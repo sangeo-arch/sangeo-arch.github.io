@@ -7,7 +7,8 @@ import { go } from '../hooks';
 import { listPath } from '../lib/classify';
 import { isPhoneFloorPin } from '../lib/floorPin';
 import { formatDate, formatDateTime } from '../lib/naming';
-import { isPano, panoName } from '../lib/panoPin';
+import { cutFrom } from '../lib/panoImport';
+import { isCut, isPano, panoName } from '../lib/panoPin';
 import { isUnplaced } from '../lib/officePhotos';
 import { locationLabel } from '../lib/record';
 import { officeClient, sendHides } from '../lib/officeUpload';
@@ -186,7 +187,7 @@ export function ProjectTrash(props: { pid: string; view: ProjectView; sheetName:
               return (
                 <li key={p.id} class="dash-trash-row" data-testid="trash-photos">
                   <span>
-                    사진{list.length > 1 ? ` ${list.length}장` : ''} · {pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${recordName(pin)}` : ''}{more > 0 && ` 외 ${more}곳`}
+                    {list.length === 1 && isCut(p) ? `${cutFrom(p.origName)}에서 자른 사진` : `${pin && isPano(pin) ? '360 사진' : '사진'}${list.length > 1 ? ` ${list.length}장` : ''} · ${pin ? `${props.sheetName.get(pin.sheetId) ?? ''} ${recordName(pin)}` : ''}${more > 0 ? ` 외 ${more}곳` : ''}`}
                     <span class="cap"> · {formatDateTime(p.hiddenAt)} 지움</span>
                   </span>
                   <button class="btn btn-secondary btn-sm" type="button" onClick={() => restore('photo', ...list.map((x) => x.id))}>

@@ -71,7 +71,7 @@ const heard = async (pg, where) => {
 const login = async (pg) => {
   await pg.getByRole('button', { name: '들어가기' }).first().click();
   await pg.getByLabel('아이디').fill(USER);
-  await pg.getByLabel('비밀번호').fill(PASS);
+  await pg.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await pg.getByRole('button', { name: '들어가기' }).last().click();
 };
 const moving = (pg) => pg.evaluate(() => document.getAnimations().map((a) => a.animationName ?? a.id ?? ''));

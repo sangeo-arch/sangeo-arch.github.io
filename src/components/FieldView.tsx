@@ -500,6 +500,8 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
   const hint =
     mode.kind === 'place' ? (pendingPrior ? '지난번 지적이 있는 곳을 도면에서 누르세요' : '핀을 놓을 곳을 도면에서 누르세요') : mode.kind === 'move' ? '핀을 옮길 곳을 도면에서 누르세요' : photos.length + pins.length === 0 ? '두 손가락으로 키우고 줄일 수 있어요' : undefined;
 
+  const sayAbove = (mode.kind === 'place' || mode.kind === 'move') && !pendingPrior && !!prior?.items.length;
+
   // 카메라 화면과 층 화면이 바뀌어도 이 두 칸은 그대로 있어야 한다(휴대폰 카메라 앱에서 돌아온 사진을 받는 칸)
   const inputs = (
     <>
@@ -582,10 +584,12 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         </button>
       )}
       </div>
-      {prior && prior.items.length > 0 && !pendingPrior && (
+      {/* 핀 놓을 자리를 고르는 동안에는 이 칸에 안내를 적는다 — 칸을 없애면 누르려던 도면이 위로 움직인다 */}
+      {sayAbove && <p class="prior-strip say">{hint}</p>}
+      {prior && prior.items.length > 0 && !pendingPrior && !sayAbove && (
         <button class="prior-strip" type="button" data-testid="prior-strip" onClick={() => setMode({ kind: 'prior' })}>
           <span>
-            지난번 지적 <strong class="num">{prior.items.length}개</strong>
+            <span class="tall-only">건물 전체 </span>지난번 지적 <strong class="num">{prior.items.length}개</strong>
             {priorDone ? <span class="num"> 중 {priorDone}개 기록함</span> : ' 보기'}
           </span>
           <span class="go">›</span>
@@ -638,7 +642,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           onPlace={(x, y) => (mode.kind === 'move' ? movePin(mode.pinId, x, y) : placePin(x, y))}
           onPinTap={(id) => setOpenPinId(id)}
           focus={focus}
-          hint={hint}
+          hint={sayAbove ? undefined : hint}
           asking={mode.kind === 'place' || mode.kind === 'move'}
         />
       </div>
@@ -656,13 +660,15 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
               {strip.slice(0, STRIP_MAX).map(({ photo, pin }) => (
                 <button key={photo.id} type="button" class="thumb" onClick={() => setShowPhoto(photo.id)} aria-label={isUnplaced(pin) ? '사진 크게 보기' : `${word} ${pin.number} 사진 크게 보기`}>
                   <img src={blobUrl(`thumb:${photo.id}`, photo.thumb)} alt="" loading="lazy" />
-                  {!isUnplaced(pin) && <span class="n num">{pin.number}</span>}
+                  {!isUnplaced(pin) && <span class="n num pin-n">{pin.number}</span>}
                 </button>
               ))}
             </div>
           )}
         </div>
       )}
+      {/* 눕혔을 때는 안내가 도면 위쪽 방을 덮지 않게 오른쪽 빈자리에 */}
+      {!noPlan && hint && !sayAbove && <p class={`say-side${mode.kind === 'place' || mode.kind === 'move' ? ' ask' : ''}`}>{hint}</p>}
       <div class={`field-bottom${mode.kind === 'place' || mode.kind === 'move' || pendingPrior ? '' : ' stack'}`}>
         {noPlan && pendingPrior ? (
           <>
@@ -772,7 +778,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         <BottomSheet
           title={
             <>
-              {sheet.name} · {word} {openPin.number} <span class={`cap head-state${pinSaving === 'failed' ? ' failed' : ''}`}>{recBusy ? '녹음 중' : pinSaving === 'saved' ? '✓ 저장됨' : pinSaving === 'saving' ? '저장하는 중…' : '저장 못 함'}</span>
+              {sheet.name} · {word} {openPin.number} <span class={`cap head-state${pinSaving === 'failed' ? ' failed' : ''}`}>{recBusy ? '녹음 중' : pinSaving === 'saved' ? '✓ 저절로 저장됨' : pinSaving === 'saving' ? '저장하는 중…' : '저장 못 함'}</span>
             </>
           }
           onClose={closePin}
@@ -853,11 +859,11 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
               <p class="cap" style="margin:16px 0 0">
                 사진을 누르면 크게 보여요.
               </p>
-              <div class="thumbs" data-testid="floor-photos-all">
+              <div class="thumbs fill" data-testid="floor-photos-all">
                 {strip.map(({ photo, pin }) => (
                   <button key={photo.id} type="button" class="thumb" onClick={() => setShowPhoto(photo.id)} aria-label={isUnplaced(pin) ? '사진 크게 보기' : `${word} ${pin.number} 사진 크게 보기`}>
                     <img src={blobUrl(`thumb:${photo.id}`, photo.thumb)} alt="" loading="lazy" />
-                    {!isUnplaced(pin) && <span class="n num">{pin.number}</span>}
+                    {!isUnplaced(pin) && <span class="n num pin-n">{pin.number}</span>}
                   </button>
                 ))}
               </div>
@@ -866,13 +872,14 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           <button class="btn btn-secondary btn-block" style="margin-top:20px" type="button" onClick={() => openPicker({ sheetId: sheet.id }, false)}>
             앨범에서 사진 넣기
           </button>
+          {strip.length + sheetPins.length > 0 && <p class="field-note">사진은 크게 본 화면에서, {word}은 「열기」를 눌러 맨 아래에서 지워요. {word}을 지워도 사진은 남아요.</p>}
         </BottomSheet>
       )}
 
       {mode.kind === 'prior' && prior && (
         <BottomSheet title={`지난번 지적 ${prior.items.length}개`} onClose={() => setMode({ kind: 'view' })}>
           <p class="field-note" style="margin-top:0">
-            누르면 그 지적을 기록할 곳을 골라요. 사무실에서 고른 세움터 항목이 기록 사진에 저절로 붙어요.
+            다시 확인할 지적을 누르고 {noPlan ? '사진을 찍으세요.' : '도면에서 그 자리를 누르세요.'}
             {prior.items.some((it) => docsFor(it).length > 0) && ' 「지난 점검 사진 보기」로 지난 보고서의 사진·위치를 볼 수 있어요.'}
           </p>
           <ul class="list">
@@ -979,10 +986,9 @@ function FieldMenu(props: { pid: string; pulled: boolean; onLeaveCheck(): void; 
       </ul>
       {!more && (
         <button class="link" type="button" onClick={() => setMore(true)}>
-          그 밖의 기능 보기
+          그 밖의 기능 ▾
         </button>
       )}
-      <p class="field-note">사진 한 장은 사진을 눌러 「사진 지우기」, 핀은 핀을 눌러 맨 아래 「핀 지우기」로 지워요. 핀을 지워도 사진은 남아요.</p>
     </BottomSheet>
   );
 }

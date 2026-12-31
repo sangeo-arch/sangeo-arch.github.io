@@ -268,7 +268,7 @@ const errors = [];
   await pg.goto(`${APP}#/d`);
   await pg.getByRole('button', { name: '들어가기' }).first().click();
   await pg.getByLabel('아이디').fill(USER);
-  await pg.getByLabel('비밀번호').fill(PASS);
+  await pg.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await pg.getByRole('button', { name: '들어가기' }).last().click();
   await pg.getByTestId('dash-row').first().click();
   await pg.getByRole('tab', { name: '건물 정보·서류' }).click();

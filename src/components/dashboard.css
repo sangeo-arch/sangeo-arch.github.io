@@ -181,6 +181,8 @@
 .bottombar.dash-bar .inner > .btn-primary { flex: 0 1 auto; }
 .bottombar.dash-bar .hint { flex: 0 1 auto; }
 .bottombar.dash-bar .link { min-height: 48px; margin: 0 auto 0 8px; }
+/* 눕힌 휴대폰: 「항목 붙이기」만 다음 줄로 떨어져 알림이 윗줄을 덮지 않게 한 줄에 */
+@media (min-width: 601px) and (max-width: 800px) { .bottombar.dash-bar .inner > .btn { padding: 0 12px; } }
 .dash-bar-space { height: 24px; }
 .dash-photo .thumb { scroll-margin: 16px 0 112px; }
 .dash-next-floor { margin: 24px 0 8px; }
@@ -305,8 +307,6 @@
 .pano-etc .link { min-height: 48px; }
 @media (max-width: 600px) {
   .pano-stage { aspect-ratio: 1 / 1; }
-  /* 자르는 칸 모서리를 가리지 않게 칸 아래에 옆으로 */
-  .pano-stage .zoom-ctl { flex-direction: row; bottom: 4px; }
   .pano-do .btn { width: 100%; }
   /* 까닭 글이 좁은 칸에서 여러 줄로 접히지 않게 「자리 고르기」는 글 아래로 */
   .pano-row { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 4px 12px; align-items: center; }
@@ -374,7 +374,7 @@
   /* 파일 이름이 「…」로 잘리지 않게 두 줄까지 */
   .dash .viewer .vbar .name { white-space: normal; word-break: break-all; line-height: 1.3; }
 }
-.viewer .vpos { align-self: center; min-width: 72px; text-align: center; color: #f8f7f2; font-size: 16px; }
+
 .viewer .vnav button:disabled { opacity: 0.45; cursor: default; }
 @media (max-width: 600px) {
   .dash-tools .btn { width: auto; flex: 1 1 auto; }
@@ -397,7 +397,12 @@
   .dash-floor-tab > .dash-bar-space { order: 2; }
   .dash-office { grid-template-columns: minmax(0, 1fr); }
   .dash-floor-plan > .dash-item-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .dash-head h1 { margin-top: 4px; }
+  /* 이름, 날짜와 사진 수 한 줄, 진행 상태 한 줄. 칸 이름을 숨기거나 세 줄로 쌓으면 무엇을 고르는 칸인지 모른다(2026-12-31 채점) */
+  .dash-head { display: block; margin-bottom: 8px; }
+  .dash-head h1 { margin: 4px 0; }
+  .dash-head .dash-sub { margin: 0; }
+  .dash-head .dash-stage { margin: 8px 0 0; }
+  .dash-head .dash-stage .select { flex: 0 1 auto; min-width: 150px; }
   /* 항목 47개가 한 줄에 하나씩이면 여덟 화면을 밀어야 했다 → 두 줄 두 칸 */
   .dash-groups .dash-items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* 번호는 윗줄, 이름은 아랫줄로 모두 같게 */
@@ -429,4 +434,77 @@
 @media (max-width: 400px) {
   .dash-seg button { padding: 0 8px; }
   .dash .dash-thumbs, .dash-floor-photos .dash-thumbs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ── 채점하고 다시 다듬기(2026-12-31 밤, 열 번) ── */
+/* 지금 할 일 한 줄 + 단추 */
+.dash-left.dash-group { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; margin: 16px 0 0; padding: 12px 16px; }
+.dash-left p { flex: 1 1 260px; margin: 0; font-size: 17px; word-break: keep-all; }
+.dash-from { margin: 0; font-size: 16px; color: var(--ink-2); }
+.dash-no-tag { margin: 0; font-size: 16px; font-weight: 600; color: var(--danger); }
+.dash-row-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.dash-row-stage { flex: none; font-size: 16px; font-weight: 600; color: var(--ink); }
+.dash-row-stage.delivered { font-weight: 400; color: var(--ink-2); }
+.dash-item .some { grid-area: 1 / 2; justify-self: end; font-size: 16px; color: var(--ink-2); }
+.dash-suggest .chip[aria-pressed="false"]::before { content: '+ '; }
+.link.danger { color: var(--danger); }
+.bottombar.dash-bar .link.danger { margin: 0 auto 0 16px; }
+.dash-hot-label { display: inline-flex; align-items: center; min-height: 44px; margin: 0; }
+.plan-under p { text-wrap: balance; }
+@media (min-width: 1000px) {
+  /* 할 일 칸이 도면을 밀어내지 않게 받기 단추와 같은 줄에 */
+  .dash-floor-tab:has(> .dash-left) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 24px; align-items: center; }
+  .dash-floor-tab:has(> .dash-left) > * { grid-column: 1 / -1; min-width: 0; }
+  .dash-floor-tab:has(> .dash-left) > .dash-tools { grid-column: 1; }
+  .dash-floor-tab > .dash-left { grid-column: 2; margin: 16px 0 0; padding: 0; border: 0; background: none; flex-wrap: nowrap; justify-content: flex-end; }
+  .dash-floor-tab > .dash-left p { flex: 0 1 auto; }
+  .dash [data-testid="dash-row"] .main { grid-template-columns: minmax(0, 1.2fr) 112px minmax(0, 1fr) minmax(0, 1.3fr); }
+  .dash-row-top { display: contents; }
+}
+/* 360 */
+.pano-cols { border-top: 1px solid var(--line); }
+.pano-cols > .pano-part { border-top: 0; }
+.pano-picked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; min-height: 48px; }
+.pano-picked p { margin: 0; font-size: 17px; font-weight: 600; }
+.pano-picked .link { min-height: 48px; }
+.pano-ask { margin: 12px 0 0; font-size: 17px; font-weight: 600; color: var(--danger); }
+.pano-ask.found { margin-top: 24px; color: var(--ink); }
+.pano-row .thumb, .pano-strip .thumb { border: 1px solid var(--line); }
+.pano-row .go { text-decoration: underline; text-underline-offset: 3px; }
+.pano-row .go.need { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--brand); border-radius: var(--r-btn); background: var(--surface); text-decoration: none; }
+.pano-gather .pano-fix { background: var(--danger-bg); }
+.pano-phone { margin: 0; padding: 16px 0 0; border-top: 1px solid var(--line); }
+.pano-where h3, .pano-where .pano-chips { margin: 0 0 12px; }
+.pano-where .pano-chips .chip::before { content: none; }
+.pano-where { min-width: 0; padding: 20px 0; }
+.pano-do .zoom-ctl { position: static; flex: none; }
+.pano-fresh { align-self: flex-start; margin-top: 8px; font-size: 16px; font-weight: 600; color: var(--brand); }
+.pano-fresh + strong { margin-top: 0; }
+.dash-thumbs > :only-child .n { display: none; }
+@media (min-width: 1000px) {
+  .pano-gather.two { max-width: none; }
+  .pano-gather.two .pano-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+  .pano-gather.two .pano-where { position: sticky; top: 16px; }
+  .dash .pano-picker .topbar, .pano-picker .cover-lead, .pano-picker .tabs { padding-left: max(20px, calc(50vw - 580px)); padding-right: max(20px, calc(50vw - 580px)); }
+}
+@media (max-width: 699px) {
+  .pano-row .go.need { justify-self: start; }
+  /* 목록 줄: 진행 상태는 줄 오른쪽 끝, 「열기」는 그 아래 */
+  .dash [data-testid="dash-row"] .row-btn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+  .dash [data-testid="dash-row"] .main { display: contents; }
+  .dash [data-testid="dash-row"] .dash-row-top { grid-column: 1 / -1; }
+  .dash [data-testid="dash-row"] .sub { grid-column: 1; }
+  .dash [data-testid="dash-row"] .go { grid-column: 2; grid-row: 2 / span 2; align-self: center; }
+  /* 핀을 누르면 나오는 칸은 바로 아래 사진 묶음과 같은 말이라 항목 제안이 있을 때만 */
+  .dash-pin-card:not(:has(.dash-suggest)) { display: none; }
+  .dash-floor-tab > .dash-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .dash-floor-tab > .dash-tools .btn { width: 100%; padding: 0 4px; }
+  .dash-left .btn { width: 100%; }
+}
+@media (max-width: 600px) {
+  .bottombar.dash-bar .link.danger { margin: 0 0 0 auto; }
+  .bottombar.dash-bar.one-row .hint { flex: 0 1 auto; }
+  .bottombar.dash-bar.one-row .link:not(.danger) { order: 1; margin: 0 0 0 auto; }
+  .bottombar.dash-bar.one-row .btn-primary { order: 2; }
+  .bottombar.dash-bar.one-row .inner > .btn-primary { flex: 1 1 100%; }
 }

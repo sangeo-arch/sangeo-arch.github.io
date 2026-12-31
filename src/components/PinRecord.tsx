@@ -261,7 +261,7 @@ export function PinRecord(props: Props) {
       {props.photos.length > 0 ? (
         <>
         <p class="cap" style="margin:0">찍은 사진 <strong class="num">{props.photos.length}장</strong></p>
-        <div class="thumbs">
+        <div class="thumbs fill">
           {/* 사진과 같은 크기의 첫 칸으로(2026-12-31 평가) — 한 줄을 통째로 쓰면 메모가 화면 아래로 밀린다 */}
           <button class="thumb thumb-add" type="button" onClick={startCamera}>
             사진 더 찍기
@@ -269,7 +269,6 @@ export function PinRecord(props: Props) {
           {props.photos.map((p, i) => (
             <button key={p.id} type="button" class="thumb" onClick={() => setViewer(i)} aria-label={`사진 ${i + 1} 크게 보기`}>
               <img src={blobUrl(`thumb:${p.id}`, p.thumb)} alt={`사진 ${i + 1}`} loading="lazy" />
-              <span class="n num">{i + 1}</span>
             </button>
           ))}
         </div>
@@ -284,7 +283,7 @@ export function PinRecord(props: Props) {
       )}
       <div class="link-row">
         <button class="link" type="button" onClick={() => openPicker(albumRef.current, false)}>
-          앨범에서 고르기
+          앨범에서 사진 넣기
         </button>
         {canLiveCamera() && (
           <button class="link" type="button" onClick={() => openPicker(camRef.current, true)}>

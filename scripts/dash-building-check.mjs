@@ -87,7 +87,7 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await page.goto(`${APP}#/d`);
 await page.getByRole('button', { name: '들어가기' }).first().click();
 await page.getByLabel('아이디').fill(USER);
-await page.getByLabel('비밀번호').fill(PASS);
+await page.getByLabel('비밀번호', { exact: true }).fill(PASS);
 await page.getByRole('button', { name: '들어가기' }).last().click();
 await page.getByTestId('dash-row').first().waitFor({ timeout: 15000 });
 await page.getByTestId('dash-row').first().click();
@@ -147,7 +147,7 @@ await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-p
 check('사진 지우기 → 화면에서 빠짐', (await page.getByTestId('dash-photo').count()) === 2);
 const lastPin = page.getByTestId('dash-pin').last();
 for (const t of await lastPin.locator('.dash-photo .thumb').all()) await t.click();
-await lastPin.getByRole('button', { name: /통째로 지우기/ }).click();
+await lastPin.getByRole('button', { name: /모두 지우기/ }).click();
 await page.getByRole('button', { name: '휴지통으로' }).click();
 await page.waitForFunction(() => document.querySelectorAll('[data-testid="dash-pin"]').length === 1, null, { timeout: 10000 });
 check('기록 지우기 → 화면에서 빠짐', (await page.getByTestId('dash-pin').count()) === 1);

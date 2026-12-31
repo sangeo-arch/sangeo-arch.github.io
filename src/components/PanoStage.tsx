@@ -23,6 +23,8 @@ export interface StageHandle {
   /** 지금 자르는 칸이 보는 곳 */
   frame(): Look;
   turn(yaw: number): void;
+  /** 1보다 작으면 크게, 크면 작게 */
+  zoom(k: number): void;
 }
 
 export function PanoStage(props: { blob: Blob; size: { width: number; height: number }; onReady(h: StageHandle): void; onLook(yaw: number, hfov: number): void; onError(text: string): void }) {
@@ -86,6 +88,7 @@ export function PanoStage(props: { blob: Blob; size: { width: number; height: nu
             return { yaw: v.getYaw(), pitch: v.getPitch(), hfov: frameHfov(v.getHfov(), frameOf(r.width, r.height).width / r.width) };
           },
           turn: (yaw) => v.setYaw(yaw, false),
+          zoom: (k) => v.setHfov(Math.min(110, Math.max(25, v.getHfov() * k)), 200),
         });
         let last = '';
         const watch = () => {
@@ -114,10 +117,6 @@ export function PanoStage(props: { blob: Blob; size: { width: number; height: nu
   }, [props.blob]);
 
   const f = frameOf(area.w, area.h);
-  const zoom = (k: number) => {
-    const v = viewer.current;
-    if (v) v.setHfov(Math.min(110, Math.max(25, v.getHfov() * k)), 200);
-  };
   return (
     <div class="pano-stage" ref={box} data-testid="pano-stage" data-ready={ready}>
       <div class="pano-pnlm" ref={el} />
@@ -128,16 +127,6 @@ export function PanoStage(props: { blob: Blob; size: { width: number; height: nu
           <i class="tr" />
           <i class="bl" />
           <i class="br" />
-        </div>
-      )}
-      {ready && (
-        <div class="zoom-ctl">
-          <button type="button" aria-label="확대" onClick={() => zoom(1 / 1.3)}>
-            +
-          </button>
-          <button type="button" aria-label="축소" onClick={() => zoom(1.3)}>
-            −
-          </button>
         </div>
       )}
     </div>

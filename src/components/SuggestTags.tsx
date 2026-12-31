@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import { suggestFor } from '../lib/suggest';
 import { tagOf, type ViewPhoto, type WirePin } from '../shared/sync-model';
-import { attachTags } from './DashParts';
+import { attachTags, eul } from './DashParts';
 
 /** 이보다 많으면 접어 둔다 */
 const SHOW_MAX = 4;
@@ -24,7 +24,7 @@ export function SuggestTags(props: { pid: string; pin: WirePin; floorName: strin
   const attach = async () => {
     const tags = s.items.filter((i) => on.has(i.code)).map(tagOf);
     const add = s.photoIds.flatMap((photoId) => tags.map((tag) => ({ photoId, tag })));
-    if (await attachTags(props.pid, add, `사진 ${s.photoIds.length}장에 ${tags.length > 1 ? `항목 ${tags.length}개를` : `「${tags[0]}」을`} 붙였어요.`, props.onChanged)) await props.onChanged();
+    if (await attachTags(props.pid, add, `사진 ${s.photoIds.length}장에 ${tags.length > 1 ? `항목 ${tags.length}개를` : `「${tags[0]}」${eul(tags[0])}`} 붙였어요.`, props.onChanged)) await props.onChanged();
   };
   return (
     <div class="dash-suggest" data-testid="suggest">

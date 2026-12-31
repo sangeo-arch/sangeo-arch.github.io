@@ -41,7 +41,7 @@ export function Login(props: { back?: string }) {
         <Logo />
       </header>
       <h1>들어가기</h1>
-      <p class="lead">사무소에서 받은 아이디와 비밀번호를 적어 주세요. 한 번 들어가면 이 기기에서는 1년 동안 그대로예요.</p>
+      <p class="lead">사무소에서 받은 아이디와 비밀번호를 적어 주세요. 한 번 들어가면 이 기기에서는 1년 동안 다시 안 적어도 돼요.</p>
       <form onSubmit={submit}>
         <label class="field">
           <span>아이디</span>
@@ -53,7 +53,7 @@ export function Login(props: { back?: string }) {
         </label>
         <label class="check login-show">
           <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.currentTarget.checked)} />
-          <span>적은 글자 보이기</span>
+          <span>비밀번호 보이기</span>
         </label>
         {error && (
           <p class="field-error" role="alert">

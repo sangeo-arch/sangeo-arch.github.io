@@ -105,7 +105,7 @@ const layout = (page, sel) =>
     return { w0: el.videoWidth, h0: el.videoHeight, vw: el.clientWidth, vh: el.clientHeight };
   });
   ok('① 화면 확대: 단추 1×·2×·4×, 처음은 1×', JSON.stringify(await chipLabels(page)) === '["1×","2×","4×"]' && JSON.stringify(await pressed(page)) === '["1×"]', await chipLabels(page));
-  ok('① 휴대폰 카메라 앱 길이 카메라 안에 보임', await page.locator('.cam').getByRole('button', { name: '휴대폰 카메라 앱으로', exact: true }).isVisible());
+  ok('① 휴대폰 카메라 앱 길이 카메라 안에 보임', await page.locator('.cam').getByRole('button', { name: '휴대폰 카메라 앱', exact: true }).isVisible());
   const lay = await layout(page, '.cam');
   ok('① 375px 카메라: 옆으로 넘침 없음·13px 미만 없음', !lay.overflow.length && !lay.small.length, lay);
   await page.screenshot({ path: `${outDir}/1-cam-1x.png` });
@@ -252,7 +252,7 @@ const hwInit = {
     chips: await chipLabels(page),
     t: await videoTransform(page),
   });
-  await page.getByRole('button', { name: '다 찍었어요' }).click();
+  await page.locator('.cam').getByRole('button', { name: '닫기', exact: true }).click();
   await page.locator('.cam').waitFor({ state: 'detached', timeout: 15000 });
   await page.context().close();
 }
@@ -269,7 +269,7 @@ const hwInit = {
   const lay = await layout(page, '.cam');
   ok('② 375px 단추 5개 줄도 넘치지 않음·13px 미만 없음', !lay.overflow.length && !lay.small.length, lay);
   await page.screenshot({ path: `${outDir}/2-cam-wide.png` });
-  await page.getByRole('button', { name: '다 찍었어요' }).click();
+  await page.locator('.cam').getByRole('button', { name: '닫기', exact: true }).click();
   await page.locator('.cam').waitFor({ state: 'detached', timeout: 15000 });
   await page.context().close();
 }

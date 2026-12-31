@@ -58,6 +58,8 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
   const [hot, setHot] = useState<string | null>(null);
   const [big, setBig] = useState<{ id: string; name: string } | null>(null);
   const [more, setMore] = useState(false);
+  /** 이 화면에서 마지막으로 잘라 넣기 시작한 때 — 그 뒤에 생긴 사진에 「방금 넣음」 */
+  const [fresh, setFresh] = useState(Infinity);
   useBackToClose(true, props.onClose);
 
   const sheetId = spot?.pin.sheetId;
@@ -107,6 +109,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
   const save = async () => {
     const at = stage.current?.frame();
     if (!at || !file || !shot || !sheetId) return;
+    const since = Date.now();
     const res = await runBusy('사진 잘라 넣는 중', () =>
       friendly(async () => {
         const cut = await cutPano(file.blob, at, FRAME);
@@ -123,6 +126,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
     );
     await props.onChanged();
     if (!res) return;
+    if (res.how === 'added') setFresh(since);
     if (res.how === 'added') toast(isBlurry(res.width) ? '넣었어요. 많이 키운 사진이라 흐릴 수 있어요.' : '보고서 사진으로 넣었어요.');
     else if (res.how === 'already') toast('똑같은 사진이 이미 들어 있어요.');
     else toast('전에 지운 사진과 같아요. 화면 맨 아래 「휴지통」에서 되살려 주세요.', true);
@@ -159,7 +163,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
       <div class="dash-item-head">
         <h2>{spot.title}</h2>
         <button class="btn btn-secondary" type="button" onClick={props.onClose}>
-          ‹ 층별로 보기
+          ‹ 도면으로
         </button>
       </div>
       <div class={`pano-two${sheetId && planFloors.has(sheetId) ? '' : ' noplan'}`}>
@@ -216,7 +220,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
           {sheetId && planFloors.has(sheetId) && <Legend blank={spots.some((s) => s.pin.sheetId === sheetId && !s.photos.some((p) => p.uploaded))} />}
           {file && shot && plan && plan !== 'error' && (
             <button class="link" type="button" data-testid="aim" onClick={() => setAiming(!aiming)}>
-              {aiming ? '그만두기' : north === null ? '도면에 보는 쪽 표시하기' : '보는 쪽 다시 맞추기'}
+              {aiming ? '그만두기' : north === null ? '도면에 보는 쪽 표시하기' : '부채꼴 방향 고치기'}
             </button>
           )}
         </div>
@@ -265,6 +269,15 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
           {shot && !error && (
             <div class="pano-do">
               <p>끌어서 돌리고, 넣을 곳에 칸을 맞추세요</p>
+              {/* 자르는 칸 모서리를 가리지 않게 사진 밖에 */}
+              <div class="zoom-ctl">
+                <button type="button" aria-label="확대" disabled={!look} onClick={() => stage.current?.zoom(1 / 1.3)}>
+                  +
+                </button>
+                <button type="button" aria-label="축소" disabled={!look} onClick={() => stage.current?.zoom(1.3)}>
+                  −
+                </button>
+              </div>
               <button class="btn btn-primary" type="button" disabled={!look} onClick={save} data-testid="pano-cut">
                 보고서 사진으로 넣기
               </button>
@@ -285,6 +298,7 @@ export function PanoView(props: { pid: string; view: ProjectView; urls: UrlMap; 
                 <button type="button" class="thumb" disabled={!p.uploaded} aria-label={`${t.name} 크게 보기`} onClick={() => setBig({ id: p.id, name: isCut(p) ? p.origName : `${t.name}.jpg` })}>
                   <Thumb src={f ? urls.get(ukey(f.kind, f.id)) : null} uploaded={p.uploaded} />
                 </button>
+                {isCut(p) && p.createdAt >= fresh && <span class="pano-fresh">방금 넣음</span>}
                 <strong>{t.name}</strong>
                 <span class="cap num">{t.from}</span>
                 {isCut(p) && (

@@ -180,7 +180,7 @@ const shot = (pg, name) => pg.screenshot({ path: resolve(out, `${name}.png`) });
 async function login(pg) {
   await pg.getByRole('button', { name: '들어가기' }).first().click();
   await pg.getByLabel('아이디').fill(USER);
-  await pg.getByLabel('비밀번호').fill(PASS);
+  await pg.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await pg.getByRole('button', { name: '들어가기' }).last().click();
 }
 const quiet = (pg) => pg.addStyleTag({ content: '.toast{display:none!important}' });

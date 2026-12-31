@@ -57,6 +57,8 @@ export function pairPanos(shots: readonly Shot[], spots: readonly Spot[], offset
     }
     const near = presses[i].id;
     if (at - presses[i].at > LATE_MS) out.set(s.key, { key: s.key, pinId: null, why: 'late', near });
+    // 이 자리를 다시 누르고 찍은 사진이 이미 들어 있으면, 이것은 마음에 안 들어 다시 찍기 전 사진이다(넣고 난 뒤 「골라 주세요」로 바뀌어 다시 묻지 않게)
+    else if (presses.some((p, j) => j > i && p.id === near && had.some((h) => h.pinId === near && h.takenAt >= p.at - GRACE_MS))) out.set(s.key, { key: s.key, pinId: null, why: 'old', near });
     // 전에 넣은 사진보다 나중에 다시 누른 자리면 새로 찍은 것이다
     else if (had.some((h) => h.pinId === near && (!h.takenAt || h.takenAt >= presses[i].at - GRACE_MS))) out.set(s.key, { key: s.key, pinId: null, why: 'have', near });
     else if (i > 0 && presses[i - 1].id !== near && !first.has(i - 1) && !first.has(i) && presses[i].at - presses[i - 1].at < CLOSE_MS && !had.some((h) => h.pinId === presses[i - 1].id)) out.set(s.key, { key: s.key, pinId: null, why: 'close', near });

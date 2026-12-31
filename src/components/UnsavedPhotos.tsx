@@ -117,7 +117,7 @@ export function UnsavedPhotosHost() {
         </div>
         {downloaded && (
           <p class="small" style="margin:16px 0 0">
-            휴대폰({phoneSavePlace()})에 {n}장이 다 있는지 확인해 주세요. 나중에 「앨범에서 고르기」로 이 기록에 넣을 수 있어요.
+            휴대폰({phoneSavePlace()})에 {n}장이 다 있는지 확인해 주세요. 나중에 「앨범에서 사진 넣기」로 이 기록에 넣을 수 있어요.
           </p>
         )}
         <div style="margin-top:16px">

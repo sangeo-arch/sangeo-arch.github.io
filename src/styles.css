@@ -134,6 +134,7 @@ label.field > span { display: block; font-size: 14px; font-weight: 600; margin-b
 .box { background: var(--paper-2); border-radius: var(--r-card); padding: 16px 20px; }
 .box p { margin: 0; font-size: 15px; }
 .box p + p { margin-top: 8px; }
+.notice.ok { background: var(--paper-2); }
 .notice { background: var(--danger-bg); color: var(--ink); border-radius: var(--r-btn); padding: 12px 16px; font-size: 15px; }
 .empty { text-align: center; padding: 48px 0 24px; color: var(--ink-2); }
 
@@ -310,8 +311,8 @@ label.field > span { display: block; font-size: 14px; font-weight: 600; margin-b
 .record-more { margin-top: 8px; }
 .record-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--brand); font-weight: 600; font-size: 15px; }
 .office-each { margin: 0 0 16px; }
-.office-each summary::after { content: '▾'; margin-left: 4px; }
-.office-each[open] summary::after { content: '▴'; }
+.office-each summary::after, .record-more summary::after { content: '▾'; margin-left: 4px; }
+.office-each[open] summary::after, .record-more[open] summary::after { content: '▴'; }
 .record-more .record-fields { margin-top: 0; }
 
 /* ── 나이 든 사용자를 위해 크게·단순하게 (2026-12-09 사장님: 건축사님들이 연세가 많으심) ── */
@@ -349,11 +350,14 @@ label.field > span, .group-label { font-size: 16px; }
 .floor-grid .chip[aria-pressed="true"]::before { content: none; }
 .viewer .vbar button, .viewer .vbar a, .viewer .vnav button { min-height: 52px; font-size: 16px; }
 .viewer .vdel { flex: none; display: flex; margin-top: 8px; border-top: 1px solid rgba(248, 247, 242, 0.24); padding: 4px 12px calc(4px + var(--safe-b)); }
+.viewer .vpos { align-self: center; min-width: 72px; padding: 0 8px; white-space: nowrap; text-align: center; color: #f8f7f2; font-size: 16px; }
 .viewer .vdel .vbig { margin-left: auto; color: #f8f7f2; }
 .viewer .vdel .vbig:disabled { opacity: 0.45; }
 .viewer .vimg.big { display: block; overflow: auto; }
 .viewer .vimg.big img { max-width: none; max-height: none; display: block; }
 .viewer .vdel button { min-height: 48px; padding: 0 8px; border: 0; background: transparent; color: #ffb4a8; font-size: 16px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.viewer .vdel button:not(.vbig) { padding-left: 0; }
+.viewer .vdel .vbig { padding-right: 0; }
 .topbar .logo-text { display: inline-flex; align-items: center; gap: 8px; line-height: 1.2; font-size: 17px; font-weight: 700; color: var(--ink); text-decoration: none; padding: 8px 0; }
 .topbar .logo-text img { width: 32px; height: 32px; }
 
@@ -407,6 +411,7 @@ body:has(.cover-foot) .toast { bottom: calc(192px + var(--safe-b)); }
 /* 지난번 지적(2026-12-11) — 사무실 화면에서 적은 목록을 현장 화면 층 탭 아래 한 줄로. 누르면 목록 → 누르면 그 항목이 붙은 채로 기록 시작 */
 .prior-strip { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 20px 8px; min-height: 52px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-btn); background: var(--surface); color: var(--ink); font: inherit; font-size: 17px; text-align: left; cursor: pointer; }
 .prior-strip strong { color: var(--brand); }
+.prior-strip.say { margin-top: 0; padding: 0; border-color: transparent; background: none; font-size: 18px; font-weight: 700; }
 .prior-strip .go { color: var(--brand); font-weight: 600; }
 .prior-pending { flex: none; margin: 0 20px 8px; padding: 12px 16px; border: 2px solid var(--brand); border-radius: var(--r-btn); background: var(--paper-2); font-size: 16px; line-height: 1.5; }
 .prior-pending strong, .prior-banner strong { color: var(--brand); margin-right: 4px; }
@@ -456,7 +461,10 @@ body:has(.cover-foot) .toast { bottom: calc(192px + var(--safe-b)); }
 .strip-row::-webkit-scrollbar { display: none; }
 .strip-row .thumb { flex: none; width: 72px; aspect-ratio: auto; height: 60px; }
 .strip-row .thumb img { object-fit: cover; }
-.strip-row .thumb .n { background: var(--brand); font-weight: 700; }
+.thumbs.fill { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
+.thumbs.fill .thumb img { object-fit: cover; }
+/* 사진 위 숫자는 핀 번호뿐 — 도면의 핀과 같은 모양 */
+.thumb .n.pin-n { min-width: 28px; height: 28px; padding: 0 4px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border: 2px solid #fff; border-radius: 14px; background: var(--brand); font-weight: 700; }
 .viewer .vact { flex: none; padding: 8px 12px 0; }
 
 .cam-top.pin-mode { background: var(--danger); }
@@ -547,9 +555,12 @@ body:has(.cover-foot) .toast { bottom: calc(192px + var(--safe-b)); }
 .pin-fan path { fill: rgba(0, 140, 192, 0.32); }
 .field-two { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .field-two .btn { padding-left: 12px; padding-right: 12px; }
-.pano-bottom .pano-say { flex: 1; min-width: 0; margin: 0; font-size: 18px; font-weight: 600; color: var(--brand); }
+.pano-bottom .pano-say { flex: 1; min-width: 0; min-height: 52px; margin: 0; display: flex; flex-direction: column; justify-content: center; font-size: 18px; font-weight: 600; line-height: 1.35; color: var(--ink); word-break: keep-all; }
+.pano-bottom .pano-say .cap { font-size: 16px; font-weight: 400; }
 .pano-bottom.stack .pano-say { text-align: center; }
 .pano-acts { display: flex; flex-direction: column; gap: 8px; }
+/* 지우기는 「자리 옮기기」와 떼어 놓는다 */
+.pano-acts .btn-danger { margin-top: 16px; }
 
 /* ── 사용성 고침(2026-12-31) ── */
 /* 층이 많은 건물: 탭 오른쪽에 「모든 층」을 붙박아 둔다 */
@@ -567,8 +578,14 @@ body:has(.cover-foot) .toast { bottom: calc(192px + var(--safe-b)); }
 /* 나가기 전 확인: 사진 없는 층을 누르면 바로 그 층 카메라 */
 .leave-row:has(.leave-floors) { flex-direction: column; align-items: stretch; gap: 8px; }
 .leave-floors { display: flex; flex-wrap: wrap; gap: 8px; }
-.leave-floors .chip { color: var(--danger); border-color: var(--danger); font-weight: 600; }
+.leave-floors .chip { color: var(--brand); border-color: var(--brand); font-weight: 600; }
 .row-btn .go { flex: none; text-align: right; }
+.row-btn .go.get { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--brand); border-radius: var(--r-btn); background: var(--surface); }
+@media (max-width: 699px) { .bottombar:not(.dash-bar) .inner > .btn-primary { min-height: 60px; font-size: 18px; } }
+/* 도면 위 단추·안내의 끝선을 아래 큰 단추에 맞춘다 */
+.field-screen > .plan-wrap .zoom-ctl, .cam-cover > .plan-wrap .zoom-ctl { right: 20px; }
+.field-screen > .plan-wrap .plan-hint, .cam-cover > .plan-wrap .plan-hint { left: 20px; }
+.say-side { display: none; }
 .go-floor { display: block; font-size: 16px; font-weight: 400; color: var(--ink-2); }
 .row-btn .sub [data-testid="sync-line"] { display: inline-block; }
 /* 고르기 칸: 화살표가 테두리에 붙지 않게(브라우저 기본 화살표 대신) */
@@ -587,7 +604,19 @@ body:has(.cover-foot) .toast { bottom: calc(192px + var(--safe-b)); }
   .cam-top { grid-area: t; padding-top: 4px; padding-bottom: 4px; }
   .cam-zoom { grid-area: z; padding-top: 4px; }
   .cam-bottom { grid-area: b; padding-top: 8px; padding-bottom: 0; }
-  .cam-foot { grid-area: f; align-self: end; padding-top: 0; padding-bottom: var(--safe-b); }
+  .cam-foot { grid-area: f; align-self: end; padding-top: 0; padding-bottom: calc(8px + var(--safe-b)); }
+  .tall-only { display: none; }
+  .field-screen > .plan-wrap .plan-say, .field-screen > .plan-wrap .plan-hint { display: none; }
+  .say-side { display: block; margin: 8px 12px; font-size: 16px; line-height: 1.5; color: var(--ink-2); }
+  .say-side.ask { font-size: 18px; font-weight: 700; color: var(--ink); }
+  .field-screen > .plan-wrap .zoom-ctl { right: 8px; }
+  .field-screen > .prior-strip { margin-left: 12px; margin-right: 12px; }
+  .field-screen .floor-bar .tabs { padding-left: 12px; }
+  .field-screen .floor-all { margin-right: 12px; }
+  .viewer .vnav { padding-left: 8px; padding-right: 8px; }
+  .viewer .vnav button { flex: 1 1 0; min-width: 84px; padding: 0 8px; }
+  .viewer .vnav { flex-wrap: wrap; justify-content: space-between; }
+  .viewer .vpos { order: -1; flex: 1 0 100%; padding: 0; text-align: center; }
   .field-screen { display: grid; grid-template: auto auto auto auto 1fr auto / minmax(0, 1fr) 308px; overflow-y: auto; }
   .field-screen > * { grid-column: 2; min-width: 0; }
   .field-screen > .plan-wrap, .field-screen > .noplan-list { grid-column: 1; grid-row: 1 / span 5; margin: 8px 0 8px 8px; border-width: 1px; border-radius: var(--r-btn); }

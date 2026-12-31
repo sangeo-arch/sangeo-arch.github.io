@@ -112,6 +112,14 @@ describe('찍은 시각으로 자리 찾기', () => {
     expect(r[1]).toMatchObject({ pinId: null, why: 'old', near: 'pano-1' });
     expect(r.at(-1)).toMatchObject({ pinId: 'pano-1', why: 'ok' });
   });
+  it('다시 찍은 것을 넣고 나도 앞의 것은 다시 묻지 않는다', () => {
+    const again = { ...spots[1], ...pressAgain(spots[1], T + 700 * S) };
+    const all = [spots[0], again, ...spots.slice(2)];
+    const before = shots()[1];
+    expect(pairPanos([before], all, 0, [{ pinId: 'pano-1', takenAt: T + 712 * S }])[0]).toMatchObject({ pinId: null, why: 'old', near: 'pano-1' });
+    // 넣은 것이 다시 누르기 전 사진이면 지금처럼 여쭌다
+    expect(pairPanos([before], all, 0, [{ pinId: 'pano-1', takenAt: before.takenAt! + 3000 }])[0]).toMatchObject({ pinId: null, why: 'have', near: 'pano-1' });
+  });
   it('「다시 찍기」만 누르고 안 찍었으면 앞의 것을 그대로 쓴다', () => {
     const again = { ...spots[1], ...pressAgain(spots[1], T + 700 * S) };
     expect(pairPanos(shots(), [spots[0], again, ...spots.slice(2)])[1]).toMatchObject({ pinId: 'pano-1', why: 'ok' });

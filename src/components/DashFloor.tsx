@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { go } from '../hooks';
 import { isOfficeFloor } from '../lib/officeRegister';
-import { hasContent, hasText, notMoved, officeFloors, photoPlaces, pinWord, planMove, planMoveBack, wireProjectOf, withLost, type MovePlan, type OfficeFloor, type PinGroup } from '../lib/officePhotos';
+import { hasContent, hasText, notMoved, officeFloors, photoPlaces, photoTitles, pinWord, planMove, planMoveBack, wireProjectOf, withLost, type MovePlan, type OfficeFloor, type PinGroup } from '../lib/officePhotos';
 import { officeClient, sendItems } from '../lib/officeUpload';
 import { recordText } from '../lib/record';
 import { api } from '../lib/sync/api';
@@ -34,6 +34,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
   const { pid, view, urls } = props;
   const floors = useMemo(() => officeFloors(view), [view]);
   const names = useMemo(() => photoPlaces(view, floors), [view, floors]);
+  const titles = useMemo(() => photoTitles(floors), [floors]);
   // 도면 없는 곳은 무엇이라도 들어 있을 때만(사무실에서 잘못 만든 빈 층이 목록에 남지 않게)
   const spots = useMemo(() => panoSpots(withLost(view)), [view]);
   const listed = floors.filter((f) => f.sheet.kind === 'plan' || f.groups.some((g) => g.placed || hasContent(g)) || spots.some((s) => s.pin.sheetId === f.sheet.id));
@@ -68,7 +69,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
   if (panel === 'import') return <ImportPanel pid={pid} view={view} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
   if (panel === 'merge') return <MergePanel pid={pid} view={view} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
 
-  if (panel === 'gather') return <PanoImport pid={pid} view={view} urls={urls} plans={{ plans, load }} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
+  if (panel === 'gather') return <PanoImport pid={pid} view={view} plans={{ plans, load }} onChanged={props.onChanged} onClose={(id) => (id && setFloorId(id), setPanel(null))} />;
   if (panel && spots.some((s) => s.pin.id === panel.spot))
     return (
       <PanoView
@@ -169,7 +170,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
 
   const shownGroups = floor ? orderGroups(floor.groups, topPin) : [];
   /** 크게 보기에서 넘겨 볼 차례 = 화면에 보이는 차례 */
-  const strip: BigItem[] = shownGroups.flatMap((g) => g.photos.filter((p) => p.uploaded).map((p) => ({ kind: 'photo' as const, id: p.id, name: names.get(p.id)?.name ?? '' })));
+  const strip: BigItem[] = shownGroups.flatMap((g) => g.photos.filter((p) => p.uploaded).map((p) => ({ kind: 'photo' as const, id: p.id, name: names.get(p.id)?.name ?? '', title: titles.get(p.id) })));
 
   const total = view.photos.length;
   // 화면을 다시 읽을 때마다 센다 — 휴대폰 시계가 빠르면 휴대폰이 다음에 올릴 때 원래 자리로 되돌아갈 수 있다
@@ -184,23 +185,29 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
         {/* 넓은 화면에서는 도면 제목 옆에 있다 */}
         {floor && (
           <button class="btn btn-secondary dash-narrow-only" type="button" disabled={!floor.photos.length && !floor.groups.some((g) => g.placed || g.audios.length)} onClick={() => receivePhotos(pid, { kind: 'floor', sheetId: floor.sheet.id })}>
-            이 층 받기 <span class="num">({floor.photos.length}장)</span>
+            이 층 받기 {floor.photos.length > 0 && <span class="num">({floor.photos.length}장)</span>}
           </button>
         )}
         <button class="btn btn-secondary" type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
-          전체 받기 <span class="num">(사진 {total}장)</span>
+          전체 받기 <span class="num">({total}장)</span>
         </button>
         <button class="btn btn-secondary" type="button" data-testid="add-photos" onClick={() => setAdding(true)}>
           사진 넣기
         </button>
-        <button class="btn btn-secondary" type="button" data-testid="gather" onClick={() => setPanel('gather')}>
-          360 사진 넣기
-        </button>
+        {!blank360 && (
+          <button class="btn btn-secondary" type="button" data-testid="gather" onClick={() => setPanel('gather')}>
+            360 사진 넣기
+          </button>
+        )}
       </div>
+      {/* 지금 할 일이 있으면 그 말과 단추를 한 칸에 */}
       {blank360 && (
-        <p class="dash-blank360" data-testid="blank-360">
-          {blank360}
-        </p>
+        <div class="dash-group dash-left" data-testid="todo-360">
+          <p data-testid="blank-360">{blank360}</p>
+          <button class="btn btn-primary" type="button" data-testid="gather" onClick={() => setPanel('gather')}>
+            360 사진 넣기
+          </button>
+        </div>
       )}
       {adding && (
         <BottomSheet title="어떤 사진을 넣을까요?" onClose={() => setAdding(false)} closeLabel="그만두기">
@@ -257,7 +264,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
             testid="floor-list"
             items={listed.map((f) => {
               const n360 = spots.filter((s) => s.pin.sheetId === f.sheet.id).length;
-              return { id: f.sheet.id, name: f.sheet.name || '(이름 없음)', note: f.photos.length ? `${f.photos.length}장` : n360 ? `360 ${n360}곳` : '없음', warn: !f.photos.length && !n360 };
+              return { id: f.sheet.id, name: f.sheet.name || '(이름 없음)', note: f.photos.length ? `${f.photos.length}장` : n360 ? `360 ${n360}곳` : '사진 없음', warn: !f.photos.length && !n360 };
             })}
             value={floor.sheet.id}
             onPick={openFloor}
@@ -294,11 +301,11 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
                 }}
                 onToggleAll={() => toggle(g.photos.map((p) => p.id))}
                 onShow={() => showPin(g.pin.id, false)}
-                onView={(id, name) => setViewing({ kind: 'photo', id, name })}
+                onView={(id, name) => setViewing({ kind: 'photo', id, name, title: titles.get(id) })}
                 onReceive={(id) => receivePhotos(pid, { kind: 'photos', ids: new Set([id]) })}
               />
             ))}
-            {floor.photos.length === 0 && <p class="empty">이 층에는 사진이 없어요.</p>}
+            {floor.photos.length === 0 && <p class="empty">{spots.some((s) => s.pin.sheetId === floor.sheet.id) ? `보고서 사진은 아직 없어요.${spots.some((s) => s.pin.sheetId === floor.sheet.id && s.photos.some((p) => p.uploaded)) ? ` ${floor.sheet.kind === 'noplan' ? '360 자리' : '네모'}를 누르면 360 사진에서 잘라 넣을 수 있어요.` : ''}` : '이 층에는 사진이 없어요.'}</p>}
             {/* 휴대폰에서 지운 층인데 빈 「층 사진」 묶음 때문에 남아 있을 수 있는 것. 사무실에서 넣은 층은 휴대폰에서 지우지 못하므로 권하지 않는다 */}
             {!isOfficeFloor(floor.sheet.id) && !spots.some((s) => s.pin.sheetId === floor.sheet.id) && floor.groups.length > 0 && floor.groups.every((g) => !g.placed && !hasContent(g)) && (
               <button class="link" type="button" data-testid="drop-floor" onClick={async () => (await dropEmptyFloor(pid, floor.sheet, view)) && props.onChanged()}>
@@ -382,7 +389,7 @@ function blankText(spots: readonly PanoSpot[], floors: readonly OfficeFloor[]): 
   const blank = spots.filter((s) => !s.photos.some((p) => p.uploaded));
   if (!blank.length) return '';
   const by = floors.map((f) => ({ name: f.sheet.name || '(이름 없음)', n: blank.filter((s) => s.pin.sheetId === f.sheet.id).length })).filter((x) => x.n > 0);
-  const where = by.slice(0, 4).map((x) => (by.length > 1 ? `${x.name} ${x.n}곳` : x.name));
+  const where = by.slice(0, 4).map((x) => (by.length > 1 ? `${x.name}\u00a0${x.n}곳` : x.name));
   return `360 자리 ${blank.length}곳에 사진이 아직 없어요${where.length ? ` (${where.join(', ')}${by.length > 4 ? ` 외 ${by.length - 4}개 층` : ''})` : ''}.`;
 }
 
@@ -432,7 +439,7 @@ function FloorPlan(props: {
           {sheet.name} {sheet.kind === 'plan' ? '도면' : ''}
         </h2>
         <button class="btn btn-secondary dash-wide-only" type="button" disabled={!any && !placed.length} onClick={props.onReceive}>
-          이 층 받기 <span class="num">({floor.photos.length}장)</span>
+          이 층 받기 {floor.photos.length > 0 && <span class="num">({floor.photos.length}장)</span>}
         </button>
       </div>
       {sheet.kind === 'noplan' ? (
@@ -458,7 +465,7 @@ function FloorPlan(props: {
             width={plan.width}
             height={plan.height}
             label={`${sheet.name} 도면`}
-            under={{ testid: 'floor-plan', note: placed.length ? '핀을 누르면 그 사진부터 보여요.' : props.spots.length ? '네모를 누르면 360 사진이 열려요.' : '이 층에는 핀이 없어요.' }}
+            under={{ testid: 'floor-plan', note: placed.length ? '핀을 누르면 사진이 보여요.' : props.spots.length ? '네모를 누르면 360 사진이 열려요.' : '이 층에는 핀이 없어요.' }}
             pins={[
               ...props.spots.map((s) => ({ id: s.pin.id, number: s.pin.number, label: s.label, x: s.pin.x, y: s.pin.y, hasPhoto: s.photos.some((p) => p.uploaded), kind: 'pano' as const })),
               ...placed.map((g) => ({ id: g.pin.id, number: g.pin.number, label: g.label, x: g.pin.x, y: g.pin.y, hasPhoto: g.photos.length > 0 })),
@@ -527,9 +534,9 @@ function Group(props: {
       <div class="dash-pin-head">
         <h3>
           {g.title} <span class="cap num">{/사진$/.test(g.title) ? '' : '사진 '}{g.photos.length}장</span>
-          {hot && onPlan && <span class="dash-hot-label">도면에 표시됨</span>}
         </h3>
         <span class="link-row">
+          {hot && onPlan && <span class="dash-hot-label">도면에 표시됨</span>}
           {onPlan && !hot && (
             <button class="link" type="button" onClick={props.onShow}>
               도면에서 보기

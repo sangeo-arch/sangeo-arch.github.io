@@ -91,7 +91,7 @@ export function ClassPicker(props: { pin: Pin; big?: boolean }) {
             {picked.length > 0 && <span class="class-picked">{picked.join(' · ')}</span>}
           </span>
           <button class="btn btn-secondary btn-sm" type="button" data-testid="class-edit" onClick={() => setOpen(true)}>
-            고치기
+            분류 바꾸기
           </button>
         </div>
       </div>

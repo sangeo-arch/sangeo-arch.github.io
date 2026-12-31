@@ -73,31 +73,31 @@ export function SendView({ data }: { data: ProjectData }) {
       {SYNC && isLoggedIn() && <p class="lead">보통은 안 해도 돼요. 사진이 사무실로 안 올라갈 때만 쓰세요.</p>}
       {summary && (
         <p class="lead num">
-          층 {summary.sheets} · 핀 {summary.pins}개{summary.panos ? ` · 360 자리 ${summary.panos}곳` : ''} · 사진 {summary.photos}장{summary.audios ? ` · 녹음 ${summary.audios}개` : ''}
+          층 {summary.sheets}개 · 핀 {summary.pins}개{summary.panos ? ` · 360 자리 ${summary.panos}곳` : ''} · 사진 {summary.photos}장{summary.audios ? ` · 녹음 ${summary.audios}개` : ''}
         </p>
       )}
       <p style="margin:0 0 16px">
         {changed ? (
-          <span class="status">파일로 만든 뒤 바뀐 기록이 있어요</span>
+          <span class="status">{project.lastExportedAt ? '파일로 만든 뒤 바뀐 기록이 있어요' : '아직 만든 파일이 없어요'}</span>
         ) : (
           <span class="muted">마지막으로 파일을 만든 때 {project.lastExportedAt ? formatDateTime(project.lastExportedAt) : '-'} · 그 뒤 바뀐 기록 없음</span>
         )}
       </p>
       <div class="box">
         <p>
-          <strong>1.</strong> 아래 단추로 파일 하나를 만들어요. 사진 원본이 모두 들어가요.
+          <strong>1.</strong> 아래 「{made ? '파일 다시 만들기' : 'PC로 보낼 파일 만들기'}」를 누르세요.
         </p>
         <p>
           <strong>2.</strong>{' '}
           {ios
             ? '「다른 앱으로 보내기」를 누르고 「파일에 저장」이나 구글 드라이브·에어드롭으로 보내요.'
-            : '「파일로 저장하기」를 누르면 휴대폰의 「내 파일 → 다운로드」에 저장돼요. 그 파일을 길게 눌러 공유 → Quick Share·구글 드라이브로 PC에 보내거나, USB 케이블로 옮겨요.'}
+            : '「파일로 저장하기」를 누르면 「내 파일」의 「다운로드」에 저장돼요. 그 파일을 구글 드라이브나 USB 케이블로 PC에 옮기세요.'}
         </p>
         <p>
-          <strong>3.</strong> PC에서 이 앱을 열고 처음 화면의 「그 밖의 기능」 → 「점검 파일 열기」로 그 파일을 고르세요. 사진 수가 맞는지 확인해 주세요.
+          <strong>3.</strong> PC에서 이 앱의 「그 밖의 기능」, 「점검 파일 열기」로 그 파일을 고르고, 사진 수가 맞는지 보세요.
         </p>
       </div>
-      <p class="field-note">파일을 열거나 풀지 말고 그대로 옮겨 주세요. 카카오톡은 큰 파일이 안 갈 수 있어요. 휴대폰의 기록은 그대로 남아요.</p>
+      <p class="field-note">파일은 풀지 말고 그대로 옮기세요. 카카오톡으로는 큰 파일이 안 갈 수 있어요. 휴대폰의 기록은 그대로 남아요.</p>
 
       {made && (
         <div style="margin-top:24px">

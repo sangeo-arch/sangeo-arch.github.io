@@ -172,7 +172,7 @@ export function PanoShoot(props: { data: ProjectData; startId: string; onClose(s
             height={sheet.height}
             resetKey={`pano:${sheet.id}`}
             pins={here.map((p) => ({ id: p.id, number: p.number, x: p.x, y: p.y, hasPhoto: true, kind: 'pano' as const }))}
-            selectedId={nowId}
+            selectedId={openId ?? nowId}
             movingId={movingId}
             placing
             onPlace={(x, y) => void place(x, y)}
@@ -191,7 +191,10 @@ export function PanoShoot(props: { data: ProjectData; startId: string; onClose(s
             '새 자리를 누르세요'
           ) : now && now.sheetId === sheet.id ? (
             <>
-              <strong class="num">{now.number}번</strong> X6로 찍고 다음 자리로
+              <span>
+                <strong class="num">{now.number}번</strong> 자리에서 찍으세요
+              </span>
+              <span class="cap">옮기면 새 자리를 누르세요</span>
             </>
           ) : noPlan ? (
             '자리를 더한 다음에 찍으세요'

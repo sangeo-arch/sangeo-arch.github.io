@@ -110,7 +110,7 @@ export function BuildingPanel(props: { pid: string; view: ProjectView; onChanged
       )}
       <div class="link-row" style="margin-top:8px">
         <button class="link" type="button" onClick={() => setEdit({ info: { ...building }, file: null, note: '' })}>
-          {filled.length ? '고치기' : '직접 적기'}
+          {filled.length ? '건물 정보 고치기' : '직접 적기'}
         </button>
         {ledger && view.ledgerUploaded && (
           <button class="link" type="button" onClick={download}>

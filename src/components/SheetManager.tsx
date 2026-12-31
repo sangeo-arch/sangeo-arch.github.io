@@ -185,7 +185,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
       <h1>{pulled ? '층 더하기' : '도면 넣기'}</h1>
       {pulled ? (
         <p class="lead" data-testid="pulled-note">
-          도면 없는 곳이나 새 도면을 더할 수 있어요. 사무실에서 받은 층의 이름·순서·그림은 사무실 화면에서 고쳐요.
+          도면 없는 곳이나 새 도면을 더할 수 있어요. 받은 층의 이름과 순서는 사무실 화면에서 고쳐요.
         </p>
       ) : (
         <p class="lead">층별 평면도 PDF나 그림을 한꺼번에 골라 주세요. 층 이름은 도면에서 읽어 채우고, 못 읽은 것만 적으면 돼요.</p>
@@ -197,9 +197,10 @@ export function SheetManager({ data }: { data: ProjectData }) {
       <p class="field-note">도면은 PDF 파일이 가장 또렷해요. 사진으로 찍은 도면은 크게 키우면 글자가 흐려질 수 있어요.</p>
 
       <h2>도면 없는 곳</h2>
-      <p class="small muted" style="margin:0 0 8px">외부·옥상·세대 내부처럼 도면이 없는 곳은 그림 없이 기록 목록으로 남겨요.</p>
+      <p class="small muted" style="margin:0 0 8px">도면이 없는 곳은 그림 없이 기록 목록으로 남겨요.</p>
       <div class="chips">
-        {['외부', '옥상', '세대 내부', '기타'].map((n) => (
+        {/* 이미 있는 외부·옥상은 또 만들지 않게 뺀다(세대 내부·기타는 여럿일 수 있다) */}
+        {['외부', '옥상', '세대 내부', '기타'].filter((n) => (n !== '외부' && n !== '옥상') || !sheets.some((s) => s.name.trim() === n)).map((n) => (
           <button key={n} type="button" class="chip" onClick={() => addNoPlan(n)}>
             + {n}
           </button>
@@ -245,7 +246,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
                     </span>
                   )}
                   <span class="cap num">
-                    {[contents(s).text || '아직 기록 없음', !locked && pulled ? '이 휴대폰에서 더함' : ''].filter(Boolean).join(' · ')}
+                    {[contents(s).text || (locked ? '' : '아직 기록 없음'), !locked && pulled ? '이 휴대폰에서 더함' : ''].filter(Boolean).join(' · ')}
                   </span>
                 </div>
                 {(!pulled || !locked) && (

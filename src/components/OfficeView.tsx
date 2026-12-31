@@ -181,7 +181,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
             }}
           >
             {r.sheet.name}
-            <span class="count num">{isNoPlan(r.sheet) ? '기록' : '핀'} {r.rows.filter((x) => !x.unplaced).length}</span>
+            {r.rows.some((x) => x.photos.length) && <span class="count num">{r.rows.reduce((n, x) => n + x.photos.length, 0)}장</span>}
           </button>
         ))}
       </div>
@@ -215,9 +215,6 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
             <button class="link" type="button" onClick={() => copy(current.sheet.id)}>
               이 층 표 복사
             </button>
-            <button class="link" type="button" onClick={renumber}>
-              번호 다시 매기기
-            </button>
           </div>
           {pinsOnSheet.length === 0 && !loose.length && <p class="empty">이 층에는 핀이 없어요.</p>}
           {pinsOnSheet.map((row) => (
@@ -240,6 +237,11 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
               <PhotoGrid row={row} onOpen={openPhoto(row)} />
             </article>
           ))}
+          {pinsOnSheet.length > 0 && (
+            <button class="link" type="button" style="margin-top:24px" onClick={renumber}>
+              핀 번호 1부터 다시 매기기
+            </button>
+          )}
         </section>
       </div>
       {viewer && (

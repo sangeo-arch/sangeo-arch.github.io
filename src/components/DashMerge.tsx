@@ -158,7 +158,7 @@ export function MergePanel(props: { pid: string; view: ProjectView; onChanged():
       <div class="dash-item-head">
         <h2>다른 점검에서 사진 가져오기</h2>
         <button class="btn btn-secondary" type="button" onClick={props.onClose}>
-          ‹ 층별로 보기
+          ‹ 도면으로
         </button>
       </div>
       {done && from ? (
@@ -375,7 +375,7 @@ function DoneView(props: { name: string; done: Done; onAgain(): void; onFloors()
       <div class="dash-tools">
         {clean ? (
           <button class="btn btn-primary" type="button" onClick={props.onClose}>
-            층별로 보기
+            도면에서 보기
           </button>
         ) : (
           <>

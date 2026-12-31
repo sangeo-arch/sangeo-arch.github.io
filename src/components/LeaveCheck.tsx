@@ -106,7 +106,7 @@ export function LeaveCheck(props: {
           {server === 'asking' ? '다른 분 사진을 세는 중…' : server === 'ok' ? '다른 분이 올린 사진까지 셌어요.' : '이 휴대폰 사진만 셌어요. 다른 분이 찍은 사진은 빠져 있을 수 있어요.'}
         </p>
         <div class="leave-row" data-testid="leave-floors">
-          <strong>사진 없는 층</strong>
+          <strong>사진 없는 층{emptyFloors.length > 0 && <span class="num"> {emptyFloors.length}곳</span>}</strong>
           {emptyFloors.length === 0 ? (
             <span>없어요</span>
           ) : (
@@ -163,7 +163,7 @@ export function LeaveCheck(props: {
             props.onLeave();
           }}
         >
-          {left.length ? `아직 안 누른 것 보기 (${left.length}개)` : '다 확인했어요'}
+          {left.length ? `열 가지 중 남은 ${left.length}개 보기` : '다 확인했어요'}
         </button>
         <button class="link" type="button" onClick={props.onLeave}>
           나중에 보고 목록으로

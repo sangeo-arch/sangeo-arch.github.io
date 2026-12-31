@@ -104,10 +104,10 @@ async function login(p) {
   await p.goto(APP);
   await p.getByRole('button', { name: '들어가기' }).first().click();
   await p.getByLabel('아이디').fill(USER);
-  await p.getByLabel('비밀번호').fill(PASS);
+  await p.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await p.getByRole('button', { name: '들어가기' }).click();
   // PC 는 들어가면 사무실 화면으로 갈 수 있다 → 로그인 칸이 사라진 뒤 처음 화면으로
-  await p.getByLabel('비밀번호').waitFor({ state: 'detached', timeout: 15000 });
+  await p.getByLabel('비밀번호', { exact: true }).waitFor({ state: 'detached', timeout: 15000 });
   await home(p);
 }
 /** 그 기기 저장소(IndexedDB)에 있는 점검·층 — 도면 해시까지 */
@@ -223,7 +223,7 @@ check('B: 들어가면 바로 집 목록 — 등록한 집이 점검일·주소�
 check('B: 납품 완료한 집은 목록에 없음', (await rowOf(b, '납품 끝난 빌딩').count()) === 0);
 check('B: 점검일이 늦은 집이 위', /푸른상가/.test(await b.getByTestId('project-row').first().textContent()));
 check('B: 첫 화면에 「새 점검 만들기」·「서버에서 점검 받기」 없음', (await b.getByRole('button', { name: /새 점검|점검 받기/ }).count()) === 0);
-check('B: 아직 안 받은 집은 「받기 ›」, 무슨 뜻인지는 목록 위에 한 번만', /받기 ›/.test(await row.textContent()) && (await b.locator('.home-first').count()) === 1 && /도면을 받아요.*인터넷/.test(await b.locator('.home-first').textContent()), await row.textContent());
+check('B: 아직 안 받은 집은 「받기 ›」, 무슨 뜻인지는 목록 위에 한 번만', /받기 ›/.test(await row.textContent()) && (await b.locator('.home-first').count()) === 1 && /인터넷이 되는 곳에서 눌러 도면을 받아/.test(await b.locator('.home-first').textContent()), await row.textContent());
 await b.waitForTimeout(500);
 await b.screenshot({ path: resolve(out, 'b-list.png') });
 const overflow = await b.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

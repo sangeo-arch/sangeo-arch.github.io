@@ -4,7 +4,7 @@
  */
 import { useState } from 'preact/hooks';
 import { SEUMTEO_GROUPS, tagOf, type ProjectView, type SeumteoItem } from '../shared/sync-model';
-import { attachTags } from './DashParts';
+import { attachTags, eul } from './DashParts';
 import { pageThumbFile, thumbFile, ukey, type UrlMap } from './dashUtil';
 import { BottomSheet, toast } from './ui';
 
@@ -40,20 +40,23 @@ export function TagPicker(props: {
   /** 고른 사진 모두에 이미 붙어 있는 항목 */
   const onAll = (it: SeumteoItem) => picked.length > 0 && picked.every((x) => x.tags.includes(tagOf(it)));
 
+  /** 고른 사진 가운데 이미 붙어 있는 장수 */
+  const someOf = (it: SeumteoItem) => picked.filter((x) => x.tags.includes(tagOf(it))).length;
+
   const pick = async (it: SeumteoItem) => {
     const tag = tagOf(it);
     if (!picked.length) return toast('고른 사진이 없어요. 사진을 먼저 골라 주세요.', true);
     if (onAll(it)) return toast('고른 사진에 이미 붙어 있는 항목이에요.');
     props.onClose();
     const add = picked.filter((x) => !x.tags.includes(tag)).map((x) => ({ photoId: x.id, tag }));
-    if (await attachTags(props.pid, add, `사진 ${ids.length}장에 「${tag}」을 붙였어요.`, props.onChanged)) await props.onDone();
+    if (await attachTags(props.pid, add, `사진 ${ids.length}장에 「${tag}」${eul(tag)} 붙였어요.`, props.onChanged)) await props.onDone();
   };
 
   const groups = SEUMTEO_GROUPS.map((g) => ({ ...g, items: g.items.filter((it) => flat(`${it.code}${it.name}`).includes(flat(q))) })).filter((g) => g.items.length > 0);
   const button = (it: SeumteoItem) => (
     <button key={it.code} class="btn btn-secondary dash-item" type="button" onClick={() => pick(it)}>
       <span class="code num">{it.code}</span> <span>{it.name}</span>
-      {onAll(it) && <span class="on"> ✓ 붙음</span>}
+      {onAll(it) ? <span class="on"> ✓ 붙음</span> : someOf(it) > 0 && <span class="some num"> {someOf(it)}장에 붙음</span>}
     </button>
   );
   return (

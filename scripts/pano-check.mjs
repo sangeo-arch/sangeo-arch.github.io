@@ -133,9 +133,9 @@ const watch = (pg, who) => {
 async function login(p) {
   await p.getByRole('button', { name: '들어가기' }).first().click();
   await p.getByLabel('아이디').fill(USER);
-  await p.getByLabel('비밀번호').fill(PASS);
+  await p.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await p.getByRole('button', { name: '들어가기' }).last().click();
-  await p.getByLabel('비밀번호').waitFor({ state: 'detached' });
+  await p.getByLabel('비밀번호', { exact: true }).waitFor({ state: 'detached' });
 }
 /** 화면 크기 점검: 옆으로 넘침 · 작은 글자 · 작은 누름 칸 */
 const layout = (p, root) =>
@@ -223,7 +223,7 @@ async function phoneThenGather() {
     pressed.push(await now());
     await p.locator('.pin.pano.selected', { hasText: String(i + 1) }).waitFor();
     if (i === 3) {
-      check('누르면 「X6로 찍고 다음 자리로」', /4번\s*X6로 찍고 다음 자리로/.test(await say.textContent()), await say.textContent());
+      check('누르면 「4번 자리에서 찍으세요」', /4번\s*자리에서 찍으세요/.test(await say.textContent()), await say.textContent());
       await p.screenshot({ path: resolve(out, '2-360-촬영.png') });
     }
     await walk();
@@ -252,7 +252,7 @@ async function phoneThenGather() {
   await p.getByRole('button', { name: '여기서 다시 찍기' }).click();
   pressed.push(await now());
   await p.locator('.sheet-panel').waitFor({ state: 'detached' });
-  check('다시 찍기: 그 자리가 지금 자리로', /1번\s*X6로/.test(await say.textContent()), await say.textContent());
+  check('다시 찍기: 그 자리가 지금 자리로', /1번\s*자리에서 찍으세요/.test(await say.textContent()), await say.textContent());
   // 새로 놓고 옮기고 지우기
   await walk();
   await sleep(300);
@@ -310,7 +310,7 @@ async function phoneThenGather() {
   const pics = ['base_1.jpg', 'base_2.jpg', 'base_5.jpg', 'big.jpg', 'base_3.jpg', 'base_6.jpg', 'base_4.jpg'];
   const files = pics.map((n, i) => ({ name: camName(at[i], i + 1), mimeType: 'image/jpeg', buffer: mark(fx(n), i + 1) }));
   const blank = async () => (await o.getByTestId('blank-360').textContent()).trim();
-  check('사진 없는 360 자리를 층별로 보기에서 알림', /^360 자리 5곳에 사진이 아직 없어요 \(.*3층 1곳.*\)\.$/.test(await blank()) && /4층 4곳/.test(await blank()), await blank());
+  check('사진 없는 360 자리를 층별로 보기에서 알림', /^360 자리 5곳에 사진이 아직 없어요 \(.*3층\s1곳.*\)\.$/.test(await blank()) && /4층\s4곳/.test(await blank()), await blank());
   const row3 = o.getByTestId('floor-list').getByRole('button', { name: /3층/ });
   check('360 자리만 있는 층은 「없음」이 아니라 「360 1곳」', /360 1곳/.test(await row3.textContent()) && (await row3.locator('.none').count()) === 0, await row3.textContent());
   await o.getByTestId('gather').click();
@@ -329,7 +329,7 @@ async function phoneThenGather() {
   check('한 장은 여쭘', /1장은 자리를 골라 주세요/.test(await o.getByTestId('pano-ask').textContent()));
   check('다시 찍기 전 사진 한 장은 뺐다고 알림', /1장은 다시 찍은 자리라 뺐어요/.test(await o.getByTestId('pano-old').textContent()));
   const bad = await o.getByTestId('pano-bad').allTextContents();
-  check('360 이 아닌 파일은 까닭과 함께 뺌', bad.length === 2 && bad.some((t) => /crack\.jpg.*360 사진이 아니에요/.test(t)) && bad.some((t) => /\.insp.*JPG로 내보낸/.test(t)), bad.join(' | '));
+  check('360 이 아닌 파일은 까닭과 함께 뺌', bad.length === 2 && bad.some((t) => /360 사진이 아니라서 뺐어요\(crack\.jpg\)/.test(t)) && bad.some((t) => /\.insp.*JPG로 내보낸/.test(t)), bad.join(' | '));
   check('시계가 다르다고 잘못 알리지 않음', (await o.getByTestId('clock-fix').count()) === 0);
   await o.waitForFunction(() => document.querySelectorAll('.pano-rows .thumb img').length >= 3, null, { timeout: 30000 });
   console.log(`   고른 뒤 처음 세 장의 작은 그림까지 ${((Date.now() - t0) / 1000).toFixed(1)}초`);
@@ -337,7 +337,6 @@ async function phoneThenGather() {
   await o.getByRole('button', { name: /나머지 2장 보기/ }).click();
   const rows = await o.getByTestId('pano-row').allTextContents();
   check('자리마다 제 사진', ['4층 360 자리 2', '4층 360 자리 3', '4층 360 자리 4', '3층 360 자리 1', '4층 360 자리 1'].every((t, i) => rows[i]?.includes(t)), rows.join(' | '));
-  await o.getByTestId('pano-ask').click();
   await o.getByTestId('pano-ask-row').getByRole('button').click();
   await o.getByTestId('spot-picker').locator('.pin.pano').first().waitFor();
   await sleep(300);
@@ -348,10 +347,10 @@ async function phoneThenGather() {
     return { x: pin.x + pin.width / 2 - plan.x, y: pin.y + pin.height / 2 - plan.y };
   }) });
   await o.getByRole('button', { name: '「4층 360 자리 3」로 하기' }).click();
-  check('고르면 6장', /X6 사진 6장 넣기/.test(await o.getByTestId('pano-run').textContent()), await o.getByTestId('pano-run').textContent());
+  check('고르면 6장', /360 사진 6장 넣기/.test(await o.getByTestId('pano-run').textContent()), await o.getByTestId('pano-run').textContent());
   await o.getByTestId('pano-run').click();
   await o.getByTestId('pano-result').waitFor({ timeout: 60000 });
-  check('6장 넣음', /X6 사진 6장을 넣었어요/.test(await o.getByTestId('pano-result').textContent()), await o.getByTestId('pano-result').textContent());
+  check('6장 넣음', /360 사진 6장을 넣었어요/.test(await o.getByTestId('pano-result').textContent()), await o.getByTestId('pano-result').textContent());
   await o.screenshot({ path: resolve(out, '8-넣은-뒤.png') });
   const v2 = await viewOf(PID);
   const p360 = v2.photos.filter((x) => x.id.startsWith('p360-'));
@@ -361,15 +360,19 @@ async function phoneThenGather() {
   };
   check('서버 원본: 자리·크기가 맞고 바이트가 그대로', p360.length === 6 && p360.every((x) => x.uploaded && x.thumb && files.some((f) => f.name === x.origName && f.buffer.length === x.size && x.id === `p360-${sha(f.buffer).slice(0, 40)}`)), p360.map(numOf).join());
   check('자리마다 넣은 장수', JSON.stringify(p360.map(numOf).sort()) === JSON.stringify(['3-1', '4-1', '4-2', '4-3', '4-3', '4-4']), p360.map(numOf).sort().join());
+  // 넣고 나면 할 일이 남지 않는다: 다시 찍기 전 사진은 「골라 주세요」로 바뀌지 않고, 더 골라도 목록에 그대로 있다
+  check('넣은 뒤: 다시 찍기 전 사진을 다시 묻지 않음', (await o.getByTestId('pano-ask').count()) === 0 && /1장은 다시 찍은 자리라 뺐어요/.test(await o.getByTestId('pano-old').textContent()));
+  await o.getByTestId('pano-input').setInputFiles([{ name: 'crack.jpg', mimeType: 'image/jpeg', buffer: fx('crack.jpg') }]);
+  check('넣은 뒤 「360 사진 더 고르기」: 남은 사진이 사라지지 않음', await seen(o.getByTestId('pano-old')));
   // 같은 사진을 또 고르면
   await o.getByTestId('pano-input').setInputFiles(files.slice(1, 4));
-  check('같은 사진을 또 고르면 이미 들어 있다고', await seen(o.getByText('고른 사진 3장은 이미 들어 있어요.')));
-  await o.getByRole('button', { name: '‹ 층별로 보기' }).click();
+  check('같은 사진을 또 고르면 이미 들어 있다고', await seen(o.getByText(/3장은 이미 들어 있어/)));
+  await o.getByRole('button', { name: '‹ 도면으로' }).click();
   // 남은 것이 있으면 그만둘지 여쭌다
   if (await o.getByText('360 사진 넣기를 그만둘까요?').isVisible().catch(() => false)) await o.getByRole('button', { name: '그만두기' }).last().click();
   await o.getByTestId('floor-list').waitFor();
   check('다 넣으면 알림이 사라짐', (await o.getByTestId('blank-360').count()) === 0);
-  check('사진 수에 360 이 몇 장인지 따로 적음(목록과 같은 수)', /사진 8장 모두 올라옴 \(360 사진 6장 포함\)$/.test((await o.locator('.dash-sub').first().textContent()).trim()), await o.locator('.dash-sub').first().textContent());
+  check('사진 수에 360 이 몇 장인지 따로 적음(목록과 같은 수)', /사진 8장 모두 올라옴 \(360\s사진 6장\s포함\)( · 항목 없는 사진 2장)?$/.test((await o.locator('.dash-sub').first().textContent()).trim()), await o.locator('.dash-sub').first().textContent());
 
   // 사무실이 사진을 넣은 자리는 휴대폰에서 지울 수 없다(휴대폰에는 그 사진이 없어 모르고 지운다)
   await p.getByTestId('project-row').filter({ hasText: '한빛빌딩' }).getByRole('button').first().click();
@@ -615,10 +618,9 @@ async function narrow() {
   await n.getByTestId('gather').click();
   await n.getByTestId('pano-input').setInputFiles([[spots[4].createdAt + 60_000, 'base_4.jpg'], [spots[0].createdAt + 5000, 'base_1.jpg']].map(([t, f], i) => ({ name: camName(t, i + 1), mimeType: 'image/jpeg', buffer: mark(fx(f), 55 + i) })));
   await n.getByTestId('pano-count').waitFor();
-  if (await n.getByTestId('pano-ask').count()) await n.getByTestId('pano-ask').click();
   goodLayout('360 사진 넣기(375)', await layout(n, '[data-testid="pano-import"]'));
   await n.screenshot({ path: resolve(out, '12-사진모으기-375.png'), fullPage: true });
-  await n.getByRole('button', { name: '‹ 층별로 보기' }).click();
+  await n.getByRole('button', { name: '‹ 도면으로' }).click();
   if (await seen(n.getByText('360 사진 넣기를 그만둘까요?'), 1500)) await n.getByRole('button', { name: '그만두기' }).last().click();
   await n.getByTestId('floor-list-select').selectOption({ index: await n.getByTestId('floor-list-select').locator('option').evaluateAll((x) => x.findIndex((e) => /4층/.test(e.textContent))) });
   await tapSquare(n.getByTestId('floor-plan'), '2');

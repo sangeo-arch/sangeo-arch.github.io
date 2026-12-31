@@ -85,13 +85,16 @@ export function officeFloors(raw: ProjectView): OfficeFloor[] {
           label = n === 1 ? String(pin.number) : `${pin.number}-${n}`;
         }
         const loc = locationLabel(pin);
-        const title = placed ? `${pinWord(sheet)} ${label}${loc ? ` · ${loc}` : ''}` : loc ? `핀 자리 모름 · ${loc}` : '층 사진';
+        const title = placed ? `${pinWord(sheet)} ${label}${loc ? ` · ${loc}` : ''}` : loc ? `층 사진 · ${loc}` : '층 사진';
         return { pin, label, title, placed, photos: photosByPin.get(pin.id) ?? [], audios: audiosByPin.get(pin.id) ?? [] };
       })
       .sort((a, b) => Number(b.placed) - Number(a.placed));
     return { sheet, groups, photos: groups.flatMap((g) => g.photos), folder: folders[i] };
   });
 }
+
+/** 사진마다 화면에 보일 이름: 「지하1층 · 핀 1 · 화장실 바닥」 */
+export const photoTitles = (floors: readonly OfficeFloor[]): Map<string, string> => new Map(floors.flatMap((f) => f.groups.flatMap((g) => g.photos.map((p) => [p.id, `${f.sheet.name} · ${g.title}`] as const))));
 
 /** 도면이 없는 곳(외부 등)에서는 핀이 아니라 「기록」 */
 export const pinWord = (s: Pick<ViewSheet, 'kind'>): string => (s.kind === 'noplan' ? '기록' : '핀');

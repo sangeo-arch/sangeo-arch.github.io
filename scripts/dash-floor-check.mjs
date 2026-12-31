@@ -249,7 +249,7 @@ console.log('시험 자료: 한빛빌딩(사진 9장) · 한빛빌딩 2(사진 5
 const login = async (pg, back) => {
   await pg.goto(`${APP}#/login?back=${encodeURIComponent(back)}`);
   await pg.getByLabel('아이디').fill(USER);
-  await pg.getByLabel('비밀번호').fill(PASS);
+  await pg.getByLabel('비밀번호', { exact: true }).fill(PASS);
   await pg.getByRole('button', { name: '들어가기' }).click();
 };
 const pc = await browser.newContext({ viewport: { width: 1366, height: 860 }, acceptDownloads: true });
@@ -275,7 +275,7 @@ const save = async (pg, act, name) => {
 
 console.log('층·도면·핀 ↔ 사진');
 const list = await a.locator('[data-testid="floor-list"] button').allTextContents();
-check('층 목록에 사진 수, 사진 없는 층은 「없음」', list.join('|') === '지하3층없음|지하2층3장|8층5장|외부1장', list.join(' | '));
+check('층 목록에 사진 수, 사진 없는 층은 「사진 없음」', list.join('|') === '지하3층사진 없음|지하2층3장|8층5장|외부1장', list.join(' | '));
 check('사진이 있는 첫 층이 열려 있음', (await floorBtn('지하2층').getAttribute('aria-pressed')) === 'true');
 await floorBtn('8층').click();
 await pinAt(a, '1').waitFor();
@@ -470,7 +470,7 @@ await a.getByRole('button', { name: '5장 넣기' }).click();
 await a.locator('[data-testid="import-result"]').waitFor({ timeout: 30000 });
 const again = await a.locator('[data-testid="import-result"]').textContent();
 check('같은 사진을 또 넣어도 두 벌이 되지 않음', /새로 넣은 사진이 없어요/.test(again) && /5장은 이미 들어 있어서/.test(again) && (await viewOf(MAIN)).photos.length === 14, again);
-await a.getByRole('button', { name: '층별로 보기' }).last().click();
+await a.getByRole('button', { name: '도면에서 보기' }).last().click();
 
 console.log('다른 점검에서 사진 가져오기');
 await a.getByTestId('add-photos').click();
