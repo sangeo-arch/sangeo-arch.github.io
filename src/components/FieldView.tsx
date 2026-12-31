@@ -594,7 +594,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         <span class="title">
           {project.name}
           {upLine && (
-            <span class="title-sub num" data-testid="field-up">
+            <span class={`title-sub num${upLine.done ? '' : ' wait'}`} data-testid="field-up">
               <span class="tall-only">사진 </span>
               {upLine.text}
             </span>
@@ -632,7 +632,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             <span class="tall-only">건물 전체 </span>지난번 지적 <strong class="num">{prior.items.length}개</strong>
             {priorDone ? <span class="num"> 중 {priorDone}개 기록함</span> : ' 보기'}
           </span>
-          <span class="go">›</span>
+          <span class="go chev">›</span>
         </button>
       )}
       {pendingPrior && (
@@ -1002,7 +1002,7 @@ function MenuRow(props: { name: string; sub: string; danger?: boolean; onClick()
           </span>
           <span class="sub">{props.sub}</span>
         </span>
-        <span class="go">›</span>
+        <span class="go chev">›</span>
       </button>
     </li>
   );

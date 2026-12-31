@@ -3,7 +3,7 @@
  * 왼쪽 층 목록 · 가운데 도면과 핀 · 오른쪽 사진. 핀을 누르면 그 사진이 맨 앞으로, 사진을 누르면 그 핀이 크고 짙게.
  * 받기 네 가지(전체·이 층·고른 사진·한 장)와 다른 층으로 옮기기도 여기서.
  */
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { go } from '../hooks';
 import { isOfficeFloor } from '../lib/officeRegister';
 import { hasContent, hasText, notMoved, officeFloors, photoPlaces, photoTitles, pinWord, planMove, planMoveBack, wireProjectOf, withLost, type MovePlan, type OfficeFloor, type PinGroup } from '../lib/officePhotos';
@@ -30,7 +30,7 @@ interface Moved {
   to: AnyFloor;
 }
 
-export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; onChanged(): void | Promise<void> }) {
+export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; onInner(open: boolean): void; onChanged(): void | Promise<void> }) {
   const { pid, view, urls } = props;
   const floors = useMemo(() => officeFloors(view), [view]);
   const names = useMemo(() => photoPlaces(view, floors), [view, floors]);
@@ -65,6 +65,10 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
     const ids = new Set(view.photos.map((p) => p.id));
     setSelected((s) => ([...s].every((id) => ids.has(id)) ? s : new Set([...s].filter((id) => ids.has(id)))));
   }, [view]);
+
+  /** 안쪽 화면이 열려 있나 — 그 자리가 지워졌으면 층 화면이 보인다 */
+  const inside = typeof panel === 'string' || (!!panel && spots.some((s) => s.pin.id === panel.spot));
+  useLayoutEffect(() => props.onInner(inside), [inside]);
 
   if (panel === 'import') return <ImportPanel pid={pid} view={view} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
   if (panel === 'merge') return <MergePanel pid={pid} view={view} onChanged={props.onChanged} onClose={() => setPanel(null)} />;
@@ -188,7 +192,8 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
             이 층 받기 {floor.photos.length > 0 && <span class="num">({floor.photos.length}장)</span>}
           </button>
         )}
-        <button class="btn btn-secondary" type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
+        {/* 이 화면의 채운 단추는 하나. 더 급한 것(360 할 일, 고른 사진의 「항목 붙이기」)이 채워져 있으면 비켜 준다 */}
+        <button class={`btn ${blank360 || selected.size > 0 || !total ? 'btn-secondary' : 'btn-primary'}`} type="button" disabled={!total && !view.audios.length} onClick={() => receivePhotos(pid, { kind: 'all' })}>
           전체 받기 <span class="num">(<span class="dash-wide-only">사진 </span>{total}장)</span>
         </button>
         <button class="btn btn-secondary" type="button" data-testid="add-photos" onClick={() => setAdding(true)}>
@@ -204,7 +209,8 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
       {blank360 && (
         <div class="dash-group dash-left" data-testid="todo-360">
           <p data-testid="blank-360">{blank360}</p>
-          <button class="btn btn-primary" type="button" data-testid="gather" onClick={() => setPanel('gather')}>
+          {/* 사진을 고르면 아래 「항목 붙이기」가 채워진다 → 채운 단추는 하나만 */}
+          <button class={`btn ${selected.size > 0 ? 'btn-secondary' : 'btn-primary'}`} type="button" data-testid="gather" onClick={() => setPanel('gather')}>
             360 사진 넣기
           </button>
         </div>
@@ -219,7 +225,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
                     <span class="name">{x.name}</span>
                     <span class="sub">{x.sub}</span>
                   </span>
-                  <span class="go">›</span>
+                  <span class="go chev">›</span>
                 </button>
               </li>
             ))}
@@ -272,16 +278,18 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
           <FloorPlan pid={pid} onChanged={props.onChanged} floor={floor} spots={spots.filter((s) => s.pin.sheetId === floor.sheet.id)} onSpot={(id) => setPanel({ spot: id })} plan={plans.get(floor.sheet.id)} hotPin={hotPin} focus={focus} onTap={tapPin} onRetry={() => load(floor.sheet.id, true)} onReceive={() => receivePhotos(pid, { kind: 'floor', sheetId: floor.sheet.id })} />
           <section class="dash-floor-photos" ref={photosRef} data-testid="floor-photos">
             <div class="dash-item-head">
-              <h2>
-                사진 <span class="cap num">{floor.photos.length}장</span>
-              </h2>
+              <div>
+                <h2>
+                  사진 <span class="cap num">{floor.photos.length}장</span>
+                </h2>
+                {floor.photos.length > 0 && <p class="small muted">사진을 누르면 골라져요.</p>}
+              </div>
               {floor.photos.length > 0 && (
                 <button class="link" type="button" onClick={() => toggle(floor.photos.map((p) => p.id))}>
                   {floor.photos.every((p) => selected.has(p.id)) ? '이 층만 취소' : '이 층 모두 고르기'}
                 </button>
               )}
             </div>
-            {floor.photos.length > 0 && <p class="small muted">사진을 누르면 골라져요.</p>}
             {shownGroups.map((g) => (
               <Group
                 key={g.pin.id}

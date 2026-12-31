@@ -358,7 +358,20 @@ await a.locator('[data-testid="order-item"]').nth(1).getByRole('button', { name:
 await a.getByText('사진 3장을 받았어요.').waitFor({ timeout: 30000 });
 await a.getByRole('tab', { name: '층별로 보기' }).click();
 await a.getByRole('tab', { name: '세움터 순서로 받기' }).click();
-check('다른 탭에 다녀와도 복사·받은 표시가 남음', (await doneText()).trim() === '설명 3장 중 1장 복사함 · ✓ 사진 받음', await doneText());
+const second = a.locator('[data-testid="order-item"]').nth(1);
+const marks = async () => `${(await doneText()).trim()} / ${await second.getByRole('button', { name: '✓ 사진 받음' }).count()} / ${await second.getByRole('button', { name: '✓ 복사함' }).count()} / ${(await a.getByTestId('order-sum').textContent()).trim()}`;
+check('다른 탭에 다녀와도 복사·받은 표시가 남음', (await marks()) === '설명 3장 중 1장 복사함 / 1 / 1 / 항목 4개 중 0개 끝냄', await marks());
+for (const n of [2, 3]) {
+  await second.getByRole('button', { name: '설명 복사' }).first().click();
+  // 표시가 바뀐 뒤에 다음 것을 누른다(바로 누르면 같은 단추를 두 번 누르게 된다)
+  await second.getByRole('button', { name: '✓ 복사함' }).nth(n - 1).waitFor();
+}
+await a.getByTestId('order-sum').getByText('1개 끝냄').waitFor();
+await a.reload();
+await a.getByRole('tab', { name: '세움터 순서로 받기' }).click();
+await second.waitFor();
+check('사진도 받고 설명도 다 복사하면 「끝냄」, 새로 고쳐도 남음', (await marks()) === '✓ 설명 3장 모두 복사함 / 1 / 3 / 항목 4개 중 1개 끝냄' && /✓ 끝냄/.test(await second.locator('h2').textContent()), await marks());
+await a.screenshot({ path: resolve(out, 'order-done.png'), fullPage: true });
 await sleep(500);
 const gotNames = [];
 const gotHashes = [];

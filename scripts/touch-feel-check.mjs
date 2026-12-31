@@ -64,9 +64,22 @@ const silent = (pg) =>
       .filter((e) => e.checkVisibility() && !e.disabled && !sels.some((s) => e.matches(s)))
       .map((e) => `${e.tagName}.${e.className} «${e.textContent.trim().slice(0, 16)}»`);
   });
+/** 테두리도 바탕도 없는 단추(2027-01-01). 줄 전체를 누르는 것은 안에 단추 모양(.go)이 있어야 하고, 점검 화면의 밑줄 탭만 예외 */
+const bare = (pg) =>
+  pg.evaluate(() => {
+    const boxed = (e, more) => {
+      const s = getComputedStyle(e, more);
+      return (parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== 'none' && parseFloat(s.borderLeftWidth) > 0) || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor);
+    };
+    return [...document.querySelectorAll('button, a[href], summary')]
+      .filter((e) => e.checkVisibility() && !e.closest('.dash-tabs') && !e.querySelector('img') && !boxed(e) && !boxed(e, '::after') && ![...e.querySelectorAll('.go')].some((g) => boxed(g)))
+      .map((e) => `${e.tagName}.${e.className} «${e.textContent.trim().slice(0, 16)}»`);
+  });
 const heard = async (pg, where) => {
   const left = await silent(pg);
   ok(`① ${where}: 눌린 표시 없는 단추·링크 0`, left.length === 0, `${left.length}개 ${left.slice(0, 4).join(' | ')}`);
+  const plain = await bare(pg);
+  ok(`① ${where}: 글자뿐인 단추 0(모두 단추 모양)`, plain.length === 0, `${plain.length}개 ${plain.slice(0, 4).join(' | ')}`);
 };
 const login = async (pg) => {
   await pg.getByRole('button', { name: '들어가기' }).first().click();
@@ -121,7 +134,7 @@ async function phone() {
   await row.waitFor();
   await pg.waitForTimeout(700);
   await press(pg, row, '집 목록 줄', { what: '글자 옆 12px까지 물듦', test: (s) => s.includes('-12px') });
-  await press(pg, pg.locator('.link').first(), '글자 단추', { what: '글자 옆 8px까지 물듦', test: (s) => s.includes('-8px') });
+  await press(pg, pg.locator('.link').first(), '글자 단추');
   await heard(pg, '첫 화면');
 
   await pg.goto(floor);

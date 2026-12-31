@@ -3,6 +3,7 @@
  * placing 이면 한 번 톡 = 그 자리에 핀(끌거나 확대하는 동작은 핀으로 치지 않음).
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { dodge, nudge, planInk, type PlanInk, type Shift } from '../lib/planInk';
 
 export interface PlanPin {
   id: string;
@@ -64,11 +65,39 @@ function Fan(props: { deg: number; wide: number; left: number; top: number }) {
   );
 }
 
+/**
+ * 번호가 방 이름을 비켜서면, 진짜 자리에 점을 남기고 번호까지 줄로 잇는다.
+ * 줄은 번호들보다 먼저 그려 남의 숫자를 덮지 않고, stub(제 번호의 흰 테두리를 지나는 토막)만 나중에 그린다
+ */
+function Tie(props: { shift: Shift; pano: boolean; left: number; top: number; stub?: boolean }) {
+  const { dx, dy } = props.shift;
+  const far = Math.hypot(dx, dy);
+  // 조금만 민 것(고른 핀)은 진짜 자리가 번호 안에 있다
+  if (far < 27) return null;
+  const at = (short: number) => [(dx * (far - short)) / far, (dy * (far - short)) / far];
+  const to = (short: number) => ({ x2: at(short)[0], y2: at(short)[1] });
+  return (
+    <svg class={`pin-tie${props.pano ? ' pano' : ''}`} viewBox="-60 -60 120 120" aria-hidden="true" style={{ left: `${props.left}px`, top: `${props.top}px` }}>
+      {props.stub ? (
+        <line x1={at(24)[0]} y1={at(24)[1]} {...to(15)} />
+      ) : (
+        <>
+          <line class="edge" {...to(18)} />
+          <circle r="4.5" />
+          <line {...to(16)} />
+        </>
+      )}
+    </svg>
+  );
+}
+
 /** 확대·축소·전체 보기 단추가 차지하는 자리: 아래 한 줄이면 높이, 오른쪽 한 줄이면 폭 */
 const CTL_ROW = 56;
 const CTL_COL = 72;
 const TAP_SLOP = 10;
 const PIN_HIT = 24;
+/** 그려진 번호의 반지름 */
+const BADGE_HIT = 17;
 
 export function PlanViewer(props: Props) {
   const { width: W, height: H } = props;
@@ -84,6 +113,35 @@ export function PlanViewer(props: Props) {
   const raf = useRef(0);
   const propsRef = useRef(props);
   propsRef.current = props;
+
+  /** 도면의 글자 자리(그림이 뜬 뒤에 잰다) */
+  const [ink, setInk] = useState<{ src: string; ink: PlanInk | null } | null>(null);
+  const inkRef = useRef(ink);
+  inkRef.current = ink;
+  const shifts = useRef<{ pins: PlanPin[]; step: number; ink: PlanInk; big: string | null; base: Map<string, Shift>; map: Map<string, Shift> } | null>(null);
+  /** 두 손가락으로 키우고 줄이는 중 — 번호가 튀지 않게 손을 뗀 뒤에 다시 정한다 */
+  const pinching = useRef(false);
+  /** 번호마다 비켜 그릴 만큼. 확대가 눈에 띄게 달라질 때만 다시 정한다 */
+  const shiftOf = (id: string): Shift | undefined => {
+    const now = inkRef.current;
+    const { pins, src, under, selectedId } = propsRef.current;
+    if (!now?.ink || now.src !== src) return undefined;
+    // 고른 핀이 커지는 곳은 사무실 화면뿐이다(`dashboard.css` .dash-plan .pin.selected)
+    const big = (under && selectedId) || null;
+    const step = Math.round(Math.log(view.current.s) / Math.log(1.1));
+    const c = shifts.current;
+    if (!c || c.pins !== pins || (c.step !== step && !pinching.current) || c.ink !== now.ink || c.big !== big) {
+      const s = 1.1 ** step;
+      const drawn = { w: W * s, h: H * s };
+      const base = dodge(pins, now.ink, drawn, c?.ink === now.ink ? c.base : undefined);
+      const map = new Map(base);
+      const pin = pins.find((p) => p.id === big);
+      const to = pin && nudge(pin, map.get(pin.id), now.ink, drawn, pin.kind === 'pano' ? 24 : 31);
+      if (pin && to) map.set(pin.id, to);
+      shifts.current = { pins, step, ink: now.ink, big, base, map };
+    }
+    return shifts.current!.map.get(id);
+  };
 
   const render = useCallback(() => {
     if (raf.current) return;
@@ -197,6 +255,12 @@ export function PlanViewer(props: Props) {
       return { x: e.clientX - r.left, y: e.clientY - r.top };
     };
 
+    const settle = () => {
+      if (!pinching.current || pts.size > 0) return;
+      pinching.current = false;
+      render();
+    };
+
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       try {
@@ -230,6 +294,7 @@ export function PlanViewer(props: Props) {
         const mid = { x: (p.x + other.x) / 2, y: (p.y + other.y) / 2 };
         const dist = Math.hypot(p.x - other.x, p.y - other.y) || 1;
         pts.set(e.pointerId, p);
+        pinching.current = true;
         const v = view.current;
         view.current = { ...v, tx: v.tx + (mid.x - prevMid.x), ty: v.ty + (mid.y - prevMid.y) };
         zoomAt(mid.x, mid.y, dist / prevDist);
@@ -240,11 +305,20 @@ export function PlanViewer(props: Props) {
     const tap = (px: number, py: number) => {
       const pr = propsRef.current;
       const v = view.current;
+      // 눈에 보이는 번호가 먼저, 없으면 비켜 선 번호의 진짜 자리(점)
       let best: { id: string; d: number } | null = null;
+      let spot: { id: string; d: number } | null = null;
       for (const pin of pr.pins) {
-        const d = Math.hypot(v.tx + pin.x * W * v.s - px, v.ty + pin.y * H * v.s - py);
-        if (d <= PIN_HIT && (!best || d < best.d)) best = { id: pin.id, d };
+        const x = v.tx + pin.x * W * v.s;
+        const y = v.ty + pin.y * H * v.s;
+        const off = shiftOf(pin.id);
+        const d = Math.hypot(x + (off?.dx ?? 0) - px, y + (off?.dy ?? 0) - py);
+        // 새 자리를 놓는 중이면 비켜 선 번호는 그 위를 바로 눌렀을 때만 — 번호 옆은 아직 빈 자리다
+        if (d <= (off && pr.placing ? BADGE_HIT : PIN_HIT) && (!best || d < best.d)) best = { id: pin.id, d };
+        const real = off ? Math.hypot(x - px, y - py) : Infinity;
+        if (real <= PIN_HIT && (!spot || real < spot.d)) spot = { id: pin.id, d: real };
       }
+      best ??= spot;
       if (pr.placing) {
         const ix = (px - v.tx) / v.s / W;
         const iy = (py - v.ty) / v.s / H;
@@ -268,6 +342,7 @@ export function PlanViewer(props: Props) {
       if (!pts.has(e.pointerId)) return;
       const p = local(e);
       pts.delete(e.pointerId);
+      settle();
       if (gesture && pts.size === 0) {
         const g = gesture;
         gesture = null;
@@ -276,6 +351,7 @@ export function PlanViewer(props: Props) {
     };
     const onCancel = (e: PointerEvent) => {
       pts.delete(e.pointerId);
+      settle();
       if (pts.size === 0) gesture = null;
     };
     const onWheel = (e: WheelEvent) => {
@@ -319,19 +395,41 @@ export function PlanViewer(props: Props) {
           src={props.src}
           alt=""
           draggable={false}
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            const { src } = props;
+            // 도면이 먼저 보이고 나서 잰다
+            setTimeout(async () => {
+              if (!img.isConnected || propsRef.current.src !== src) return;
+              const ink = await planInk(img);
+              if (img.isConnected && propsRef.current.src === src) setInk({ src, ink });
+            });
+          }}
           style={{ width: `${W}px`, height: `${H}px`, transform: `translate(${v.tx}px, ${v.ty}px) scale(${v.s})` }}
         />
         {props.pins.map((p) => p.look && <Fan key={`fan-${p.id}`} {...p.look} left={v.tx + p.x * W * v.s} top={v.ty + p.y * H * v.s} />)}
-        {props.pins.map((p) => (
-          <span
-            key={p.id}
-            class={`pin${p.kind === 'pano' ? ' pano' : ''}${p.hasPhoto ? '' : ' nophoto'}${p.id === props.selectedId ? ' selected' : ''}${p.id === props.movingId ? ' moving' : ''}`}
-            style={{ left: `${v.tx + p.x * W * v.s}px`, top: `${v.ty + p.y * H * v.s}px` }}
-            aria-label={`${p.kind === 'pano' ? '360 자리' : '핀'} ${p.label ?? p.number}`}
-          >
-            {p.label ?? p.number}
-          </span>
-        ))}
+        {props.pins.map((p) => {
+          const off = shiftOf(p.id);
+          return off && <Tie key={`tie-${p.id}`} shift={off} pano={p.kind === 'pano'} left={v.tx + p.x * W * v.s} top={v.ty + p.y * H * v.s} />;
+        })}
+        {props.pins.map((p) => {
+          const off = shiftOf(p.id);
+          return (
+            <span
+              key={p.id}
+              class={`pin${p.kind === 'pano' ? ' pano' : ''}${p.hasPhoto ? '' : ' nophoto'}${p.id === props.selectedId ? ' selected' : ''}${p.id === props.movingId ? ' moving' : ''}`}
+              style={{ left: `${v.tx + p.x * W * v.s + (off?.dx ?? 0)}px`, top: `${v.ty + p.y * H * v.s + (off?.dy ?? 0)}px` }}
+              aria-label={`${p.kind === 'pano' ? '360 자리' : '핀'} ${p.label ?? p.number}`}
+            >
+              {p.label ?? p.number}
+            </span>
+          );
+        })}
+        {/* 고른 핀은 바깥 테두리가 파래서 토막이 없어도 이어져 보인다 */}
+        {props.pins.map((p) => {
+          const off = p.id !== props.selectedId && shiftOf(p.id);
+          return off && <Tie key={`stub-${p.id}`} stub shift={off} pano={p.kind === 'pano'} left={v.tx + p.x * W * v.s} top={v.ty + p.y * H * v.s} />;
+        })}
       </div>
       {props.hint && <div class={props.asking ? 'plan-say' : 'plan-hint'}>{props.hint}</div>}
     </>

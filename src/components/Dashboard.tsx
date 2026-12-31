@@ -123,6 +123,7 @@ export function DashList(props: { query: string; updateReady: boolean; onUpdate(
   const [load, setLoad] = useState<Load<ProjectListItem[]>>({ state: 'loading' });
   const [f, setF] = useState<DashFilter>(() => parseFilter(new URLSearchParams(props.query)));
   const [showTrash, setShowTrash] = useState(false);
+  const slim = useSlim();
   const [registering, setRegistering] = useState(false);
   // 연도·지역·용도 칸은 찾을 때만 편다(점검이 첫 화면에 보이게). 걸러 둔 값이 있으면 늘 보인다
   const [moreOpen, setMoreOpen] = useState(false);
@@ -169,14 +170,18 @@ export function DashList(props: { query: string; updateReady: boolean; onUpdate(
     toast('이 PC에서 로그아웃했어요.');
     go('/');
   };
+  const trash = (
+    <button class="link" type="button" aria-expanded={showTrash} aria-controls="list-trash" onClick={() => setShowTrash(!showTrash)}>
+      {showTrash ? '휴지통 닫기' : '휴지통'}
+    </button>
+  );
   return (
     <div class="page wide dash">
       <header class="topbar topbar-nav">
         <Logo />
         <TopNav>
-          <button class="link" type="button" aria-expanded={showTrash} aria-controls="list-trash" onClick={() => setShowTrash(!showTrash)}>
-            {showTrash ? '휴지통 닫기' : '휴지통'}
-          </button>
+          {/* 휴대폰에서는 제목 줄에 — 셋을 한 줄에 놓으면 머리가 두 줄이 된다 */}
+          {!slim && trash}
           {/* 휴대폰에는 로그아웃 없음(현장 앱과 같은 로그인 — 나가면 사진 올리기도 멈춤) */}
           {!touchOnly && (
             <button class="link" type="button" onClick={onLogout}>
@@ -189,6 +194,7 @@ export function DashList(props: { query: string; updateReady: boolean; onUpdate(
       {props.updateReady && <UpdateBar onUpdate={props.onUpdate} />}
       <div class="dash-title">
         <h1>점검 목록</h1>
+        {slim && trash}
         {/* 집 등록은 PC 에서만(2026-12-31 사장님 「휴대폰에서는 집 등록 못함 대시보드에서만 하도록」) */}
         {!touchOnly && (
           <button class="btn btn-primary" type="button" onClick={() => setRegistering(true)}>
@@ -341,12 +347,27 @@ async function copyText(text: string) {
 }
 
 type DashTab = 'floor' | 'tag' | 'order' | 'info';
-const TABS: { key: DashTab; label: string }[] = [
-  { key: 'floor', label: '층별로 보기' },
-  { key: 'tag', label: '사진에 항목 붙이기' },
-  { key: 'order', label: '세움터 순서로 받기' },
-  { key: 'info', label: '건물 정보·서류' },
+/** 이름을 두 도막으로 — 휴대폰에서는 두 줄로 접어 탭 네 개를 한 줄에 놓는다 */
+const TABS: { key: DashTab; label: [string, string] }[] = [
+  { key: 'floor', label: ['층별로 ', '보기'] },
+  { key: 'tag', label: ['사진에 항목 ', '붙이기'] },
+  { key: 'order', label: ['세움터 순서로 ', '받기'] },
+  { key: 'info', label: ['건물 ', '정보·서류'] },
 ];
+
+/** 머리를 줄이는 화면: 휴대폰과 눕힌 휴대폰. `dashboard.css` 맨 아래 「휴대폰 머리」와 같은 조건이어야 한다 */
+const SLIM = '(max-width: 699px), (orientation: landscape) and (max-height: 540px)';
+function useSlim(): boolean {
+  const [on, setOn] = useState(() => window.matchMedia(SLIM).matches);
+  useEffect(() => {
+    const m = window.matchMedia(SLIM);
+    const sync = () => setOn(m.matches);
+    sync();
+    m.addEventListener('change', sync);
+    return () => m.removeEventListener('change', sync);
+  }, []);
+  return on;
+}
 
 // ── 점검 하나 ────────────────────────────────────────────
 export function DashProject(props: { pid: string }) {
@@ -359,6 +380,9 @@ export function DashProject(props: { pid: string }) {
   const [tab, setTab] = useState<DashTab>('floor');
   /** 방금 올린 서류 — 「사진에 항목 붙이기」로 옮겨 가 그 쪽을 골라 둔다 */
   const [fresh, setFresh] = useState<{ pages: string[]; doc: string } | null>(null);
+  const slim = useSlim();
+  /** 층별로 보기 안의 안쪽 화면(사진 넣기·360)이 열려 있는지 — 휴대폰에서는 그동안 탭과 진행 상태를 접는다 */
+  const [inner, setInner] = useState(false);
 
   const refresh = useCallback(
     async (opts: { quiet?: boolean; urls?: boolean } = {}) => {
@@ -398,11 +422,13 @@ export function DashProject(props: { pid: string }) {
   const untagged = view?.photos.filter((p) => p.tags.length === 0).length ?? 0;
   const sum = { photos: (view?.counts.photos ?? 0) + n360, photosUp: (view?.counts.photosUp ?? 0) + (view?.panos?.photos ?? []).filter((p) => p.uploaded).length };
   return (
-    <div class="page wide dash">
+    <div class={`page wide dash${inner && tab === 'floor' ? ' dash-inner' : ''}`}>
       <div class="topbar topbar-nav">
-        <button class="back" type="button" onClick={() => go(listPath())}>
-          ‹ 점검 목록
+        <button class="back" type="button" aria-label={slim ? '점검 목록으로' : undefined} onClick={() => go(listPath())}>
+          ‹ {slim ? '목록' : '점검 목록'}
         </button>
+        {/* 휴대폰: 이름을 이 줄에 넣어 일하는 칸을 위로(2027-01-01 사장님 승인) */}
+        {slim && view?.project && <h1 class="title">{view.project.name || '(이름 없음)'}</h1>}
         <TopNav>
           <SwitchButton to="field" onClick={() => go('/')} />
         </TopNav>
@@ -414,20 +440,26 @@ export function DashProject(props: { pid: string }) {
         <>
           <div class="dash-head">
             <div>
-              <h1>{view.project.name || '(이름 없음)'}</h1>
-              <p class="dash-sub num">
-                {formatDate(view.project.date)}
-                {' · '}
-                {photoCountText(sum)}
-                {sum.photos > 0 && sum.photosUp >= sum.photos && ' 모두 올라옴'}
-                {n360 > 0 && ` (360\u00a0사진 ${n360}장\u00a0포함)`}
-                {untagged > 0 && (
-                  <span class="dash-wide-only">
-                    {' · '}
-                    <span data-testid="head-left">항목 없는 사진 {untagged}장</span>
-                  </span>
-                )}
-              </p>
+              {!slim && <h1>{view.project.name || '(이름 없음)'}</h1>}
+              {slim ? (
+                <p class="dash-sub num">
+                  <span>{formatDate(view.project.date)}</span> <span>{photoCountText(sum)}</span>
+                </p>
+              ) : (
+                <p class="dash-sub num">
+                  {formatDate(view.project.date)}
+                  {' · '}
+                  {photoCountText(sum)}
+                  {sum.photos > 0 && sum.photosUp >= sum.photos && ' 모두 올라옴'}
+                  {n360 > 0 && ` (360\u00a0사진 ${n360}장\u00a0포함)`}
+                  {untagged > 0 && (
+                    <>
+                      {' · '}
+                      <span data-testid="head-left">항목 없는 사진 {untagged}장</span>
+                    </>
+                  )}
+                </p>
+              )}
             </div>
             <StagePicker
               pid={pid}
@@ -452,11 +484,15 @@ export function DashProject(props: { pid: string }) {
                   if (t.key !== tab) refresh({ quiet: true });
                 }}
               >
-                {t.label}
+                <span>
+                  <span>{t.label[0]}</span>
+                  <wbr />
+                  <span>{t.label[1]}</span>
+                </span>
               </button>
             ))}
           </div>
-          {tab === 'floor' && <FloorTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} />}
+          {tab === 'floor' && <FloorTab pid={pid} view={view} urls={urls} onInner={setInner} onChanged={() => refresh({ quiet: true })} />}
           {tab === 'tag' && <TagTab pid={pid} view={view} urls={urls} fresh={fresh} onChanged={() => refresh({ quiet: true })} />}
           {tab === 'order' && <OrderTab pid={pid} view={view} urls={urls} onTag={() => setTab('tag')} />}
           {tab === 'info' && (
@@ -756,7 +792,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
                 {/* 기록째 지우기는 그 기록 사진을 모두 골랐을 때(또는 사진이 없을 때)만, 다른 단추와 떨어진 맨 아래에(2026-12-31) */}
                 {!floorGroup && g.photos.every((p) => selected.has(p.id)) && (
                   <button
-                    class="link danger"
+                    class="link danger dash-pin-del"
                     type="button"
                     onClick={async () => {
                       if (await trashPin(pid, rawPin, g.photos)) props.onChanged();
@@ -919,8 +955,12 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap; onTag()
 
   const doneLine = (g: (typeof groups)[number]) => {
     const n = g.photos.filter((x) => done.has(copyKey(g.item.code, x))).length;
-    return [n && (n === g.photos.length ? `✓ 설명 ${n}장 모두 복사함` : `설명 ${g.photos.length}장 중 ${n}장 복사함`), done.has(gotKey(g.item.code, g.photos)) && '✓ 사진 받음'].filter(Boolean).join(' · ');
+    return n && (n === g.photos.length ? `✓ 설명 ${n}장 모두 복사함` : `설명 ${g.photos.length}장 중 ${n}장 복사함`);
   };
+  const gotAll = (g: (typeof groups)[number]) => done.has(gotKey(g.item.code, g.photos));
+  /** 사진도 받고 설명도 모두 복사한 항목 */
+  const finished = (g: (typeof groups)[number]) => gotAll(g) && g.photos.every((x) => done.has(copyKey(g.item.code, x)));
+  const ends = groups.filter(finished).length;
 
   if (groups.length === 0)
     return (
@@ -934,7 +974,7 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap; onTag()
   return (
     <>
       <p class="lead" style="margin-top:12px">
-        설명은 복사해 세움터에 붙이고, 사진은 항목마다 받으세요.
+        설명은 복사해 세움터에 붙이고, 사진은 항목마다 받으세요. 한 것에는 ✓ 표시가 이 {isTouchOnly() ? '휴대폰' : 'PC'}에 남아요.
       </p>
       {left > 0 && (
         <div class="dash-group dash-left" data-testid="order-left">
@@ -946,17 +986,22 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap; onTag()
           </button>
         </div>
       )}
+      {/* 하다가 세움터에 다녀와도 어디까지 했는지 맨 위에서 보이게. 적는 곳은 이 브라우저뿐이다 */}
+      <p class="dash-order-sum num" data-testid="order-sum">
+        항목 {groups.length}개 중 <strong>{ends}개 끝냄</strong>
+      </p>
       {groups.map((g) => (
         <section key={g.item.code} data-testid="order-item">
           <div class="dash-item-head">
             <h2>
+              {finished(g) && <span class="dash-end">✓ 끝냄</span>}
               {g.item.code} {g.item.name} <span class="cap num">사진 {g.photos.length}장</span>
             </h2>
-            <button class="btn btn-secondary" type="button" onClick={() => download(g.item.code, g.photos)}>
-              사진 받기
+            <button class={`btn btn-secondary${gotAll(g) ? ' did' : ''}`} type="button" title={gotAll(g) ? '누르면 다시 받아요' : undefined} onClick={() => download(g.item.code, g.photos)}>
+              {gotAll(g) ? '✓ 사진 받음' : '사진 받기'}
             </button>
           </div>
-          {doneLine(g) && (
+          {!!doneLine(g) && (
             <p class="dash-order-done num" data-testid="order-done">
               {doneLine(g)}
             </p>
@@ -972,7 +1017,7 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap; onTag()
                     <p class="dash-caption">{x.caption}</p>
                     <p class="dash-file">{seumteoFileName(g.item.code, x.caption, i + 1, x.ext)}</p>
                   </div>
-                  <button class="btn btn-secondary btn-sm" type="button" onClick={async () => (await copyText(x.caption)) && mark(copyKey(g.item.code, x))}>
+                  <button class={`btn btn-secondary btn-sm${done.has(copyKey(g.item.code, x)) ? ' did' : ''}`} type="button" title={done.has(copyKey(g.item.code, x)) ? '누르면 다시 복사해요' : undefined} onClick={async () => (await copyText(x.caption)) && mark(copyKey(g.item.code, x))}>
                     {done.has(copyKey(g.item.code, x)) ? '✓ 복사함' : '설명 복사'}
                   </button>
                 </li>

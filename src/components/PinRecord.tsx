@@ -281,13 +281,13 @@ export function PinRecord(props: Props) {
         <p class="cap" style="margin:8px 0 0">휴대폰을 가로로 눕혀, 멀리서 한 장 → 가까이 한 장.</p>
         </>
       )}
-      <div class="link-row">
+      <div class="link-row photo-ways">
         <button class="link" type="button" onClick={() => openPicker(albumRef.current, false)}>
           앨범에서 사진 넣기
         </button>
         {canLiveCamera() && (
           <button class="link" type="button" onClick={() => openPicker(camRef.current, true)}>
-            휴대폰 카메라 앱으로 찍기
+            휴대폰 카메라 앱
           </button>
         )}
       </div>

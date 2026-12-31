@@ -151,6 +151,13 @@ const seen = async (loc, timeout = 8000) => {
   }
 };
 const overflow = (pg) => pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+/** 글자가 테두리 밖으로 나온 단추 */
+const spilled = (pg) =>
+  pg.evaluate(() =>
+    [...document.querySelectorAll('button, a[href], summary')]
+      .filter((e) => e.checkVisibility() && !e.querySelector('img') && !e.classList.contains('row-btn') && e.scrollWidth > e.clientWidth + 1)
+      .map((e) => `«${e.textContent.trim().slice(0, 16)}» ${e.scrollWidth}>${e.clientWidth}`),
+  );
 /** 보이는 글자 중 13px 미만 */
 const tinyText = (pg) =>
   pg.evaluate(() => {
@@ -202,9 +209,11 @@ async function run(label, ctxOpts, phone) {
   const shot = (name) => pg.screenshot({ path: resolve(out, `${W}-${name}.png`), fullPage: true });
   const ov = {};
   const tiny = new Set();
+  const spill = new Set();
   const measure = async (name) => {
     ov[name] = await overflow(pg);
     for (const t of await tinyText(pg)) tiny.add(`${name}: ${t}`);
+    for (const t of await spilled(pg)) spill.add(`${name}: ${t}`);
     await shot(name);
   };
 
@@ -296,6 +305,29 @@ async function run(label, ctxOpts, phone) {
   h = await headInfo(pg);
   check(`[${label}] 점검 화면 머리: 「‹ 점검 목록」과 같은 줄 오른쪽에 「현장 앱 ›」`, h?.text === '현장 앱 ›' && h.sameRow && h.inView && h.minH >= 48, JSON.stringify(h));
   await measure('project');
+  // 휴대폰 머리(2027-01-01): 이름·진행 상태·탭이 화면 위 4분의 1쯤에서 끝나고, 탭 네 개가 한 줄.
+  // 긴 건물 이름은 자르지 않고 줄을 늘린다 → 가장 좁은 320px 에서는 그만큼 더 준다
+  if (phone) {
+    const top = await pg.evaluate(() => {
+      const tabs = [...document.querySelectorAll('.dash-tabs .tab')].map((e) => e.getBoundingClientRect());
+      const h1 = [...document.querySelectorAll('h1')].filter((e) => e.checkVisibility());
+      return { end: Math.round(Math.max(...tabs.map((r) => r.bottom))), rows: new Set(tabs.map((r) => Math.round(r.top))).size, n: tabs.length, low: Math.round(Math.min(...tabs.map((r) => r.height))), thin: Math.round(Math.min(...tabs.map((r) => r.width))), h1: h1.length, name: h1[0]?.textContent, right: Math.round(Math.max(...tabs.map((r) => r.right))), wide: innerWidth };
+    });
+    const most = top.wide < 360 ? 230 : 190;
+    check(`[${label}] 머리가 ${most}px 안에서 끝남 · 탭 넷이 한 줄 · 이름 하나`, top.end <= most && top.rows === 1 && top.n === 4 && top.low >= 48 && top.thin >= 44 && top.h1 === 1 && /한빛빌딩 별관/.test(top.name) && top.right <= top.wide, JSON.stringify(top));
+    // 아직 덜 올라왔을 때의 긴 글로 바꿔 잰다(시험 자료는 모두 올라온 상태)
+    const part = await pg.evaluate(() => {
+      const [day, count] = document.querySelectorAll('.dash-head .dash-sub > span');
+      const was = count.textContent;
+      count.textContent = '사진 48장 중 40장 올라옴';
+      const line = (e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
+      const name = document.querySelector('.topbar-nav .title');
+      const r = { day: line(day), count: line(count), over: document.documentElement.scrollWidth - innerWidth, cut: name.scrollHeight - name.clientHeight, wide: name.scrollWidth - name.clientWidth };
+      count.textContent = was;
+      return r;
+    });
+    check(`[${label}] 날짜가 안 끊기고, 덜 올라온 글도 ${top.wide < 360 ? '세' : '두'} 줄 안, 이름이 안 잘림`, part.day === 1 && part.count <= (top.wide < 360 ? 3 : 2) && part.over <= 0 && part.cut <= 4 && part.wide <= 1, JSON.stringify(part));
+  }
   // 진행 상태 바꾸기
   await pg.getByTestId('stage-picker').selectOption({ label: '납품 완료' });
   check(`[${label}] 점검 화면 진행 상태 골라 바꿈`, await seen(pg.getByText('「납품 완료」 상태로 바꿨어요.')));
@@ -367,6 +399,7 @@ async function run(label, ctxOpts, phone) {
 
   const bad = Object.entries(ov).filter(([, v]) => v > 0);
   check(`[${label}] 옆으로 넘치지 않음(${Object.keys(ov).join('·')})`, bad.length === 0, JSON.stringify(ov));
+  check(`[${label}] 글자가 밖으로 나온 단추 없음`, spill.size === 0, [...spill].slice(0, 6).join(' / '));
   check(`[${label}] 13px 미만 글자 없음`, tiny.size === 0, [...tiny].slice(0, 5).join(' / '));
   await ctx.close();
 }

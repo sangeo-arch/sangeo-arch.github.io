@@ -41,7 +41,7 @@
 | `src/lib/deliverables.ts` | 사무실 내려받기 묶음(핀이 있는 층만). `buildReportDoc` 이 사진을 한 번만 줄여 hwpx·docx 가 같이 쓴다 |
 | `src/lib/images.ts` | 작은 그림, PDF → PNG(긴 변 4,000px, pdf.js 지연 로드), 핀 평면도 그리기 |
 | `src/lib/audio.ts` | 녹음(MediaRecorder), 말로 입력(Web Speech) |
-| `src/components/PlanViewer.tsx` | 확대·축소·끌기·톡(포인터 이벤트 직접 처리) |
+| `src/components/PlanViewer.tsx` · `src/lib/planInk.ts` | 확대·축소·끌기·톡(포인터 이벤트 직접 처리) · 핀 번호가 방 이름을 비켜설 자리(도면 그림에서 「따로 떨어진 작은 덩어리」를 글자로 보고 잰다. 적힌 x·y 는 안 바꾼다) |
 | `vite.config.ts` | 오프라인 서비스 워커 생성(`serviceWorker()`), 개발 전용 저장 창구(`devSaveEndpoint`, `npm run dev` 에서만), 보안 규칙 메타 태그(`contentSecurityPolicy`), pdf.js 부품을 앱 안 `pdfjs/` 로(`pdfjsAssets`), `sync.config.json` 을 `__SYNC_CONFIG__` 로 |
 | `sync.config.json` | **서버 주소 설정 한 곳**: 앱 주소(`appOrigin`, 서버가 허용할 출처)·배포 빌드에 넣을 서버(`build`, `none` = 서버 기능 끔)·서버별 API·로그인 주소(`profiles`). 비밀값·계정 번호·아이디는 넣지 않는다 |
 | `src/shared/sync-model.ts` | 앱·서버 공용: 들어온 값 검사(id·시각 자르기·형식), 순서 무관 합치기, 읽을 때 보일지 계산, 세움터 47개 항목(`src/data/seumteo-items.v1.json`) |

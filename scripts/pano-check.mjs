@@ -230,6 +230,26 @@ async function phoneThenGather() {
     await sleep(750);
   }
   goodLayout('360 촬영 화면', await layout(p, '[data-testid="pano-shoot"]'));
+  // 번호가 방 이름을 비켜서도(2027-01-01) 적힌 자리는 누른 곳 그대로, 번호를 눌러도 그 자리, 번호 옆은 새 자리
+  const drawn = () =>
+    p.evaluate(() => {
+      const plan = document.querySelector('.plan img.sheet').getBoundingClientRect();
+      return [...document.querySelectorAll('.plan .pin.pano')].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { n: e.textContent.trim(), x: r.x + r.width / 2, y: r.y + r.height / 2, fx: (r.x + r.width / 2 - plan.x) / plan.width, fy: (r.y + r.height / 2 - plan.y) / plan.height, w: plan.width };
+      });
+    });
+  await p.locator('.pin-tie').first().waitFor();
+  const kept = await p.evaluate(async (pid) => (await (await import('/src/lib/db.ts')).loadProjectData(pid)).pins.filter((x) => x.id.startsWith('pano-')).map((x) => [x.number, x.x, x.y]), PID);
+  const badge = (await drawn()).find((d) => d.n === '1');
+  const moved = Math.hypot(badge.fx - SPOTS[0][0], badge.fy - SPOTS[0][1]) * badge.w;
+  check('「사무실」 위의 1번은 옆으로 비켜 그려지고 점이 남음', moved > 20 && (await p.locator('.pin-tie').count()) >= 1, `${moved.toFixed(0)}px`);
+  check('적힌 자리는 누른 곳 그대로(넷 모두)', kept.length === 4 && kept.every(([n, x, y]) => Math.abs(x - SPOTS[n - 1][0]) < 0.01 && Math.abs(y - SPOTS[n - 1][1]) < 0.01), JSON.stringify(kept));
+  await p.touchscreen.tap(badge.x, badge.y);
+  check('비켜 그린 번호를 눌러도 그 자리', await seen(p.locator('.sheet-panel').getByText('360 자리 1')), await p.locator('.sheet-panel').textContent().catch(() => ''));
+  await p.locator('.sheet-panel').getByRole('button', { name: '닫기' }).click();
+  await p.locator('.sheet-panel').waitFor({ state: 'detached' });
+  await sleep(400);
   // 빠른 두 번 톡 → 자리 하나만, 창도 안 뜸
   await p.getByRole('tab', { name: /^3층/ }).click();
   await sleep(300);
