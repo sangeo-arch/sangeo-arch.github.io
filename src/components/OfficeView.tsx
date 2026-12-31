@@ -109,10 +109,10 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
   const openPhoto = (row: ReportRow) => (i: number) => setViewer({ items: row.photos.map((p) => ({ photo: p.photo, fileName: p.fileName })), start: i });
   return (
     <div class="page wide">
-      <header class="topbar" style="padding-left:0;padding-right:0">
+      <header class="topbar topbar-nav" style="padding-left:0;padding-right:0">
         <Logo />
         <button class="btn btn-secondary btn-sm" type="button" onClick={() => go(`/p/${project.id}?sheet=${current.sheet.id}`)}>
-          현장 화면으로
+          현장 화면 ›
         </button>
       </header>
       <div class="office-head">
@@ -137,20 +137,20 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
           핀 평면도
         </button>
         <button class="btn btn-secondary" type="button" onClick={() => download('hwpx')}>
-          한글 사진대지(.hwpx)
+          한글 사진대지
         </button>
         <button class="btn btn-secondary" type="button" onClick={() => download('docx')}>
-          워드용 표(.docx)
+          워드용 표
         </button>
         <button class="btn btn-secondary" type="button" onClick={() => download('csv')}>
-          엑셀용 표(.csv)
+          엑셀용 표
         </button>
         <button class="btn btn-secondary" type="button" onClick={() => copy()}>
           표 복사
         </button>
       </div>
       <p class="field-note" style="margin:-8px 0 16px">
-        한글 사진대지(.hwpx)는 한글에서 바로 열려요(층마다 핀 평면도와 사진 표). 사진 파일 이름은 「층_핀번호_위치_순번」이에요(예: 1층_03_남자화장실천장_1.jpg). 한글에서 「그림 넣기」로 여러 장을 한꺼번에 고르면 돼요.
+        한글 사진대지는 한글에서 바로 열려요(층마다 핀 평면도와 사진 표). 사진 파일 이름은 「층_핀번호_위치_순번」이에요(예: 1층_03_남자화장실천장_1.jpg). 한글에서 「그림 넣기」로 여러 장을 한꺼번에 고르면 돼요.
       </p>
 
       <div class="tabs office-tabs" role="tablist" aria-label="층" style="padding-left:0;padding-right:0">
@@ -167,7 +167,7 @@ export function OfficeView(props: { data: ProjectData; sheetParam: string | null
             }}
           >
             {r.sheet.name}
-            <span class="count num">{r.rows.filter((x) => !x.unplaced).length}</span>
+            <span class="count num">{isNoPlan(r.sheet) ? '기록' : '핀'} {r.rows.filter((x) => !x.unplaced).length}</span>
           </button>
         ))}
       </div>

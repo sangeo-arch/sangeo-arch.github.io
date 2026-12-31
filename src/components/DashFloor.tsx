@@ -235,7 +235,7 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
           )}
         </div>
       ) : (
-        <div class="dash-office">
+        <div class={`dash-office${floor.sheet.kind === 'noplan' ? ' noplan' : ''}`}>
           <FloorNav
             testid="floor-list"
             items={listed.map((f) => ({ id: f.sheet.id, name: f.sheet.name || '(이름 없음)', note: f.photos.length ? `${f.photos.length}장` : '없음', warn: !f.photos.length }))}
@@ -261,6 +261,8 @@ export function FloorTab(props: { pid: string; view: ProjectView; urls: UrlMap; 
                 pid={pid}
                 group={g}
                 noplan={floor.sheet.kind === 'noplan'}
+                floorName={floor.sheet.name}
+                onChanged={props.onChanged}
                 hot={g.pin.id === hotPin}
                 urls={urls}
                 selected={selected}
@@ -435,7 +437,8 @@ function FloorPlan(props: {
             ))}
           </div>
         ))}
-      {hot ? (
+      {/* 도면이 없는 곳은 아래 사진 칸에 같은 내용이 있다 — 여기에 또 띄우면 누를 때마다 사진이 밀려 내려간다(2026-12-31) */}
+      {hot && sheet.kind === 'plan' ? (
         <div class="dash-pin-card" data-testid="pin-card" aria-live="polite">
           <p class="t">{hot.title}</p>
           <p class="num">
@@ -462,6 +465,8 @@ function Group(props: {
   pid: string;
   group: PinGroup;
   noplan: boolean;
+  floorName: string;
+  onChanged(): void | Promise<void>;
   hot: boolean;
   urls: UrlMap;
   selected: ReadonlySet<string>;
@@ -476,7 +481,7 @@ function Group(props: {
   const text = hasText(g.pin) ? recordText(g.pin) : '';
   const onPlan = g.placed && !props.noplan;
   return (
-    <div class={`dash-group${hot ? ' hot' : ''}`} data-testid="photo-group" data-pin={g.pin.id}>
+    <div class={`dash-group${hot ? (props.noplan ? ' picked' : ' hot') : ''}`} data-testid="photo-group" data-pin={g.pin.id}>
       <div class="dash-pin-head">
         <h3>
           {g.title} <span class="cap num">사진 {g.photos.length}장</span>
@@ -535,6 +540,7 @@ function Group(props: {
           })}
         </div>
       )}
+      {hot && props.noplan && g.placed && <SuggestTags key={g.pin.id} pid={props.pid} pin={g.pin} floorName={props.floorName} photos={g.photos} onChanged={props.onChanged} />}
     </div>
   );
 }

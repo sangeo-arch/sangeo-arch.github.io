@@ -59,7 +59,7 @@ export function PinRecord(props: Props) {
   const [saveErr, setSaveErr] = useState('');
   const onSaveError = (e: unknown) => {
     setSaveErr(errorText(e));
-    toast(`저장하지 못했어요 — ${errorText(e)}`, true);
+    toast(`저장하지 못했어요. ${errorText(e)}`, true);
   };
   const saveLoc = useDebouncedSave<string>((v) => updatePin(pin.id, { location: v.trim() }).then(() => setSaveErr('')), 500, onSaveError);
   const memoBox = useMemoBox(pin, () => setSaveErr(''), onSaveError);
@@ -378,7 +378,7 @@ export function PinRecord(props: Props) {
 
       {/* 저장 상태 — 화면의 입력이 아니라 기기에 저장된 값(pin·사진·녹음)으로 보여 준다 */}
       <p class={`save-state${saving ? ' saving' : ''}${saving && saveErr ? ' failed' : ''}`} role="status" data-testid="save-state">
-        {saving ? (saveErr ? `저장하지 못했어요 — ${saveErr} 「저장하고 닫기」를 눌러 다시 저장해 주세요.` : '저장하는 중…') : savedSummary}
+        {saving ? (saveErr ? `저장하지 못했어요. ${saveErr} 「저장하고 닫기」를 눌러 다시 저장해 주세요.` : '저장하는 중…') : savedSummary}
       </p>
 
       {viewer !== null && <PhotoViewer items={viewerItems} start={viewer} onClose={() => setViewer(null)} onDelete={removePhoto} />}

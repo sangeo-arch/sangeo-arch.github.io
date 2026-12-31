@@ -56,6 +56,7 @@ describe('대시보드 분류: 거르기·건수', () => {
     expect(applyFilter(list, F({ year: NO_DATE })).map((p) => p.id)).toEqual(['e']);
     expect(applyFilter(list, F({ q: '한빛' })).map((p) => p.id)).toEqual(['e']);
     expect(applyFilter(list, F({ q: '해운대' })).map((p) => p.id)).toEqual(['c']);
+    expect(applyFilter(list, F({ q: '부산 해운대' })).map((p) => p.id)).toEqual(['c']);
   });
 
   it('칸마다 건수는 그 칸만 빼고 나머지 거르기를 적용해 센다', () => {

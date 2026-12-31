@@ -43,7 +43,7 @@ export function ClassPicker(props: { pin: Pin; big?: boolean }) {
   if (!c || choosing)
     return (
       <div class={`class-pick${props.big ? ' big' : ''}`} role="group" aria-label="분류">
-        {props.big ? <h2 class="class-q">무엇인가요? 하나만 누르세요</h2> : <span class="group-label">무엇인가요? <span class="cap">안 골라도 돼요</span></span>}
+        {props.big ? <h2 class="class-q">무엇인가요? 하나만 누르세요 <span class="cap">모르면 안 골라도 돼요</span></h2> : <span class="group-label">무엇인가요? <span class="cap">안 골라도 돼요</span></span>}
         <div class="class-grid">
           {FIELD_CLASSES.map((f) => (
             <button

@@ -109,6 +109,22 @@ export const isFiltered = (f: DashFilter): boolean => !!(f.q || f.stage || f.yea
 
 export const norm = (s: string) => s.normalize('NFC').replace(/\s+/g, '').toLowerCase();
 
+const SHORT: [RegExp, string][] = [
+  [/^서울특별시/, '서울'],
+  [/^(부산|대구|인천|광주|대전|울산)광역시/, '$1'],
+  [/^세종특별자치시/, '세종'],
+  [/^(경기|제주|강원)(특별자치)?도/, '$1'],
+];
+/** 휴대폰 한 줄에 들어가게 시·도 이름만 줄인다(「서울특별시 중구 …」 → 「서울 중구 …」) */
+export function shortAddress(address: string): string {
+  const a = address.trim();
+  for (const [re, to] of SHORT) if (re.test(a)) return a.replace(re, to);
+  return a;
+}
+
+/** 찾을 때 견주는 글 — 화면에는 「서울 중구 …」로 줄여 보이므로 보이는 대로 적어도, 원래 주소대로 적어도 나오게 */
+export const findText = (name: string, address: string): string => norm(`${name} ${address}|${name} ${shortAddress(address)}`);
+
 const valueOf = (p: ProjectListItem, k: FacetKey): string =>
   k === 'stage' ? stageOf(p.stage) : k === 'year' ? yearOf(p.date) : k === 'month' ? monthOf(p.date) : k === 'region' ? regionOf(p.address) : useOf(p);
 
@@ -117,7 +133,7 @@ const valueOf = (p: ProjectListItem, k: FacetKey): string =>
  * 연도를 바꾸면 월이 풀리므로 연도 칸을 셀 때는 월도 안 본다(「2025년 (1건)」이라 해 놓고 골랐더니 3건이 되지 않게).
  */
 export function matches(p: ProjectListItem, f: DashFilter, skip?: FacetKey): boolean {
-  if (f.q && !norm(`${p.name} ${p.address ?? ''}`).includes(norm(f.q))) return false;
+  if (f.q && !findText(p.name, p.address ?? '').includes(norm(f.q))) return false;
   for (const k of ['stage', 'year', 'month', 'region', 'use'] as const) {
     if (k === skip || (skip === 'year' && k === 'month')) continue;
     if (f[k] && valueOf(p, k) !== f[k]) return false;

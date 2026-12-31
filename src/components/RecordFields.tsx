@@ -44,7 +44,7 @@ export function RecordFields(props: { pin: Pin; sheetName: string; compact?: boo
     <div class="record-fields">
       <div class="field-group">
         <span class="group-label" id={`place-${pin.id}`}>
-          위치 낱말 <span class="cap">세움터 「(위치: …)」</span>
+          위치 낱말 <span class="cap">세움터 글에 「(위치: {pin.place || words[0]})」처럼 붙어요</span>
         </span>
         <div class="chips" role="group" aria-labelledby={`place-${pin.id}`}>
           {words.map((w) => (

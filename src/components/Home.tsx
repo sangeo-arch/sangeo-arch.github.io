@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { inAppBrowserName, isIos, isPersisted, isStandalone, requestPersistentStorage, storageEstimate } from '../lib/browser';
 import { createProject, deleteProject, listProjects, onDbChange, summarizeProject, type ProjectSummary } from '../lib/db';
 import { formatBytes, formatDate, formatDateTime, todayIso } from '../lib/naming';
-import { listPath } from '../lib/classify';
+import { listPath, shortAddress } from '../lib/classify';
 import { importProjectPackage } from '../lib/pkg';
 import { isLoggedIn, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
@@ -19,7 +19,7 @@ import { go, useRoute } from '../hooks';
 import { findSimilar } from '../lib/similarProject';
 import { serverProjects } from '../lib/sync/pull';
 import { AuthError } from '../lib/sync/http';
-import { joinHouses, resumeFirst, searchHouses, shortAddress } from '../lib/houses';
+import { joinHouses, resumeFirst, searchHouses } from '../lib/houses';
 import type { ProjectListItem } from '../shared/sync-model';
 import { pullAndOpen } from './ServerPull';
 import { BottomSheet, Logo, SwitchButton, TopNav, UpdateBar, confirmDialog, isTouchOnly, runBusy, toast } from './ui';
@@ -171,7 +171,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
       </header>
       {props.updateReady && <UpdateBar onUpdate={props.onUpdate} />}
       <h1>현장 점검 기록</h1>
-      <p class="lead">{syncOn ? '점검할 집을 누르세요. 찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.'}</p>
+      <p class="lead">{syncOn ? `점검할 집을 누르세요.${rows?.some((r) => r.sync && !r.sync.allUp && hasRecord(r.summary)) ? ' 찍은 사진은 와이파이에 연결되면 저절로 올라가요.' : ''}` : '층마다 사진을 찍고, 중요한 곳은 도면에 핀을 찍어요. 기록은 이 기기 안에만 저장돼요.'}</p>
       {inApp ? (
         <p class="notice" style="margin-bottom:16px">
           지금은 {inApp} 안의 브라우저예요. 여기서 남긴 기록은 크롬·사파리에서 보이지 않고 지워질 수 있어요. 오른쪽 위(또는 아래) 메뉴에서 「다른 브라우저로 열기」를 눌러 주세요.
@@ -215,7 +215,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
             : syncOn
               ? server.state === 'ok'
                 ? '아직 등록한 집이 없어요. 집은 사무실 PC에서 등록해요.'
-                : '이 휴대폰에 받아 둔 집이 없어요. 인터넷이 되는 곳에서 「다시 불러오기」를 눌러 주세요. 급하면 휴대폰 카메라로 먼저 찍어 두세요 — 나중에 사무실 화면의 「휴대폰 사진 넣기」로 넣을 수 있어요.'
+                : '이 휴대폰에 받아 둔 집이 없어요. 인터넷이 되는 곳에서 「다시 불러오기」를 눌러 주세요. 급하면 휴대폰 카메라로 먼저 찍어 두세요. 나중에 사무실 화면의 「휴대폰 사진 넣기」로 넣을 수 있어요.'
               : SYNC
                 ? '「들어가기」를 누르면 점검할 집이 나와요.'
                 : '아직 점검이 없어요. 「새 점검 만들기」로 시작하세요.'}
@@ -226,7 +226,7 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
         <ul class="list">
           {shown.map(({ id, name, date, address, local }) => {
             const { project, summary, sync } = local ?? {};
-            const has = summary ? summary.pins + summary.panos + summary.photos > 0 : false;
+            const has = !!summary && hasRecord(summary);
             const unsent = !syncOn && has && project!.updatedAt > (project!.lastExportedAt ?? 0);
             return (
               <li key={id} data-testid="project-row">
@@ -246,7 +246,12 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
                       </span>
                     )}
                     {syncOn && sync ? (
-                      !(has && sync.allUp) && (
+                      // 받기만 한 집에 「사진 0장 중 0장 올라감」은 무슨 말인지 알 수 없었다(2026-12-31)
+                      !has && !sync.filesLeft ? (
+                        <span class="sub" data-testid="sync-line">
+                          이 휴대폰에는 아직 사진이 없어요
+                        </span>
+                      ) : !(has && sync.allUp) && (
                         <span class={sync.allUp ? 'sub' : 'status'} data-testid="sync-line">
                           {summaryLine(sync)}
                         </span>
@@ -276,20 +281,20 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
           <button class="btn btn-secondary btn-sm" style="margin-top:16px" type="button" onClick={() => fileRef.current?.click()}>
             점검 파일 열기
           </button>
-          <p class="field-note">「PC로 보내기」로 만든 zip 파일을 열어 이 기기에서 기록을 보고 내려받게 해요.</p>
+          <p class="field-note">「PC로 보내기」로 만든 파일을 열어 이 기기에서 기록을 보고 내려받게 해요.</p>
           {usage && rows && rows.length > 0 && usage.usage > 0 && (
             <p class="cap" style="margin-top:16px">
               이 기기에 저장된 기록 {formatBytes(usage.usage)}
               {usage.quota ? ` (쓸 수 있는 공간 약 ${formatBytes(usage.quota)})` : ''}
             </p>
           )}
-          {persisted && rows && rows.length > 0 && <p class="cap">저장 공간 보존: 켜짐 — 휴대폰 공간이 모자라도 브라우저가 기록을 지우지 않아요.</p>}
+          {persisted && rows && rows.length > 0 && <p class="cap">휴대폰 공간이 모자라도 이 앱의 기록은 저절로 지워지지 않아요.</p>}
         </div>
       )}
       <input ref={fileRef} type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden onChange={onImport} data-testid="import-input" />
       {rows && rows.length > 0 && persisted === false && (
         <p class="notice" style="margin-top:12px">
-          저장 공간 보존: 꺼짐 — 휴대폰 공간이 모자라면 브라우저가 기록을 지울 수 있어요. 크롬 메뉴(⋮) → 「홈 화면에 추가」로 설치해 쓰면 켜질 수 있어요. 그 전까지는 현장이 끝나면{' '}
+          휴대폰 공간이 모자라면 기록이 지워질 수 있어요. 크롬 메뉴(⋮) → 「홈 화면에 추가」로 설치해 쓰면 막는 데 도움이 돼요. 그 전까지는 현장이 끝나면{' '}
           {syncOn ? '와이파이에서 「모두 올라갔어요」가 뜨는지 봐 주세요.' : '바로 PC로 보내 주세요.'}
         </p>
       )}
@@ -313,6 +318,11 @@ export function Home(props: { updateReady: boolean; onUpdate(): void }) {
     </div>
   );
 }
+
+/** 이 휴대폰에 남긴 기록(핀·360 자리·사진)이 하나라도 있는지 */
+const hasRecord = (s: Row['summary']) => s.pins + s.panos + s.photos > 0;
+/** 받기만 하고 아직 적은 것이 없는 집에 「메모·위치가 아직 안 올라감」이라 하지 않게 */
+const syncText = (s: Row['summary'], sync: SyncSummary) => (!hasRecord(s) && !sync.filesLeft ? '이 휴대폰에는 아직 사진이 없어요' : summaryLine(sync));
 
 /** 확인 창을 보는 사이 기록이 바뀌어 지우지 않았을 때 */
 const CHANGED_WHILE_ASKING = '확인하는 사이 새 기록이 저장돼서 지우지 않았어요. 숫자를 다시 보고 지워 주세요.';
@@ -347,7 +357,7 @@ function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; 
               {project.name} <span class="cap">{formatDate(project.date)}</span>
               {syncOn && !sync?.allUp && (
                 <span class="status" style="display:block">
-                  {sync ? summaryLine(sync) : '서버에 올라갔는지 확인하는 중'}
+                  {sync ? syncText(summary, sync) : '서버에 올라갔는지 확인하는 중'}
                 </span>
               )}
             </span>
@@ -370,7 +380,7 @@ function ManageList({ rows, only, syncOn }: { rows: Row[]; only: string | null; 
                   const left = sync ? sync.photos - sync.photosUp : summary.photos;
                   const ok = await confirmDialog({
                     title: `「${project.name}」은 아직 서버에 다 올라가지 않았어요`,
-                    message: `${sync ? summaryLine(sync) : '서버에 올라갔는지 아직 모릅니다'}. 지금 지우면 안 올라간 사진${left ? ` ${left}장` : ''}과 기록은 어디에도 남지 않아요. 와이파이에 연결해 「모두 올라갔어요」가 뜬 뒤에 지우는 것이 안전해요.`,
+                    message: `${sync ? syncText(summary, sync) : '서버에 올라갔는지 아직 몰라요'}. 지금 지우면 안 올라간 사진${left ? ` ${left}장` : ''}과 기록은 어디에도 남지 않아요. 와이파이에 연결해 「모두 올라갔어요」가 뜬 뒤에 지우는 것이 안전해요.`,
                     requireCheck: `안 올라간 사진·기록이 사라져도 괜찮아요(되돌릴 수 없어요).`,
                     confirmLabel: '그래도 지우기',
                     danger: true,

@@ -174,7 +174,7 @@ await page.screenshot({ path: resolve(out, '4-list-trash.png'), fullPage: true }
 await page.locator('.dash-trash-row').first().getByRole('button', { name: '되살리기' }).click();
 await page.getByTestId('dash-row').first().waitFor({ timeout: 10000 });
 check('점검 되살리기 → 목록에 돌아옴', (await page.getByTestId('dash-row').count()) === 1);
-check('목록에 주소가 보임', await page.getByTestId('dash-row').first().getByText(roadValue).isVisible());
+check('목록에 주소가 보임', await page.getByTestId('dash-row').first().getByText(roadValue.replace(/^서울특별시/, '서울')).isVisible());
 const word = roadValue.split(' ').at(-2) ?? roadValue;
 await page.getByLabel('건물 이름·주소로 찾기').fill(word);
 check('주소로 찾기', (await page.getByTestId('dash-row').count()) === 1, word);

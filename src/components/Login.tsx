@@ -11,6 +11,7 @@ export function Login(props: { back?: string }) {
   const back = safeBack(props.back);
   const [id, setId] = useState('');
   const [pw, setPw] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e: Event) => {
@@ -48,14 +49,18 @@ export function Login(props: { back?: string }) {
         </label>
         <label class="field">
           <span>비밀번호</span>
-          <input class="input" name="password" type="password" autoComplete="current-password" value={pw} onInput={(e) => setPw(e.currentTarget.value)} />
+          <input class="input" name="password" type={showPw ? 'text' : 'password'} autoCapitalize="none" spellcheck={false} autoComplete="current-password" value={pw} onInput={(e) => setPw(e.currentTarget.value)} />
+        </label>
+        <label class="check login-show">
+          <input type="checkbox" checked={showPw} onChange={(e) => setShowPw(e.currentTarget.checked)} />
+          <span>적은 글자 보이기</span>
         </label>
         {error && (
           <p class="field-error" role="alert">
             {error}
           </p>
         )}
-        <button class="btn btn-primary btn-block" style="margin-top:24px" type="submit" disabled={busy}>
+        <button class="btn btn-primary btn-block btn-big" style="margin-top:16px" type="submit" disabled={busy}>
           {busy ? '들어가는 중…' : '들어가기'}
         </button>
       </form>

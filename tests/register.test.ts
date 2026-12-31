@@ -100,6 +100,9 @@ describe('휴대폰 첫 화면의 집 목록', () => {
     ];
     expect(searchHouses(list, '한빛빌').map((h) => h.name)).toEqual(['한빛 빌딩']);
     expect(searchHouses(list, '중구 세종').map((h) => h.name)).toEqual(['한빛 빌딩']);
+    // 화면에 줄여 보이는 대로(「서울 중구 …」) 적어도 나온다
+    expect(searchHouses(list, '서울 중구').map((h) => h.name)).toEqual(['한빛 빌딩']);
+    expect(searchHouses(list, '서울특별시 중구').map((h) => h.name)).toEqual(['한빛 빌딩']);
     expect(searchHouses(list, ' ')).toHaveLength(2);
     expect(searchHouses(list, '없는집')).toEqual([]);
   });

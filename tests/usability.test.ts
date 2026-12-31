@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { resumeFirst, shortAddress } from '../src/lib/houses';
+import { resumeFirst } from '../src/lib/houses';
+import { shortAddress } from '../src/lib/classify';
 import { RESUME_MS, lastFloor } from '../src/lib/lastFloor';
 
 const now = 1_800_000_000_000;

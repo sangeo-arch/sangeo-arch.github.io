@@ -167,7 +167,7 @@ await p.goto(APP);
 await p.locator('h1', { hasText: '현장 점검 기록' }).waitFor();
 check(
   '앱을 껐다 켜도 들어가 있음',
-  !(await p.getByRole('button', { name: '들어가기' }).isVisible()) && (await p.getByText('찍은 사진은 와이파이에 연결되면 저절로 올라가요.').isVisible()),
+  !(await p.getByRole('button', { name: '들어가기' }).isVisible()) && (await p.getByText('점검할 집을 누르세요.').isVisible()),
 );
 const savedKeys = await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('inspection-login:')));
 const savedText = await p.evaluate(() => Object.entries(localStorage).map(([k, v]) => k + v).join(''));

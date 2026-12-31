@@ -15,8 +15,8 @@ import { priorItemCodes } from '../lib/priorDocs';
 import { api, fetchFile } from '../lib/sync/api';
 import { isLoggedIn, logout, onAuthChange } from '../lib/sync/auth';
 import { SYNC } from '../lib/sync/config';
-import { AuthError, NetError } from '../lib/sync/http';
-import { EMPTY_FILTER, NO_DATE, applyFilter, countWithout, facet, filterQuery, isFiltered, listPath, parseFilter, rememberListQuery, type DashFilter, type FacetOption } from '../lib/classify';
+import { AuthError, NetError, StatusError } from '../lib/sync/http';
+import { EMPTY_FILTER, NO_DATE, applyFilter, countWithout, facet, filterQuery, isFiltered, listPath, parseFilter, rememberListQuery, type DashFilter, type FacetOption, shortAddress } from '../lib/classify';
 import {
   SEUMTEO_GROUPS,
   STAGES,
@@ -46,9 +46,12 @@ import './dashboard.css';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
 
+const NOT_FOUND = '이 점검을 찾지 못했어요. 지운 점검이면 점검 목록의 「휴지통」에서 되살릴 수 있어요.';
+
 function loadError(e: unknown): string {
   if (e instanceof AuthError) return '로그인이 풀렸어요. 다시 들어가 주세요.';
   if (e instanceof NetError) return '서버에 연결하지 못했어요. 인터넷 연결을 확인하고 「다시 불러오기」를 눌러 주세요.';
+  if (e instanceof StatusError && e.status === 404) return NOT_FOUND;
   return '불러오지 못했어요. 「다시 불러오기」를 눌러 주세요.';
 }
 
@@ -231,9 +234,12 @@ export function DashList(props: { query: string; updateReady: boolean; onUpdate(
                 <span class="main">
                   <span class="name">{p.name || '(이름 없음)'}</span>
                   <span class="sub num">
-                    {formatDate(p.date)} · {photoCountText(p)} · <span data-testid="row-stage">{stageLabel(stageOf(p.stage))}</span>
+                    {formatDate(p.date)} · {photoCountText(p)}{' '}
+                    <span class="keep">
+                      · <span data-testid="row-stage">{stageLabel(stageOf(p.stage))}</span>
+                    </span>
                   </span>
-                  {(p.address || p.use) && <span class="sub">{[p.address, p.use].filter(Boolean).join(' · ')}</span>}
+                  {(p.address || p.use) && <span class="sub">{[shortAddress(p.address ?? ''), p.use].filter(Boolean).join(' · ')}</span>}
                 </span>
                 <span class="go">열기 ›</span>
               </button>
@@ -396,7 +402,7 @@ export function DashProject(props: { pid: string }) {
       </div>
       {load.state === 'loading' && <p class="empty">불러오는 중…</p>}
       {load.state === 'error' && <Retry message={load.message} onRetry={() => refresh()} />}
-      {view && !view.project && <p class="empty">서버에 없는 점검이에요.</p>}
+      {view && !view.project && <p class="empty">{NOT_FOUND}</p>}
       {view?.project && (
         <>
           <div class="dash-head">
@@ -437,7 +443,7 @@ export function DashProject(props: { pid: string }) {
           </div>
           {tab === 'floor' && <FloorTab pid={pid} view={view} urls={urls} onChanged={() => refresh({ quiet: true })} />}
           {tab === 'tag' && <TagTab pid={pid} view={view} urls={urls} fresh={fresh} onChanged={() => refresh({ quiet: true })} />}
-          {tab === 'order' && <OrderTab pid={pid} view={view} urls={urls} />}
+          {tab === 'order' && <OrderTab pid={pid} view={view} urls={urls} onTag={() => setTab('tag')} />}
           {tab === 'info' && (
             <div style="margin-top:16px">
               {!isTouchOnly() && (
@@ -520,7 +526,7 @@ export function DashSetup(props: { pid: string }) {
         load.state === 'loading' && <p class="empty">불러오는 중…</p>
       )}
       {load.state === 'error' && <Retry message={load.message} onRetry={() => void reload()} />}
-      {load.state === 'ok' && (load.data.project ? <SetupPage pid={pid} view={load.data} reload={reload} /> : <p class="empty">서버에 없는 점검이에요.</p>)}
+      {load.state === 'ok' && (load.data.project ? <SetupPage pid={pid} view={load.data} reload={reload} /> : <p class="empty">{NOT_FOUND}</p>)}
     </div>
   );
 }
@@ -645,7 +651,9 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
       <div class="dash-tools dash-tag-tools">
         <label class="dash-filter">
           <input type="checkbox" checked={onlyUntagged} onChange={(e) => setOnlyUntagged(e.currentTarget.checked)} />
-          항목 없는 사진만
+          <span>
+            항목 없는 사진만 <span class="cap num">{floors.filter((f) => !only || f.sheet.id === only).reduce((n, f) => n + leftOn(f), 0)}장</span>
+          </span>
         </label>
         {docsShown && (
           <a class="link" href="#dash-docs" onClick={(e) => (e.preventDefault(), document.getElementById('dash-docs')?.scrollIntoView({ block: 'start' }))}>
@@ -663,7 +671,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
         />
       )}
       <div>
-      {sections.length === 0 && (only || !docsShown) && <p class="empty">{onlyUntagged ? `${only ? '이 층에는 ' : ''}항목 없는 사진이 없어요.` : '아직 올라온 기록이 없어요.'}</p>}
+      {sections.length === 0 && (only || !docsShown) && <p class="empty">{onlyUntagged ? `${only ? '이 층에는 ' : ''}항목을 더 붙일 사진이 없어요.` : '아직 올라온 사진이 없어요. 휴대폰에서 찍으면 여기에 보여요.'}</p>}
       {sections.map(({ sheet, groups }) => (
         <section key={sheet.id}>
           <h2>{sheet.name}</h2>
@@ -853,7 +861,7 @@ function TagTab(props: { pid: string; view: ProjectView; urls: UrlMap; fresh: { 
 }
 
 // ── P3 세움터 순서로 받기 ─────────────────────────────────
-function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap }) {
+function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap; onTag(): void }) {
   const { pid, view, urls } = props;
   const groups = useMemo(() => groupBySeumteo(orderEntries(view)), [view]);
 
@@ -883,7 +891,15 @@ function OrderTab(props: { pid: string; view: ProjectView; urls: UrlMap }) {
     toast(skipped ? `사진 ${res}장을 받았어요. 아직 안 올라온 사진 ${skipped}장은 빠졌어요.` : `사진 ${res}장을 받았어요.`, skipped > 0);
   };
 
-  if (groups.length === 0) return <p class="empty">아직 항목을 붙인 사진이 없어요. 「사진에 항목 붙이기」에서 붙여 주세요.</p>;
+  if (groups.length === 0)
+    return (
+      <div class="empty">
+        <p style="margin:0 0 16px">아직 항목을 붙인 사진이 없어요. 항목을 붙이면 여기에 세움터 순서로 모여요.</p>
+        <button class="btn btn-primary" type="button" onClick={props.onTag}>
+          사진에 항목 붙이기
+        </button>
+      </div>
+    );
   return (
     <>
       <p class="lead" style="margin-top:12px">

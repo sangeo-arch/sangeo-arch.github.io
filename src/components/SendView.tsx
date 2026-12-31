@@ -81,7 +81,7 @@ export function SendView({ data }: { data: ProjectData }) {
       </p>
       <div class="box">
         <p>
-          <strong>1.</strong> 아래 단추로 파일 하나(zip)를 만들어요. 사진 원본이 모두 들어가요.
+          <strong>1.</strong> 아래 단추로 파일 하나를 만들어요. 사진 원본이 모두 들어가요.
         </p>
         <p>
           <strong>2.</strong>{' '}

@@ -518,9 +518,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
             <button key={s.id} class="tab" role="tab" type="button" aria-selected={s.id === sheet.id} onClick={() => selectSheet(s.id)}>
               {s.name}
               {n > 0 && (
-                <span class="count num" aria-label={`사진 ${n}장`}>
-                  {n}
-                </span>
+                <span class="count num">{n}장</span>
               )}
             </button>
           );
@@ -565,6 +563,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
                         사진 {photoCount.get(p.id) ?? 0}장{p.memo ? ` · ${p.memo.split('\n')[0]}` : ''}
                       </span>
                     </span>
+                    <span class="go">열기 ›</span>
                   </button>
                 </li>
               ))}
@@ -586,7 +585,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           onPlace={(x, y) => (mode.kind === 'move' ? movePin(mode.pinId, x, y) : placePin(x, y))}
           onPinTap={(id) => setOpenPinId(id)}
           focus={focus}
-          hint={hint}
+          hint={mode.kind === 'place' || mode.kind === 'move' ? undefined : hint}
         />
       </div>
       )}
@@ -623,7 +622,7 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
         ) : mode.kind === 'place' || mode.kind === 'move' ? (
           <>
             <span class="hint" style="flex:1;font-weight:600;color:var(--brand)">
-              {mode.kind === 'place' ? '도면에서 위치를 누르세요' : '새 위치를 누르세요'}
+              {hint}
             </span>
             <button class="btn btn-secondary" type="button" onClick={() => (setPendingPrior(null), setMode({ kind: 'view' }))}>
               그만두기
@@ -661,12 +660,13 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
                 label: `${word} ${pin.number} 열기`,
                 run: () => {
                   setShowPhoto(null);
+                  setMode({ kind: 'view' });
                   setOpenPinId(pin.id);
                 },
               };
             return noPlan
-              ? { label: '이 사진 기록하기', run: () => void pinThis(() => pinPhoto(ph.id, { x: 0.5, y: 0.5 }), true) }
-              : { label: '이 사진에 핀', run: () => setPinning({ photo: ph.id }) };
+              ? { label: '이 사진 기록하기', run: () => (setMode({ kind: 'view' }), void pinThis(() => pinPhoto(ph.id, { x: 0.5, y: 0.5 }), true)) }
+              : { label: '이 사진에 핀', run: () => (setMode({ kind: 'view' }), setPinning({ photo: ph.id })) };
           }}
         />
       )}
@@ -767,9 +767,8 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
           <button class="btn btn-secondary btn-block" type="button" onClick={() => openPicker({ sheetId: sheet.id }, false)}>
             앨범에서 사진 넣기
           </button>
-          {sheetPins.length === 0 ? (
-            <p class="empty">아직 {word === '핀' ? '핀이' : '기록이'} 없어요. 사진을 눌러 「{word === '핀' ? '이 사진에 핀' : '이 사진 기록하기'}」을 할 수 있어요.</p>
-          ) : (
+          {/* 「사진 N장 · 모두 보기」로 왔는데 핀 목록만 있고 사진이 없었다(2026-12-31) — 핀 목록 아래에 사진을 모두 */}
+          {sheetPins.length > 0 && (
             <ul class="list">
               {sheetPins.map((p) => (
                 <li key={p.id}>
@@ -791,10 +790,26 @@ export function FieldView(props: { data: ProjectData; sheetParam: string | null;
                         사진 {photoCount.get(p.id) ?? 0}장{p.memo ? ` · ${p.memo.split('\n')[0]}` : ''}
                       </span>
                     </span>
+                    <span class="go">열기 ›</span>
                   </button>
                 </li>
               ))}
             </ul>
+          )}
+          {strip.length > 0 && (
+            <>
+              <p class="cap" style="margin:16px 0 0">
+                사진을 누르면 크게 보고, {strip.some(({ pin }) => isUnplaced(pin)) ? `「${noPlan ? '이 사진 기록하기' : '이 사진에 핀'}」이나 ` : ''}「사진 지우기」를 할 수 있어요.
+              </p>
+              <div class="thumbs" data-testid="floor-photos-all">
+                {strip.map(({ photo, pin }) => (
+                  <button key={photo.id} type="button" class="thumb" onClick={() => setShowPhoto(photo.id)} aria-label={isUnplaced(pin) ? '사진 크게 보기' : `${word} ${pin.number} 사진 크게 보기`}>
+                    <img src={blobUrl(`thumb:${photo.id}`, photo.thumb)} alt="" loading="lazy" />
+                    {!isUnplaced(pin) && <span class="n num">{pin.number}</span>}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </BottomSheet>
       )}

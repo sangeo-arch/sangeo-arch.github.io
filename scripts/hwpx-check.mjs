@@ -1,6 +1,6 @@
 // 한글 사진대지(.hwpx) 확인용 시험 점검(실제 Edge):
 // 휴대폰 크기로 새 점검 → 도면 2장 → 핀 3개(사진 1·2·6장, 특수 문자·두 줄 메모) → PC로 보낼 파일
-// → (빈 PC에서) 열기 → 「한글 사진대지(.hwpx)」·「보고서 자료 전부 받기」 내려받기.
+// → (빈 PC에서) 열기 → 「한글 사진대지」·「보고서 자료 전부 받기」 내려받기.
 // 사용: npm run dev 를 켠 뒤  node scripts/hwpx-check.mjs [주소]
 //   test-fixtures/check_B1.png·check_F1.png 가 있어야 한다(깃 제외 폴더).
 //   test-output/expanded/사진/ 에 시험 사진(jpg)이 있으면 그것을, 없으면 그린 그림을 쓴다.
@@ -90,7 +90,7 @@ const q = await pc.newPage();
 await q.goto(url);
 await q.locator('[data-testid="import-input"]').setInputFiles(pkgPath);
 await q.waitForURL(/office/);
-for (const name of ['한글 사진대지(.hwpx)', '보고서 자료 전부 받기']) {
+for (const name of ['한글 사진대지', '보고서 자료 전부 받기']) {
   const [d] = await Promise.all([q.waitForEvent('download', { timeout: 120000 }), q.getByRole('button', { name }).click()]);
   await d.saveAs(resolve(out, d.suggestedFilename()));
   log(`${name}:`, d.suggestedFilename());

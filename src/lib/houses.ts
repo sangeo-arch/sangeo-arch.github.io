@@ -3,7 +3,7 @@
  * 화면과 무관한 순수 함수.
  */
 import type { ProjectListItem } from '../shared/sync-model';
-import { norm } from './classify';
+import { findText, norm } from './classify';
 import type { Project } from './types';
 
 export interface House<L extends { project: Project } = { project: Project }> {
@@ -33,20 +33,7 @@ export function joinHouses<L extends { project: Project }>(local: readonly L[], 
 /** 건물 이름·주소로 찾기(띄어쓰기·대소문자 상관없이) */
 export function searchHouses<H extends Pick<House, 'name' | 'address'>>(list: readonly H[], q: string): H[] {
   const k = norm(q);
-  return k ? list.filter((h) => norm(`${h.name} ${h.address}`).includes(k)) : [...list];
-}
-
-const SHORT: [RegExp, string][] = [
-  [/^서울특별시/, '서울'],
-  [/^(부산|대구|인천|광주|대전|울산)광역시/, '$1'],
-  [/^세종특별자치시/, '세종'],
-  [/^(경기|제주|강원)(특별자치)?도/, '$1'],
-];
-/** 휴대폰 한 줄에 들어가게 시·도 이름만 줄인다(「서울특별시 중구 …」 → 「서울 중구 …」) */
-export function shortAddress(address: string): string {
-  const a = address.trim();
-  for (const [re, to] of SHORT) if (re.test(a)) return a.replace(re, to);
-  return a;
+  return k ? list.filter((h) => findText(h.name, h.address).includes(k)) : [...list];
 }
 
 /** 오늘 찍던 집을 맨 위로(나머지 차례는 그대로) */

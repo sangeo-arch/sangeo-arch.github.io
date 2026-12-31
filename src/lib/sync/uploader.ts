@@ -232,6 +232,7 @@ export async function projectSyncSummary(pid: string): Promise<SyncSummary | nul
 /** 점검 줄에 보일 한 줄 */
 export function summaryLine(s: SyncSummary): string {
   if (s.allUp) return '모두 올라갔어요';
+  if (!s.photos) return s.filesLeft ? `아직 안 올라간 파일 ${s.filesLeft}개` : '메모·위치가 아직 안 올라감';
   const head = `사진 ${s.photos}장 중 ${s.photosUp}장 올라감`;
   if (s.photosUp < s.photos) return head;
   const others = s.filesLeft - (s.photos - s.photosUp);

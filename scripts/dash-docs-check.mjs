@@ -346,7 +346,7 @@ await phone.getByTestId('prior-strip').click();
 const pItems = phone.getByTestId('prior-item');
 check('목록에 3줄', (await pItems.count()) === 3);
 await pItems.nth(0).click();
-check('고른 지적이 위에 보이고 도면에서 자리를 고르라고 함', (await seen(phone.getByTestId('prior-pending'), 3000)) && (await phone.getByText('도면에서 위치를 누르세요').isVisible()));
+check('고른 지적이 위에 보이고 도면에서 자리를 고르라고 함', (await seen(phone.getByTestId('prior-pending'), 3000)) && (await phone.getByText('지난번 지적을 기록할 자리를 누르세요').isVisible()));
 // 층을 바꿨다 돌아와도 이어짐
 await phone.getByRole('tab', { name: /옥상/ }).click();
 check('도면 없는 곳으로 가면 「여기에 기록 더하기」', await seen(phone.getByRole('button', { name: '여기에 기록 더하기' }), 3000));

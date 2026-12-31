@@ -178,7 +178,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
         <span class="title">{project.name}</span>
       </div>
       <h1>도면 넣기</h1>
-      <p class="lead">층별 평면도 그림(PNG·JPG)이나 PDF를 한꺼번에 골라 주세요. 도면에 적힌 제목이나 파일 이름에서 층 이름을 채워요. 이름은 사진 파일 이름 앞에 붙어요.</p>
+      <p class="lead">층별 평면도 PDF나 그림을 한꺼번에 골라 주세요. 층 이름은 도면에서 읽어 채우고, 못 읽은 것만 적으면 돼요.</p>
       <button class="btn btn-secondary btn-block" type="button" onClick={() => fileRef.current?.click()}>
         도면 파일 고르기
       </button>
@@ -219,7 +219,7 @@ export function SheetManager({ data }: { data: ProjectData }) {
             {sheets.map((s, i) => {
               const locked = fromServer(s);
               return (
-              <li key={s.id} style="display:flex;gap:12px;align-items:center;padding:12px 0" data-testid="sheet-row">
+              <li key={s.id} class="sheet-row" data-testid="sheet-row">
                 {isNoPlan(s) ? (
                   <span class="sheet-ph">도면 없음</span>
                 ) : (
@@ -239,29 +239,31 @@ export function SheetManager({ data }: { data: ProjectData }) {
                     </span>
                   )}
                   <span class="cap num">
-                    {isNoPlan(s) ? '도면 없는 곳' : `${s.width.toLocaleString()}×${s.height.toLocaleString()}px`}
-                    {contents(s).text ? ` · ${contents(s).text}` : ''}
-                    {locked ? ' · 사무실에서 받음' : ''}
+                    {[contents(s).text || '아직 기록 없음', locked ? '사무실에서 받음' : ''].filter(Boolean).join(' · ')}
                   </span>
                 </div>
-                {!pulled && (
-                  <div style="display:flex;flex-direction:column;gap:4px;flex:none">
-                    <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 위로`} disabled={i === 0} onClick={() => move(i, -1)} style="padding:0 12px;min-width:48px">
-                      ▲
-                    </button>
-                    <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 아래로`} disabled={i === sheets.length - 1} onClick={() => move(i, 1)} style="padding:0 12px;min-width:48px">
-                      ▼
-                    </button>
-                  </div>
-                )}
-                {!locked && (
-                  <div style="display:flex;flex-direction:column;flex:none">
-                    <button class="link" type="button" style="padding:0" onClick={() => startReplace(s)}>
-                      {isNoPlan(s) ? '그림 넣기' : '그림 바꾸기'}
-                    </button>
-                    <button class="link danger" type="button" style="padding:0" onClick={() => remove(s)}>
-                      지우기
-                    </button>
+                {(!pulled || !locked) && (
+                  <div class="sheet-acts">
+                    {!pulled && (
+                      <>
+                        <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 위로`} disabled={i === 0} onClick={() => move(i, -1)}>
+                          위로
+                        </button>
+                        <button class="btn btn-secondary btn-sm" type="button" aria-label={`${s.name} 아래로`} disabled={i === sheets.length - 1} onClick={() => move(i, 1)}>
+                          아래로
+                        </button>
+                      </>
+                    )}
+                    {!locked && (
+                      <>
+                        <button class="link" type="button" onClick={() => startReplace(s)}>
+                          {isNoPlan(s) ? '그림 넣기' : '그림 바꾸기'}
+                        </button>
+                        <button class="link danger" type="button" onClick={() => remove(s)}>
+                          지우기
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </li>

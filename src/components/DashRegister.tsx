@@ -270,7 +270,7 @@ export function SetupPage(props: { pid: string; view: ProjectView; reload(): Pro
         </button>
       </p>
       <h2>도면 넣기</h2>
-      <p class="lead">층별 평면도 PDF나 그림을 한꺼번에 골라 주세요. 층 이름은 도면에서 읽어 채워요.</p>
+      <p class="lead">층별 평면도 PDF나 그림을 한꺼번에 골라 주세요. 층 이름은 도면에서 읽어 채우고, 못 읽은 것만 적으면 돼요.</p>
       <button class={`btn ${floors.length ? 'btn-secondary' : 'btn-primary'} btn-block`} type="button" onClick={() => fileRef.current?.click()}>
         도면 파일 고르기
       </button>
@@ -306,7 +306,7 @@ export function SetupPage(props: { pid: string; view: ProjectView; reload(): Pro
                       <img src={plan.src} alt="" />
                     </button>
                   ) : (
-                    <span class="sheet-ph">{plan === 'error' ? '못 불러옴' : s.uploaded ? '불러오는 중' : '아직 안 올라옴'}</span>
+                    <span class="sheet-ph">{plan === 'error' ? '못 불러옴' : s.uploaded ? '불러오는 중…' : '아직 안 올라옴'}</span>
                   )}
                   <div class="setup-name">
                     {/* 서버 이름이 바뀌거나 저장에 실패하면(undo) 칸을 서버 이름으로 */}

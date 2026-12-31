@@ -116,7 +116,7 @@ export function uploadErrorText(e: unknown): string {
     if (e.status === 409 && e.code === 'too-many-loose') return '올리다 멈춘 자료가 너무 많아요. 하루 지나면 다시 올릴 수 있어요.';
     if (e.status === 409 && e.code === 'too-many-all') return '이 점검에는 자료를 더 올릴 수 없어요(휴지통에 있는 자료까지 세어 자료 200개·쪽 600쪽까지). 사무소에 알려 주세요.';
     if (e.status === 413) return '파일이 너무 커요. 쪽을 줄여 다시 해 주세요.';
-    if (e.status === 404) return '서버에 없는 점검이에요(휴지통에 있으면 되살린 뒤 올려 주세요).';
+    if (e.status === 404) return '이 점검을 찾지 못했어요. 점검 목록의 「휴지통」에 있으면 되살린 뒤 올려 주세요.';
   }
   if (e instanceof Error && /[가-힣]/.test(e.message)) return e.message;
   return '올리지 못했어요. 「다시 올리기」를 눌러 주세요.';
